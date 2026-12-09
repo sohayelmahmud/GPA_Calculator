@@ -20,7 +20,7 @@ export default function Layout({
               to="/"
               className="whitespace-nowrap font-bold text-indigo-600 text-[clamp(13px,3.8vw,18px)]"
             >
-              GPA Calculator
+              StudentHub
             </Link>
             {!user && (
               <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-[clamp(5px,1.5vw,8px)] py-0.5 font-medium text-amber-700 text-[clamp(9px,2.4vw,11px)]">
@@ -30,11 +30,11 @@ export default function Layout({
           </div>
           <nav className="flex shrink-0 items-center gap-[clamp(6px,2.5vw,16px)] font-medium text-[clamp(11px,3vw,14px)]">
             <Link
-              to="/"
-              className={`whitespace-nowrap transition hover:text-indigo-600 ${location.pathname === '/' ? 'text-indigo-600' : 'text-gray-500'
+              to="/gpa"
+              className={`whitespace-nowrap transition hover:text-indigo-600 ${location.pathname === '/gpa' ? 'text-indigo-600' : 'text-gray-500'
                 }`}
             >
-              Dashboard
+              GPA Calculator
             </Link>
             <Link
               to="/profile"
@@ -82,7 +82,7 @@ export default function Layout({
             {/* Brand & Brief */}
             <div className="space-y-2">
               <Link to="/" className="text-base font-bold text-indigo-600">
-                GPA Calculator
+                StudentHub
               </Link>
               <p className="max-w-xs text-xs leading-relaxed text-gray-500">
                 Track your semester marks, calculate SGPA & CGPA accurately, and plan your academic goals with ease.
@@ -96,8 +96,8 @@ export default function Layout({
               </h3>
               <ul className="mt-3 space-y-2 text-sm">
                 <li>
-                  <Link to="/" className="text-gray-500 transition hover:text-indigo-600">
-                    Dashboard
+                  <Link to="/gpa" className="text-gray-500 transition hover:text-indigo-600">
+                    GPA Calculator
                   </Link>
                 </li>
                 <li>

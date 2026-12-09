@@ -8,6 +8,7 @@ import Auth, { type AuthUser } from '@/pages/Auth';
 import Contact from '@/pages/Contact';
 import Privacy from '@/pages/Privacy';
 import Terms from '@/pages/Terms';
+import StudentHub from '@/pages/StudentHub';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
 
@@ -90,36 +91,67 @@ export default function App() {
   }
 
   return (
-    <Layout user={user}>
-      <Routes>
-        <Route path="/" element={<Dashboard {...dataHook} />} />
-        <Route
-          path="/profile"
-          element={
+    <Routes>
+      <Route path="/" element={<StudentHub user={user} />} />
+      <Route
+        path="/gpa"
+        element={
+          <Layout user={user}>
+            <Dashboard {...dataHook} />
+          </Layout>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <Layout user={user}>
             <Profile
               {...dataHook}
               user={user}
               onUserUpdate={handleUserUpdate}
               onLogout={handleLogout}
             />
-          }
-        />
-        <Route
-          path="/auth"
-          element={
-            user ? (
+          </Layout>
+        }
+      />
+      <Route
+        path="/auth"
+        element={
+          <Layout user={user}>
+            {user ? (
               <Navigate to="/" replace />
             ) : (
               <Auth onAuthenticated={handleAuthenticated} />
-            )
-          }
-        />
-        <Route path="/settings" element={<Navigate to="/profile" replace />} />
-        <Route path="/contact" element={<Contact user={user} />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Layout>
+            )}
+          </Layout>
+        }
+      />
+      <Route path="/settings" element={<Navigate to="/profile" replace />} />
+      <Route
+        path="/contact"
+        element={
+          <Layout user={user}>
+            <Contact user={user} />
+          </Layout>
+        }
+      />
+      <Route
+        path="/privacy"
+        element={
+          <Layout user={user}>
+            <Privacy />
+          </Layout>
+        }
+      />
+      <Route
+        path="/terms"
+        element={
+          <Layout user={user}>
+            <Terms />
+          </Layout>
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }
