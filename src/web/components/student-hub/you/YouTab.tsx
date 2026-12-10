@@ -4,8 +4,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AuthUser } from '@/pages/Auth';
 import type { StudentHubSchedule } from '@/types/studentHub';
 import { studentHubPrograms, studentHubSections } from '@/types/studentHub';
-import { Card, Icon } from './shared';
-import TabBarCustomizerSheet from './TabBarCustomizerSheet';
+import { Card, Icon } from '../shared';
+import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import VisibleCoursesPage from './VisibleCoursesPage';
 

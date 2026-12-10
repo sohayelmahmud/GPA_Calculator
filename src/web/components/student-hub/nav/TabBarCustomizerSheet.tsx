@@ -1,5 +1,5 @@
 import SheetDialog from './SheetDialog';
-import { EmptyState } from './shared';
+import { EmptyState } from '../shared';
 
 export default function TabBarCustomizerSheet({ onClose }: { onClose: () => void }) {
   return (

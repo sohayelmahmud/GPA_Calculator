@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { AppData, Course, CourseResult, MarkKind, MarkPart } from '@shared/types';
 import { round2, calcSgpaGradeStepImpact } from '@shared/grade';
-import CourseForm from '@/components/CourseForm';
-import { parsePortalMarks, type ParsedPortalMark } from '../../utils/portalMarksParser';
+import CourseForm from './CourseForm';
+import { parsePortalMarks, type ParsedPortalMark } from '../../../utils/portalMarksParser';
 
 interface DetailedCourseCardProps {
   course: Course;
@@ -195,15 +195,15 @@ export function DetailedCourseCard({
           const addErrKey = `${part}-${kind}-add`;
 
           return (
-            <div key={kind} className="min-w-0 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-sm">
+            <div key={kind} className="min-w-0">
+              <div className="mb-1 flex items-center justify-between gap-2 text-xs">
                 <span className="font-medium capitalize truncate">
                   {kind} ({weights[kind]}%)
                 </span>
                 {canAdd && (
                   <button
                     type="button"
-                    className="shrink-0 text-indigo-600"
+                    className="inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-xs text-indigo-600 hover:bg-indigo-50 cursor-pointer"
                     onClick={() => openAddMark(part, kind)}
                   >
                     + Add
@@ -212,14 +212,14 @@ export function DetailedCourseCard({
               </div>
 
               {addingMark?.part === part && addingMark.kind === kind && (
-                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-2">
-                  <div className="grid grid-cols-[1fr_4.25rem_4.25rem] gap-1.5 sm:grid-cols-[1fr_5rem_5rem] sm:gap-2">
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-1.5">
+                  <div className="grid grid-cols-[1fr_2.75rem_2.75rem] gap-1 sm:grid-cols-[1fr_3.5rem_3.5rem] sm:gap-1.5">
                     <input
                       type="text"
                       value={label}
                       onChange={(event) => setLabel(event.target.value)}
                       placeholder="Label"
-                      className="w-full min-w-0 border rounded-md px-2 py-1 text-xs sm:text-sm bg-white"
+                      className="h-8 w-full min-w-0 rounded-md border bg-white px-2 text-xs sm:text-sm placeholder:text-xs"
                     />
                     <input
                       type="number"
@@ -237,8 +237,8 @@ export function DetailedCourseCard({
                           submitAddMark();
                         }
                       }}
-                      placeholder="Obtained"
-                      className="w-full min-w-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
+                      placeholder="Obt"
+                      className="h-8 w-full min-w-0 rounded-md border bg-white px-1 text-center text-xs sm:text-sm placeholder:text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                       autoFocus
                     />
                     <input
@@ -251,25 +251,25 @@ export function DetailedCourseCard({
                         setMaximum(event.target.value);
                       }}
                       placeholder="Max"
-                      className="w-full min-w-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
+                      className="h-8 w-full min-w-0 rounded-md border bg-white px-1 text-center text-xs sm:text-sm placeholder:text-xs [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                     />
                   </div>
                   {markErrors[addErrKey] && (
-                    <p className="mt-1.5 text-xs text-red-600" role="alert">
+                    <p className="mt-1 text-xs text-red-600" role="alert">
                       {markErrors[addErrKey]}
                     </p>
                   )}
-                  <div className="mt-2 flex gap-2">
+                  <div className="mt-1.5 flex items-center gap-2">
                     <button
                       type="button"
-                      className="rounded-md bg-indigo-600 px-3 py-1 text-sm text-white"
+                      className="rounded-md bg-[#16336d] px-2.5 py-1 text-xs font-medium text-white"
                       onClick={submitAddMark}
                     >
                       Add
                     </button>
                     <button
                       type="button"
-                      className="text-sm text-gray-500"
+                      className="text-xs text-gray-500"
                       onClick={() => {
                         clearFieldError(addErrKey);
                         setAddingMark(null);
@@ -284,83 +284,88 @@ export function DetailedCourseCard({
               {items.length === 0 ? (
                 <p className="text-xs text-gray-600">No {kind}s added yet.</p>
               ) : (
-                items.map((mark) => (
-                  <div key={mark.id} className="space-y-1">
-                    <div className="flex w-full min-w-0 items-center gap-1.5 sm:gap-2 text-sm">
-                      <input
-                        type="text"
-                        size={1}
-                        value={mark.label ?? ''}
-                        onChange={(event) => updateMark(mark.id, { label: event.target.value || null })}
-                        placeholder={kind}
-                        className="flex-1 min-w-0 max-w-44 border rounded-md px-2 py-1 text-xs sm:text-sm"
-                      />
-                      <input
-                        type="number"
-                        min={0}
-                        max={mark.max}
-                        step={0.25}
-                        value={mark.obtained ?? ''}
-                        onChange={(event) => {
-                          const value = event.target.value === '' ? null : Number(event.target.value);
-                          if (value === null) {
+                <div
+                  className={`space-y-1.5 ${addingMark?.part === part && addingMark.kind === kind ? 'mt-2' : ''
+                    }`}
+                >
+                  {items.map((mark) => (
+                    <div key={mark.id}>
+                      <div className="flex w-full min-w-0 items-center gap-1 text-xs">
+                        <input
+                          type="text"
+                          size={1}
+                          value={mark.label ?? ''}
+                          onChange={(event) => updateMark(mark.id, { label: event.target.value || null })}
+                          placeholder={kind}
+                          className="h-8 min-w-0 flex-1 rounded-md border px-2 text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          max={mark.max}
+                          step={0.25}
+                          value={mark.obtained ?? ''}
+                          onChange={(event) => {
+                            const value = event.target.value === '' ? null : Number(event.target.value);
+                            if (value === null) {
+                              clearFieldError(mark.id);
+                              updateMark(mark.id, { obtained: null });
+                              return;
+                            }
+                            if (!Number.isFinite(value) || value < 0) {
+                              setFieldError(mark.id, 'Obtained marks cannot be negative.');
+                              return;
+                            }
+                            if (value > mark.max) {
+                              setFieldError(mark.id, `Obtained marks cannot exceed maximum marks (${mark.max}).`);
+                              return;
+                            }
                             clearFieldError(mark.id);
-                            updateMark(mark.id, { obtained: null });
-                            return;
-                          }
-                          if (!Number.isFinite(value) || value < 0) {
-                            setFieldError(mark.id, 'Obtained marks cannot be negative.');
-                            return;
-                          }
-                          if (value > mark.max) {
-                            setFieldError(mark.id, `Obtained marks cannot exceed maximum marks (${mark.max}).`);
-                            return;
-                          }
-                          clearFieldError(mark.id);
-                          updateMark(mark.id, { obtained: value });
-                        }}
-                        placeholder="—"
-                        className="w-14 sm:w-16 shrink-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm"
-                      />
-                      <span className="shrink-0 text-gray-600">/</span>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        value={mark.max}
-                        onChange={(event) => {
-                          const value = Number(event.target.value);
-                          if (!Number.isInteger(value) || value <= 0) {
-                            setFieldError(mark.id, 'Maximum marks must be a positive whole number.');
-                            return;
-                          }
-                          clearFieldError(mark.id);
-                          const clampedObtained =
-                            mark.obtained !== null && mark.obtained > value ? value : mark.obtained;
-                          updateMark(mark.id, { max: value, obtained: clampedObtained });
-                        }}
-                        className="w-14 sm:w-16 shrink-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Delete mark"
-                        title="Delete mark"
-                        className="shrink-0 rounded-md px-1.5 text-sm text-red-500 hover:text-red-700 cursor-pointer"
-                        onClick={() => {
-                          clearFieldError(mark.id);
-                          deleteMark(mark.id);
-                        }}
-                      >
-                        ✕
-                      </button>
+                            updateMark(mark.id, { obtained: value });
+                          }}
+                          placeholder="—"
+                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        <span className="shrink-0 text-xs text-gray-500">/</span>
+                        <input
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={mark.max}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            if (!Number.isInteger(value) || value <= 0) {
+                              setFieldError(mark.id, 'Maximum marks must be a positive whole number.');
+                              return;
+                            }
+                            clearFieldError(mark.id);
+                            const clampedObtained =
+                              mark.obtained !== null && mark.obtained > value ? value : mark.obtained;
+                            updateMark(mark.id, { max: value, obtained: clampedObtained });
+                          }}
+                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Delete mark"
+                          title="Delete mark"
+                          className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-xs text-red-500 hover:bg-red-50 hover:text-red-700 cursor-pointer"
+                          onClick={() => {
+                            clearFieldError(mark.id);
+                            deleteMark(mark.id);
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      {markErrors[mark.id] && (
+                        <p className="mt-0.5 text-xs text-red-600" role="alert">
+                          {markErrors[mark.id]}
+                        </p>
+                      )}
                     </div>
-                    {markErrors[mark.id] && (
-                      <p className="text-xs text-red-600" role="alert">
-                        {markErrors[mark.id]}
-                      </p>
-                    )}
-                  </div>
-                ))
+                  ))}
+                </div>
               )}
             </div>
           );
@@ -370,7 +375,7 @@ export function DetailedCourseCard({
   };
 
   return (
-    <article className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white p-2.5 space-y-3">
+    <article className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white p-2 space-y-2">
       <div
         role="button"
         tabIndex={0}
@@ -384,7 +389,7 @@ export function DetailedCourseCard({
             setExpanded((prev) => !prev);
           }
         }}
-        className="flex items-start justify-between gap-3 cursor-pointer select-none"
+        className="flex items-start justify-between gap-2.5 cursor-pointer select-none"
       >
         <div className="min-w-0 flex flex-col justify-between">
           <div>
@@ -395,7 +400,7 @@ export function DetailedCourseCard({
           </div>
 
           {totalSemesterCredits > 0 && (
-            <div className="mt-2.5 inline-flex w-fit flex-wrap items-center gap-1.5 rounded-md border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
+            <div className="mt-1.5 inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">
               <span className="font-semibold text-slate-800">
                 SGPA impact: ±{sgpaImpact.toFixed(2)}
               </span>
@@ -406,14 +411,14 @@ export function DetailedCourseCard({
         </div>
 
         <div className="shrink-0 flex flex-col items-end text-right">
-          <div className="mb-1.5 flex items-center justify-end gap-1">
+          <div className="mb-1 flex items-center justify-end gap-1">
             {isExpanded && (
               <>
                 <button
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="rounded-md p-1.5 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                  className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -435,7 +440,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Delete course"
                   title="Delete course"
-                  className="rounded-md p-1.5 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                  className="rounded-md p-1 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDeleteCourse();
@@ -454,7 +459,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="rounded-md p-1.5 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                  className="rounded-md p-1 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {
@@ -484,7 +489,7 @@ export function DetailedCourseCard({
               type="button"
               aria-label={isExpanded ? 'Collapse course' : 'Expand course'}
               title={isExpanded ? 'Collapse course' : 'Expand course'}
-              className="rounded-md p-1.5 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="rounded-md p-1 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!editing) setExpanded((prev) => !prev);
@@ -517,7 +522,7 @@ export function DetailedCourseCard({
       {isExpanded && (
         <>
           {showImport && (
-            <section className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 space-y-2">
+            <section className="rounded-lg border border-emerald-200 bg-emerald-50 p-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="font-semibold text-gray-900">Import marks from portal text</h4>
@@ -550,14 +555,14 @@ export function DetailedCourseCard({
                 className="w-full resize-y rounded-md border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-800"
               />
               {importErrors.length > 0 && (
-                <div                 className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700" role="alert">
+                <div className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700" role="alert">
                   {importErrors.map((error) => (
                     <p key={error}>{error}</p>
                   ))}
                 </div>
               )}
               {importWarnings.length > 0 && (
-                <div                 className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700">
                   {importWarnings.map((warning) => (
                     <p key={warning}>{warning}</p>
                   ))}
@@ -613,7 +618,7 @@ export function DetailedCourseCard({
             />
           )}
 
-          <div className={`grid min-w-0 gap-3 ${course.has_lab ? 'md:grid-cols-2' : 'grid-cols-1'}`}>
+          <div className={`grid min-w-0 gap-2.5 ${course.has_lab ? 'md:grid-cols-2' : 'grid-cols-1'}`}>
             {renderPart('theory')}
             {course.has_lab && renderPart('lab')}
           </div>

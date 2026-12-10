@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StudentHubSchedule } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from './shared';
+import { Card, EmptyState, Icon } from '../shared';
 
 export default function VisibleCoursesPage({
   schedule,

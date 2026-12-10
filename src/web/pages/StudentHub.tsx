@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AuthUser } from '@/pages/Auth';
-import BottomNavBar from '@/components/student-hub/BottomNavBar';
+import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
 import ExploreTab from '@/components/student-hub/ExploreTab';
 import FloatingInstallToast from '@/components/student-hub/FloatingInstallToast';
-import TimetableTab from '@/components/student-hub/TimetableTab';
-import TodayTab from '@/components/student-hub/TodayTab';
-import YouTab from '@/components/student-hub/YouTab';
+import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
+import TodayTab from '@/components/student-hub/schedule/TodayTab';
+import YouTab from '@/components/student-hub/you/YouTab';
 import {
   APP_INSTALLED_KEY,
   cacheStudentHubSchedule,
@@ -35,7 +35,7 @@ import type { BeforeInstallPromptEvent, SavedAcademicProfile, StudentHubSchedule
 import { isStudentHubTab, studentHubWeekDays } from '@/types/studentHub';
 
 export type { StudentHubTab } from '@/types/studentHub';
-export { default as StudentHubNavigation } from '@/components/student-hub/BottomNavBar';
+export { default as StudentHubNavigation } from '@/components/student-hub/nav/BottomNavBar';
 
 export default function StudentHub({
   user,

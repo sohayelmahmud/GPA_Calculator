@@ -40,7 +40,7 @@ export function PreviousSemesterCard({
   };
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-3">
+    <div className="rounded-xl border border-gray-200 bg-white p-2.5">
       <p className="text-xs uppercase tracking-wide text-gray-500">Previous semesters</p>
       {previousSemesters.length > 0 && (
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -70,7 +70,7 @@ export function PreviousSemesterCard({
       )}
 
       {showForm ? (
-        <div className="mt-3 space-y-2">
+        <div className="mt-2 space-y-2">
           <input
             type="text"
             value={name}
@@ -116,27 +116,63 @@ export function PreviousSemesterCard({
   );
 }
 
-export function StatCard({
-  label,
-  value,
-  provisional,
-  subtitle,
+export function GpaSummaryCard({
+  currentCgpa,
+  currentCgpaCredits,
+  sgpa,
+  activeSemesterCredits,
+  provisionalCgpa,
+  provisionalCgpaCredits,
+  sgpaIsProvisional,
+  cgpaIsProvisional,
 }: {
-  label: string;
-  value: string;
-  provisional?: boolean;
-  subtitle?: string;
+  currentCgpa: string;
+  currentCgpaCredits: number | null;
+  sgpa: string;
+  activeSemesterCredits: number | null;
+  provisionalCgpa: string;
+  provisionalCgpaCredits: number | null;
+  sgpaIsProvisional: boolean;
+  cgpaIsProvisional: boolean;
 }) {
+  const stats = [
+    {
+      label: 'Current CGPA',
+      value: currentCgpa,
+      credits: currentCgpaCredits,
+      provisional: false,
+    },
+    { label: 'SGPA', value: sgpa, credits: activeSemesterCredits, provisional: sgpaIsProvisional },
+    {
+      label: 'Provisional CGPA',
+      value: provisionalCgpa,
+      credits: provisionalCgpaCredits,
+      provisional: cgpaIsProvisional,
+    },
+  ];
+
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-3">
-      <p className="text-xs text-gray-500 uppercase tracking-wide">{label}</p>
-      <p className="text-2xl font-bold mt-1">{value}</p>
-      {subtitle && <p className="text-xs text-gray-600 mt-0.5">{subtitle}</p>}
-      {provisional && (
-        <span className="inline-block mt-1 px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10px] rounded-md">
-          Provisional
-        </span>
-      )}
+    <div className="rounded-xl border border-gray-200 bg-white p-2.5">
+      <div className="grid grid-cols-3 divide-x divide-gray-200">
+        {stats.map((stat) => (
+          <div key={stat.label} className="flex min-w-0 flex-col items-center px-0.5 text-center">
+            <p className="whitespace-nowrap text-[11px] leading-4 text-gray-500">
+              {stat.label}
+            </p>
+            <p className="mt-0.5 text-lg font-bold leading-tight sm:text-xl">{stat.value}</p>
+            <p className="mt-0.5 min-h-4 whitespace-nowrap text-xs leading-4 text-gray-600">
+              {stat.credits !== null ? `${stat.credits} cr` : '—'}
+            </p>
+            {stat.provisional ? (
+              <span className="mt-1 whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] leading-3 text-amber-800">
+                Provisional
+              </span>
+            ) : (
+              <span className="mt-1 h-4" aria-hidden="true" />
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

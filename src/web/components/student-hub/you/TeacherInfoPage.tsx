@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from './shared';
+import { Card, EmptyState, Icon } from '../shared';
 
 const badgeStyles = [
   'bg-[#e8edf7] text-[#16336d]',

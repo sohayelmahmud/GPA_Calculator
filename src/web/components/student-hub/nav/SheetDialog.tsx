@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Icon } from './shared';
+import { Icon } from '../shared';
 
 export default function SheetDialog({
   title,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from './shared';
+import { Card, EmptyState, Icon } from '../shared';
 
 const slotAccentBars = [
   'bg-[#7c90c9]',

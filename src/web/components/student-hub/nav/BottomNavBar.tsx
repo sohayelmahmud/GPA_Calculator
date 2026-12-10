@@ -1,4 +1,4 @@
-import { Icon } from './shared';
+import { Icon } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
 
 const tabs: { name: StudentHubTab; icon: string }[] = [
