@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { formatRollInput, isValidRoll, normalizeRoll } from '../../shared/rollValidation';
 import { clearGuestData, hasGuestData, loadGuestData } from '@/hooks/useData';
 import TurnstileWidget from '@/components/TurnstileWidget';
@@ -8,6 +9,9 @@ export interface AuthUser {
   name: string;
   roll: string;
   email?: string | null;
+  program?: string | null;
+  semester?: number | null;
+  section?: string | null;
 }
 
 interface Props {
@@ -15,6 +19,24 @@ interface Props {
 }
 
 const STUDENT_EMAIL_DOMAIN = '@isbstudent.comsats.edu.pk';
+
+function getAuthResponseError(response: Response, apiError: string | undefined, action: string) {
+  if (response.status >= 500) {
+    return 'StudentHub account services are temporarily unavailable. This deployment may need its D1 database configured; please try again shortly.';
+  }
+  if (apiError) return apiError;
+  if (response.ok) {
+    return 'StudentHub returned an unexpected response. The account service may not be configured for this deployment.';
+  }
+  return `Unable to ${action}. Please check your details and try again.`;
+}
+
+function getAuthRequestError(error: unknown, fallback: string) {
+  if (error instanceof TypeError) {
+    return 'Unable to reach StudentHub account services. Check your connection and try again.';
+  }
+  return error instanceof Error ? error.message : fallback;
+}
 
 function extractPreviewRoll(email: string): string | null {
   const lower = email.trim().toLowerCase();
@@ -174,11 +196,11 @@ export default function Auth({ onAuthenticated }: Props) {
           error?: string;
         } | null;
         if (!response.ok || !result?.user) {
-          throw new Error(result?.error || 'Login failed');
+          throw new Error(getAuthResponseError(response, result?.error, 'sign in'));
         }
         onAuthenticated(result.user);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Login failed');
+        setError(getAuthRequestError(err, 'Unable to sign in. Please try again.'));
       } finally {
         setSubmitting(false);
       }
@@ -227,7 +249,7 @@ export default function Auth({ onAuthenticated }: Props) {
           error?: string;
         } | null;
         if (!response.ok || !result?.user) {
-          throw new Error(result?.error || 'Registration failed');
+          throw new Error(getAuthResponseError(response, result?.error, 'create your account'));
         }
 
         if (hasGuestData()) {
@@ -255,7 +277,7 @@ export default function Auth({ onAuthenticated }: Props) {
 
         onAuthenticated(result.user);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Registration failed');
+        setError(getAuthRequestError(err, 'Unable to create your account. Please try again.'));
       } finally {
         setSubmitting(false);
       }
@@ -294,16 +316,20 @@ export default function Auth({ onAuthenticated }: Props) {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-8rem)] items-center justify-center py-4">
-      <div className="w-full max-w-sm rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-        <h1 className="text-xl font-bold text-gray-900">
+    <div className="studenthub-auth min-h-screen bg-[#f3f4f1] px-4 py-8 text-[#1d2939]">
+      <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md flex-col justify-center">
+        <Link to="/" className="mb-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-[#e7e8e3] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8f9f6]">
+          <span aria-hidden="true">←</span> Back to StudentHub
+        </Link>
+        <div className="w-full rounded-xl border border-[#e7e8e3] bg-white p-3 shadow-[0_3px_14px_rgba(27,39,58,0.045)] sm:p-4">
+        <h1 className="text-xl font-bold text-[#172235]">
           {mode === 'login'
             ? 'Welcome back'
             : mode === 'register'
               ? 'Save your progress'
               : 'Reset password'}
         </h1>
-        <p className="mt-1 text-sm text-gray-500">
+        <p className="mt-1 text-sm text-[#667085]">
           {mode === 'login'
             ? 'Sign in with your student email or roll number'
             : mode === 'register'
@@ -312,14 +338,14 @@ export default function Auth({ onAuthenticated }: Props) {
         </p>
 
         {guestHasData && mode !== 'reset' && (
-          <div className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs text-indigo-800">
+          <div className="mt-3 rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs text-[#1c2f54]">
             {mode === 'register' ? (
               <label className="flex cursor-pointer items-start gap-2">
                 <input
                   type="checkbox"
                   checked={syncGuest}
                   onChange={(e) => setSyncGuest(e.target.checked)}
-                  className="mt-0.5 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+                  className="mt-0.5 rounded-md border-indigo-300 text-indigo-600 focus:ring-indigo-500"
                 />
                 <span>
                   Sync my current guest semesters & courses to this new account (uncheck to start fresh)
@@ -332,19 +358,21 @@ export default function Auth({ onAuthenticated }: Props) {
         )}
 
         {mode !== 'reset' && (
-          <div className="mt-5 grid grid-cols-2 rounded-lg bg-gray-100 p-1 text-sm">
+          <div className="mt-5 grid grid-cols-2 rounded-lg bg-[#f3f4f1] p-1 text-sm">
             <button
               type="button"
+              aria-pressed={mode === 'login'}
               onClick={() => switchMode('login')}
-              className={`rounded-md px-3 py-2 font-medium transition ${mode === 'login' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500'
+              className={`rounded-md px-3 py-2 font-medium transition ${mode === 'login' ? 'bg-white text-[#16336d] shadow-sm' : 'text-[#667085]'
                 }`}
             >
               Login
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'register'}
               onClick={() => switchMode('register')}
-              className={`rounded-md px-3 py-2 font-medium transition ${mode === 'register' ? 'bg-white text-indigo-600 shadow-sm' : 'text-gray-500'
+              className={`rounded-md px-3 py-2 font-medium transition ${mode === 'register' ? 'bg-white text-[#16336d] shadow-sm' : 'text-[#667085]'
                 }`}
             >
               Create Account
@@ -365,24 +393,24 @@ export default function Auth({ onAuthenticated }: Props) {
           />
           {mode === 'login' ? (
             <>
-              <label className="block text-sm text-gray-700">
+              <label className="block text-sm text-[#475467]">
                 <span>Student Email or Roll Number</span>
                 <input
                   type="text"
                   value={identifier}
                   placeholder="SP26-BCS-114 or sp26-bcs-114@isbstudent.comsats.edu.pk"
                   onChange={(event) => handleIdentifierChange(event.target.value)}
-                  className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                   autoComplete="username"
                 />
               </label>
               <div>
-                <div className="flex items-center justify-between text-sm text-gray-700">
+                <div className="flex items-center justify-between text-sm text-[#475467]">
                   <label htmlFor="login-password">Password</label>
                   <button
                     type="button"
                     onClick={() => switchMode('reset')}
-                    className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                    className="text-xs font-medium text-[#16336d] hover:text-[#102958]"
                   >
                     Forgot password?
                   </button>
@@ -393,14 +421,14 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="current-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"
                   >
                     <EyeIcon open={showPassword} />
                   </button>
@@ -410,20 +438,20 @@ export default function Auth({ onAuthenticated }: Props) {
           ) : (
             <>
               {mode === 'register' && (
-                <label className="block text-sm text-gray-700">
+                <label className="block text-sm text-[#475467]">
                   <span>Full Name</span>
                   <input
                     type="text"
                     value={name}
                     onChange={(event) => setName(event.target.value)}
-                    className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="name"
                   />
                 </label>
               )}
 
               <div>
-                <label className="block text-sm text-gray-700">
+                <label className="block text-sm text-[#475467]">
                   <span>Official CUI Student Email</span>
                   <div className="mt-1 flex gap-2">
                     <input
@@ -431,14 +459,14 @@ export default function Auth({ onAuthenticated }: Props) {
                       value={email}
                       placeholder="sp26-bcs-114@isbstudent.comsats.edu.pk"
                       onChange={(event) => setEmail(event.target.value)}
-                      className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                      className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 text-sm focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                       autoComplete="email"
                     />
                     <button
                       type="button"
                       onClick={handleSendOtp}
                       disabled={sendingOtp || cooldown > 0 || !detectedRoll || (hasSiteKey && !turnstileToken)}
-                      className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="shrink-0 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {sendingOtp
                         ? 'Sending...'
@@ -459,7 +487,7 @@ export default function Auth({ onAuthenticated }: Props) {
 
               <TurnstileWidget key={widgetKey} onVerify={handleVerify} onExpire={handleExpire} />
 
-              <label className="block text-sm text-gray-700">
+              <label className="block text-sm text-[#475467]">
                 <span>6-Digit Verification Code</span>
                 <input
                   type="text"
@@ -468,13 +496,13 @@ export default function Auth({ onAuthenticated }: Props) {
                   value={otp}
                   placeholder="123456"
                   onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 tracking-widest focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 tracking-widest focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                   autoComplete="one-time-code"
                 />
               </label>
 
               <div>
-                <label htmlFor="auth-password" className="block text-sm text-gray-700">
+                <label htmlFor="auth-password" className="block text-sm text-[#475467]">
                   {mode === 'reset' ? 'New Password' : 'Password'}
                 </label>
                 <div className="relative mt-1">
@@ -483,14 +511,14 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="new-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"
                   >
                     <EyeIcon open={showPassword} />
                   </button>
@@ -498,7 +526,7 @@ export default function Auth({ onAuthenticated }: Props) {
               </div>
 
               <div>
-                <label htmlFor="auth-confirm-password" className="block text-sm text-gray-700">
+                <label htmlFor="auth-confirm-password" className="block text-sm text-[#475467]">
                   {mode === 'reset' ? 'Confirm New Password' : 'Confirm Password'}
                 </label>
                 <div className="relative mt-1">
@@ -507,14 +535,14 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 px-3 py-2 pr-10 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="new-password"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((prev) => !prev)}
                     aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-gray-600"
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-gray-500 hover:text-gray-700"
                   >
                     <EyeIcon open={showConfirmPassword} />
                   </button>
@@ -524,12 +552,12 @@ export default function Auth({ onAuthenticated }: Props) {
           )}
 
           {info && (
-            <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+            <p className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
               {info}
             </p>
           )}
           {error && (
-            <p className="text-sm text-red-600" role="alert">
+            <p className="rounded-md border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
               {error}
             </p>
           )}
@@ -537,7 +565,7 @@ export default function Auth({ onAuthenticated }: Props) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-md bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting
               ? 'Please wait...'
@@ -554,12 +582,13 @@ export default function Auth({ onAuthenticated }: Props) {
             <button
               type="button"
               onClick={() => switchMode('login')}
-              className="w-full text-center text-xs font-medium text-gray-500 hover:text-gray-700"
+              className="w-full rounded-md text-center text-xs font-medium text-[#667085] hover:text-[#344054]"
             >
               Back to Login
             </button>
           )}
         </form>
+        </div>
       </div>
     </div>
   );

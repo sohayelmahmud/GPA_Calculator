@@ -3,6 +3,7 @@ import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useData, clearGuestData, clearUserOfflineData } from '@/hooks/useData';
 import Layout from '@/components/Layout';
 import Dashboard from '@/pages/Dashboard';
+import GpaPage from '@/pages/GpaPage';
 import Profile from '@/pages/Profile';
 import Auth, { type AuthUser } from '@/pages/Auth';
 import Contact from '@/pages/Contact';
@@ -83,7 +84,7 @@ export default function App() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div
-          className="h-8 w-8 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent"
+          className="h-8 w-8 animate-spin rounded-md border-2 border-indigo-600 border-t-transparent"
           aria-label="Loading"
         />
       </div>
@@ -92,14 +93,14 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/" element={<StudentHub user={user} />} />
+      <Route path="/" element={<StudentHub
+        user={user}
+        onUserUpdate={handleUserUpdate}
+        onProgramSemesterSelect={dataHook.ensureProgramSemester}
+      />} />
       <Route
         path="/gpa"
-        element={
-          <Layout user={user}>
-            <Dashboard {...dataHook} />
-          </Layout>
-        }
+        element={<GpaPage><Dashboard {...dataHook} /></GpaPage>}
       />
       <Route
         path="/profile"
@@ -117,13 +118,7 @@ export default function App() {
       <Route
         path="/auth"
         element={
-          <Layout user={user}>
-            {user ? (
-              <Navigate to="/" replace />
-            ) : (
-              <Auth onAuthenticated={handleAuthenticated} />
-            )}
-          </Layout>
+          user ? <Navigate to="/" replace /> : <Auth onAuthenticated={handleAuthenticated} />
         }
       />
       <Route path="/settings" element={<Navigate to="/profile" replace />} />

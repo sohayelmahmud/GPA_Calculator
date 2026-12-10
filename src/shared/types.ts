@@ -16,6 +16,7 @@ export interface Course {
   id: string;
   user_id: string;
   semester_id: string;
+  code?: string | null;
   name: string;
   credits: number;
   has_lab: boolean;

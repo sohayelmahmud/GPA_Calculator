@@ -3,6 +3,7 @@ import { deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { DEFAULT_GRADE_SCALE } from '../../shared/types';
 import type { AppContext } from '../types';
+import { ensureProgramSchedule } from '../utils/programSchedule';
 
 export const academicRoutes = new Hono<AppContext>();
 
@@ -37,9 +38,38 @@ const markCreateSchema = z.object({
     max: z.number().positive(),
 });
 
+const removedCoursesSchema = z.object({
+    courseCodes: z.array(z.string().trim().min(1).max(30)).max(200),
+});
+
+academicRoutes.get('/api/user/removed-courses', async (c) => {
+    const user = c.get('user');
+    const rows = await c.env.gpa_db.prepare(
+        'SELECT course_code FROM user_removed_courses WHERE user_id = ? ORDER BY course_code',
+    ).bind(user.id).all<{ course_code: string }>();
+    return c.json({ courseCodes: rows.results.map((row) => row.course_code) });
+});
+
+academicRoutes.put('/api/user/removed-courses', async (c) => {
+    const user = c.get('user');
+    const parsed = removedCoursesSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Invalid removed-course list' }, 400);
+
+    const courseCodes = [...new Set(parsed.data.courseCodes.map((code) => code.trim().toUpperCase()))];
+    const statements: D1PreparedStatement[] = [
+        c.env.gpa_db.prepare('DELETE FROM user_removed_courses WHERE user_id = ?').bind(user.id),
+        ...courseCodes.map((code) => c.env.gpa_db.prepare(
+            'INSERT INTO user_removed_courses (user_id, course_code) VALUES (?, ?)',
+        ).bind(user.id, code)),
+    ];
+    await c.env.gpa_db.batch(statements);
+    return c.json({ courseCodes });
+});
+
 // ─── GET /api/data (Full User Bundle) ───
 
 academicRoutes.get('/api/data', async (c) => {
+    await ensureProgramSchedule(c.env.gpa_db);
     const user = c.get('user');
     const [semestersRes, coursesRes, marksRes, gradeScaleRes, prevSemRes] = await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('SELECT * FROM semesters WHERE user_id = ? ORDER BY sort_order ASC').bind(user.id),
@@ -73,6 +103,90 @@ academicRoutes.get('/api/data', async (c) => {
         gradeScale,
         previousSemesters: prevSemRes.results,
     });
+});
+
+academicRoutes.post('/api/semesters/ensure-program', async (c) => {
+        const user = c.get('user');
+        await ensureProgramSchedule(c.env.gpa_db);
+        const parsed = z.object({
+            program: z.enum(['BCS', 'BSE', 'BAI', 'BDS']),
+            semester: z.number().int().min(1).max(8),
+        }).safeParse(await c.req.json().catch(() => null));
+        if (!parsed.success) return c.json({ error: 'Choose a valid program and semester' }, 400);
+
+        const template = await c.env.gpa_db.prepare(
+            'SELECT courses_json FROM course_templates WHERE program = ? AND semester = ?',
+        ).bind(parsed.data.program, parsed.data.semester).first<{ courses_json: string }>();
+        let templateCourses: Array<Record<string, unknown>> = [];
+        if (template) {
+            try {
+                const value: unknown = JSON.parse(template.courses_json);
+                if (!Array.isArray(value)) throw new Error('Template courses must be an array');
+                templateCourses = value as Array<Record<string, unknown>>;
+            } catch (error) {
+                console.error('Unable to read course template for GPA semester:', error);
+                return c.json({ error: 'Course template data is invalid' }, 500);
+            }
+        }
+        const validCourses = templateCourses.filter((course) =>
+            typeof course.code === 'string' &&
+            typeof course.name === 'string' &&
+            Number.isFinite(Number(course.credits)),
+        );
+
+        const existingSemesters = await c.env.gpa_db.prepare(
+            'SELECT id, name FROM semesters WHERE user_id = ? ORDER BY sort_order',
+        ).bind(user.id).all<{ id: string; name: string }>();
+        const expectedName = `Semester ${parsed.data.semester}`;
+        const namedSemester = existingSemesters.results.find((item) =>
+            new RegExp(`^(?:semester|sem)\\s*0?${parsed.data.semester}$`, 'i').test(item.name.trim()),
+        );
+        if (namedSemester) return c.json({ semesterId: namedSemester.id, created: false });
+
+        if (validCourses.length === 0) return c.json({ semesterId: null, created: false });
+        const codes = validCourses.map((course) => String(course.code).trim().toUpperCase());
+        const courseNames = validCourses.map((course) => String(course.name).trim().toUpperCase());
+        const codeParams = codes.map(() => '?').join(', ');
+        const matchedCourse = await c.env.gpa_db.prepare(
+            `SELECT semester_id FROM courses
+             WHERE user_id = ? AND (UPPER(TRIM(COALESCE(code, ''))) IN (${codeParams})
+               OR UPPER(TRIM(name)) IN (${codeParams}) OR UPPER(TRIM(name)) IN (${codeParams}))
+             LIMIT 1`,
+        ).bind(user.id, ...codes, ...codes, ...courseNames).first<{ semester_id: string }>();
+        if (matchedCourse) return c.json({ semesterId: matchedCourse.semester_id, created: false });
+
+        const count = await c.env.gpa_db.prepare(
+            'SELECT COUNT(*) AS count FROM semesters WHERE user_id = ?',
+        ).bind(user.id).first<{ count: number }>();
+        const semesterId = crypto.randomUUID();
+        const statements: D1PreparedStatement[] = [
+            c.env.gpa_db.prepare(
+                'INSERT INTO semesters (id, user_id, name, sort_order) VALUES (?, ?, ?, ?)',
+            ).bind(semesterId, user.id, expectedName, count?.count ?? 0),
+        ];
+        for (const course of validCourses) {
+            const hasLab = Boolean(course.has_lab);
+            const credits = Number(course.credits);
+            const theoryCredits = Number(course.theory_credits ?? course.theoryCredits ?? (hasLab ? Math.max(credits - 1, 0) : credits));
+            const labCredits = Number(course.lab_credits ?? course.labCredits ?? (hasLab ? 1 : 0));
+            const scheme = course.scheme && typeof course.scheme === 'object'
+                ? course.scheme
+                : {
+                    theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
+                    ...(hasLab ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}),
+                };
+            statements.push(c.env.gpa_db.prepare(
+                `INSERT INTO courses
+                 (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            ).bind(
+                crypto.randomUUID(), user.id, semesterId, String(course.code).trim().toUpperCase(),
+                String(course.name).trim(), credits, hasLab ? 1 : 0, theoryCredits, labCredits,
+                JSON.stringify(scheme),
+            ));
+        }
+        await c.env.gpa_db.batch(statements);
+        return c.json({ semesterId, created: true });
 });
 
 // ─── Semesters CRUD ───
@@ -125,8 +239,10 @@ academicRoutes.delete('/api/semesters/:id', async (c) => {
 // ─── Courses CRUD ───
 
 academicRoutes.post('/api/courses', async (c) => {
+    await ensureProgramSchedule(c.env.gpa_db);
     const user = c.get('user');
-    const parsed = courseCreateSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = courseCreateSchema.extend({ code: z.string().trim().max(30).nullable().optional() })
+        .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 
     const sem = await c.env.gpa_db
@@ -138,13 +254,14 @@ academicRoutes.post('/api/courses', async (c) => {
     const id = parsed.data.id || crypto.randomUUID();
     await c.env.gpa_db
         .prepare(
-            `INSERT INTO courses (id, user_id, semester_id, name, credits, has_lab, theory_credits, lab_credits, scheme)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO courses (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
             id,
             user.id,
             parsed.data.semester_id,
+            parsed.data.code ?? null,
             parsed.data.name,
             parsed.data.credits,
             parsed.data.has_lab ? 1 : 0,
@@ -367,6 +484,7 @@ academicRoutes.put('/api/previous-semesters', async (c) => {
 });
 
 academicRoutes.post('/api/sync-guest', async (c) => {
+    await ensureProgramSchedule(c.env.gpa_db);
     const user = c.get('user');
     const guestSchema = z.object({
         semesters: z.array(z.object({
@@ -377,6 +495,7 @@ academicRoutes.post('/api/sync-guest', async (c) => {
         courses: z.array(z.object({
             id: z.string(),
             semester_id: z.string(),
+            code: z.string().nullable().optional(),
             name: z.string().trim().min(1).max(120),
             credits: z.number().min(0),
             has_lab: z.boolean(),
@@ -427,13 +546,14 @@ academicRoutes.post('/api/sync-guest', async (c) => {
         stmts.push(
             c.env.gpa_db
                 .prepare(
-                    `INSERT OR IGNORE INTO courses (id, user_id, semester_id, name, credits, has_lab, theory_credits, lab_credits, scheme)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    `INSERT OR IGNORE INTO courses (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
                 )
                 .bind(
                     crs.id,
                     user.id,
                     crs.semester_id,
+                    crs.code ?? null,
                     crs.name,
                     crs.credits,
                     crs.has_lab ? 1 : 0,

@@ -178,7 +178,7 @@ export function DetailedCourseCard({
     if (!weights) return null;
 
     return (
-      <section className="min-w-0 overflow-hidden rounded-lg border border-gray-200 p-2.5 sm:p-3 space-y-3">
+      <section className="min-w-0 overflow-hidden rounded-lg border border-gray-200 p-2.5 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <h4 className="font-semibold capitalize">{part}</h4>
           <span className="text-sm font-medium">
@@ -212,14 +212,14 @@ export function DetailedCourseCard({
               </div>
 
               {addingMark?.part === part && addingMark.kind === kind && (
-                <div className="rounded border border-indigo-200 bg-indigo-50 p-2">
+                <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-2">
                   <div className="grid grid-cols-[1fr_4.25rem_4.25rem] gap-1.5 sm:grid-cols-[1fr_5rem_5rem] sm:gap-2">
                     <input
                       type="text"
                       value={label}
                       onChange={(event) => setLabel(event.target.value)}
                       placeholder="Label"
-                      className="w-full min-w-0 border rounded px-2 py-1 text-xs sm:text-sm bg-white"
+                      className="w-full min-w-0 border rounded-md px-2 py-1 text-xs sm:text-sm bg-white"
                     />
                     <input
                       type="number"
@@ -238,7 +238,7 @@ export function DetailedCourseCard({
                         }
                       }}
                       placeholder="Obtained"
-                      className="w-full min-w-0 border rounded px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
+                      className="w-full min-w-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
                       autoFocus
                     />
                     <input
@@ -251,7 +251,7 @@ export function DetailedCourseCard({
                         setMaximum(event.target.value);
                       }}
                       placeholder="Max"
-                      className="w-full min-w-0 border rounded px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
+                      className="w-full min-w-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm bg-white"
                     />
                   </div>
                   {markErrors[addErrKey] && (
@@ -262,7 +262,7 @@ export function DetailedCourseCard({
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
-                      className="rounded bg-indigo-600 px-3 py-1 text-sm text-white"
+                      className="rounded-md bg-indigo-600 px-3 py-1 text-sm text-white"
                       onClick={submitAddMark}
                     >
                       Add
@@ -282,7 +282,7 @@ export function DetailedCourseCard({
               )}
 
               {items.length === 0 ? (
-                <p className="text-xs text-gray-400">No {kind}s added yet.</p>
+                <p className="text-xs text-gray-600">No {kind}s added yet.</p>
               ) : (
                 items.map((mark) => (
                   <div key={mark.id} className="space-y-1">
@@ -293,7 +293,7 @@ export function DetailedCourseCard({
                         value={mark.label ?? ''}
                         onChange={(event) => updateMark(mark.id, { label: event.target.value || null })}
                         placeholder={kind}
-                        className="flex-1 min-w-0 max-w-44 border rounded px-2 py-1 text-xs sm:text-sm"
+                        className="flex-1 min-w-0 max-w-44 border rounded-md px-2 py-1 text-xs sm:text-sm"
                       />
                       <input
                         type="number"
@@ -320,9 +320,9 @@ export function DetailedCourseCard({
                           updateMark(mark.id, { obtained: value });
                         }}
                         placeholder="—"
-                        className="w-14 sm:w-16 shrink-0 border rounded px-1.5 py-1 text-center text-xs sm:text-sm"
+                        className="w-14 sm:w-16 shrink-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm"
                       />
-                      <span className="shrink-0 text-gray-400">/</span>
+                      <span className="shrink-0 text-gray-600">/</span>
                       <input
                         type="number"
                         min={1}
@@ -339,13 +339,13 @@ export function DetailedCourseCard({
                             mark.obtained !== null && mark.obtained > value ? value : mark.obtained;
                           updateMark(mark.id, { max: value, obtained: clampedObtained });
                         }}
-                        className="w-14 sm:w-16 shrink-0 border rounded px-1.5 py-1 text-center text-xs sm:text-sm"
+                        className="w-14 sm:w-16 shrink-0 border rounded-md px-1.5 py-1 text-center text-xs sm:text-sm"
                       />
                       <button
                         type="button"
                         aria-label="Delete mark"
                         title="Delete mark"
-                        className="shrink-0 px-1.5 text-sm text-red-500 hover:text-red-700 cursor-pointer"
+                        className="shrink-0 rounded-md px-1.5 text-sm text-red-500 hover:text-red-700 cursor-pointer"
                         onClick={() => {
                           clearFieldError(mark.id);
                           deleteMark(mark.id);
@@ -370,7 +370,7 @@ export function DetailedCourseCard({
   };
 
   return (
-    <article className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white p-3 sm:p-4 space-y-4">
+    <article className="w-full min-w-0 overflow-hidden rounded-xl border border-gray-200 bg-white p-2.5 space-y-3">
       <div
         role="button"
         tabIndex={0}
@@ -389,7 +389,7 @@ export function DetailedCourseCard({
         <div className="min-w-0 flex flex-col justify-between">
           <div>
             <h3 className="font-semibold text-base sm:text-lg break-words">{course.name}</h3>
-            <p className="text-xs text-gray-400">
+            <p className="text-xs text-gray-600">
               {course.credits} credits{course.has_lab && ` (${course.theory_credits}T + ${course.lab_credits}L)`}
             </p>
           </div>
@@ -399,7 +399,7 @@ export function DetailedCourseCard({
               <span className="font-semibold text-slate-800">
                 SGPA impact: ±{sgpaImpact.toFixed(2)}
               </span>
-              <span className="text-slate-400">·</span>
+              <span className="text-slate-600">·</span>
               <span className="text-slate-500">per grade step</span>
             </div>
           )}
@@ -491,7 +491,7 @@ export function DetailedCourseCard({
               }}
             >
               <svg
-                className={`h-4 w-4 transition-transform duration-200 ${isExpanded ? 'rotate-180' : ''}`}
+                className={`h-4 w-4 transition-transform duration-150 ease-out ${isExpanded ? 'rotate-180' : ''}`}
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -510,14 +510,14 @@ export function DetailedCourseCard({
           <p className="text-xs sm:text-sm font-medium text-indigo-600">
             {result.letter ?? 'No grade'}{result.gradePoint === null ? '' : ` · ${result.gradePoint.toFixed(2)}`}
           </p>
-          {result.provisional && <span className="text-xs text-amber-600">Provisional</span>}
+          {result.provisional && <span className="text-xs text-amber-700">Provisional</span>}
         </div>
       </div>
 
       {isExpanded && (
         <>
           {showImport && (
-            <section className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-3">
+            <section className="rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h4 className="font-semibold text-gray-900">Import marks from portal text</h4>
@@ -547,17 +547,17 @@ export function DetailedCourseCard({
                 }}
                 rows={9}
                 placeholder="Paste portal text here..."
-                className="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-800"
+                className="w-full resize-y rounded-md border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-800"
               />
               {importErrors.length > 0 && (
-                <div className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700" role="alert">
+                <div                 className="rounded-lg border border-red-200 bg-red-50 p-2 text-xs text-red-700" role="alert">
                   {importErrors.map((error) => (
                     <p key={error}>{error}</p>
                   ))}
                 </div>
               )}
               {importWarnings.length > 0 && (
-                <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700">
+                <div                 className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-700">
                   {importWarnings.map((warning) => (
                     <p key={warning}>{warning}</p>
                   ))}
@@ -566,7 +566,7 @@ export function DetailedCourseCard({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+                  className="rounded-md bg-[#16336d] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#102958]"
                   onClick={importPortalMarks}
                   disabled={!portalText.trim()}
                 >

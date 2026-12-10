@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "gpa-calculator",
+  "name": "studenthub",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-20",
   "assets": {

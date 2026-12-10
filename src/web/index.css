@@ -18,3 +18,113 @@ button,
 a {
   -webkit-tap-highlight-color: transparent;
 }
+
+button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+button:not([class*="rounded-"]) {
+  border-radius: 0.375rem;
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  min-height: 44px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 20px;
+  min-width: 20px;
+}
+
+:where(button, a[href], input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #16336d;
+  outline-offset: 2px;
+}
+
+:where(button, a[href], input, select, textarea) {
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.studenthub-shell {
+  padding-left: max(20px, env(safe-area-inset-left));
+  padding-right: max(20px, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+  .studenthub-shell {
+    padding-left: max(24px, env(safe-area-inset-left));
+    padding-right: max(24px, env(safe-area-inset-right));
+  }
+}
+
+.bg-indigo-600 {
+  background-color: #16336d;
+}
+
+.hover\:bg-indigo-700:hover {
+  background-color: #102958;
+}
+
+.text-indigo-600 {
+  color: #16336d;
+}
+
+.hover\:text-indigo-600:hover {
+  color: #102958;
+}
+
+.bg-indigo-50 {
+  background-color: #eef2fa;
+}
+
+.border-indigo-200 {
+  border-color: #dce4f2;
+}
+
+.hover\:border-indigo-400:hover {
+  border-color: #879cc3;
+}
+
+.focus\:border-indigo-500:focus {
+  border-color: #16336d;
+}
+
+.gpa-calculator .bg-white.rounded-xl.border-gray-200,
+.gpa-calculator .rounded-xl.border-gray-200.bg-white {
+  border-color: #e7e8e3;
+  box-shadow: 0 3px 14px rgb(27 39 58 / 3.5%);
+}
+
+.gpa-calculator .max-w-sm.rounded-xl.bg-white {
+  border: 1px solid #e7e8e3;
+}
+
+.studenthub-install-toast {
+  position: fixed;
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 76px);
+  left: 50%;
+  z-index: 19;
+  width: min(calc(100% - 32px), 390px);
+  transform: translateX(-50%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

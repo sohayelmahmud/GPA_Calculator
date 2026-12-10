@@ -1,5 +1,11 @@
 const CACHE_NAME = 'studenthub-shell-v1';
-const APP_SHELL = ['/', '/manifest.webmanifest', '/icons/studenthub.svg'];
+const APP_SHELL = [
+  '/',
+  '/manifest.webmanifest',
+  '/icons/studenthub.svg',
+  '/icons/studenthub-192.png',
+  '/icons/studenthub-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

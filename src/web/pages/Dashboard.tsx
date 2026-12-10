@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type {
   AppData,
   Course,
@@ -60,8 +60,15 @@ export default function Dashboard({
   deleteMark,
   updatePreviousSemesters,
 }: Props) {
+  const activeSemesterKey = 'gpa_calc_active_semester_v1';
   const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(
-    () => data.semesters[0]?.id ?? null,
+    () => {
+      try {
+        return localStorage.getItem(activeSemesterKey) ?? data.semesters[0]?.id ?? null;
+      } catch {
+        return data.semesters[0]?.id ?? null;
+      }
+    },
   );
   const [newSemName, setNewSemName] = useState('');
   const [showSemForm, setShowSemForm] = useState(false);
@@ -74,6 +81,26 @@ export default function Dashboard({
 
   const selectedSemester =
     data.semesters.find((s) => s.id === selectedSemesterId) ?? data.semesters[0] ?? null;
+
+  useEffect(() => {
+    try {
+      const storedId = localStorage.getItem(activeSemesterKey);
+      if (storedId && data.semesters.some((semester) => semester.id === storedId)) {
+        setSelectedSemesterId(storedId);
+      }
+    } catch (error) {
+      console.error('Unable to read selected GPA semester:', error);
+    }
+  }, [data.semesters]);
+
+  const selectSemester = (id: string) => {
+    setSelectedSemesterId(id);
+    try {
+      localStorage.setItem(activeSemesterKey, id);
+    } catch (error) {
+      console.error('Unable to save selected GPA semester:', error);
+    }
+  };
 
   const cgpaResult = computeCGPA(
     data.semesters,
@@ -151,7 +178,7 @@ export default function Dashboard({
                 }}
               >
                 <input
-                  className="border rounded px-2 py-1 text-sm w-28"
+                  className="border rounded-md px-2 py-1 text-sm w-28"
                   value={editingSemName}
                   onChange={(e) => setEditingSemName(e.target.value)}
                   autoFocus
@@ -164,12 +191,13 @@ export default function Dashboard({
             ) : (
               <button
                 type="button"
-                onClick={() => setSelectedSemesterId(sem.id)}
+                aria-pressed={selectedSemester?.id === sem.id}
+                onClick={() => selectSemester(sem.id)}
                 onDoubleClick={() => {
                   setEditingSemId(sem.id);
                   setEditingSemName(sem.name);
                 }}
-                className={`px-3 py-1.5 rounded-full text-sm font-medium transition ${selectedSemester?.id === sem.id
+                className={`px-3 py-1.5 rounded-md text-sm font-medium transition ${selectedSemester?.id === sem.id
                   ? 'bg-indigo-600 text-white'
                   : 'bg-white text-gray-700 border border-gray-300 hover:border-indigo-400'
                   }`}
@@ -179,12 +207,13 @@ export default function Dashboard({
             )}
             <button
               type="button"
+              aria-label={`Delete ${sem.name} semester`}
               onClick={(e) => {
                 // Open custom confirmation modal instead of deleting immediately
                 e.stopPropagation();
                 setConfirmDeleteSem({ id: sem.id, name: sem.name });
               }}
-              className="absolute -top-1.5 -right-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-xs leading-none text-white opacity-0 group-hover:opacity-100 hover:bg-red-600 transition cursor-pointer"
+              className="absolute -top-5 -right-5 inline-flex h-11 w-11 min-w-11 items-center justify-center rounded-md bg-red-600 text-xs leading-none text-white opacity-0 transition hover:bg-red-700 focus-visible:opacity-100 cursor-pointer"
               title="Delete semester"
             >
               ×
@@ -204,13 +233,13 @@ export default function Dashboard({
               placeholder="e.g. Fall 2026"
               value={newSemName}
               onChange={(e) => setNewSemName(e.target.value)}
-              className="border rounded px-2 py-1 text-sm w-32"
+              className="border rounded-md px-2 py-1 text-sm w-32"
               autoFocus
             />
-            <button type="submit" className="px-2 py-1 bg-indigo-600 text-white rounded text-sm hover:bg-indigo-700">
+            <button type="submit" className="px-3 py-2 bg-indigo-600 text-white rounded-md text-sm hover:bg-indigo-700">
               Add
             </button>
-            <button type="button" onClick={() => setShowSemForm(false)} className="text-gray-400 hover:text-gray-600 text-sm">
+            <button type="button" onClick={() => setShowSemForm(false)} className="rounded-md text-gray-600 hover:text-gray-800 text-sm">
               Cancel
             </button>
           </form>
@@ -218,7 +247,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => setShowSemForm(true)}
-            className="px-3 py-1.5 rounded-full text-sm font-medium border border-dashed border-gray-400 text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition"
+            className="px-3 py-1.5 rounded-md text-sm font-medium border border-dashed border-gray-400 text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition"
           >
             + Semester
           </button>
@@ -231,12 +260,12 @@ export default function Dashboard({
           <h2 className="text-lg font-semibold">{selectedSemester.name}</h2>
 
           {semResult.courses.length === 0 && !showCourseForm ? (
-            <div className="text-center py-12 text-gray-400">
+            <div className="text-center py-12 text-gray-600">
               <p className="text-lg mb-2">No courses yet</p>
               <p className="text-sm mb-4">Add your first course to start tracking grades</p>
               <button
                 onClick={() => setShowCourseForm(true)}
-                className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 transition"
+                className="px-4 py-2 bg-indigo-600 text-white rounded-md text-sm hover:bg-indigo-700 transition"
               >
                 + Add Course
               </button>
@@ -280,7 +309,7 @@ export default function Dashboard({
               ) : (
                 <button
                   onClick={() => setShowCourseForm(true)}
-                  className="w-full py-3 border-2 border-dashed border-gray-300 rounded-xl text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition text-sm font-medium"
+                  className="w-full py-3 border-2 border-dashed border-gray-300 rounded-md text-gray-600 hover:border-indigo-400 hover:text-indigo-700 transition text-sm font-medium"
                 >
                   + Add Course
                 </button>
@@ -290,7 +319,7 @@ export default function Dashboard({
         </div>
       ) : (
         !selectedSemester && (
-          <div className="text-center py-16 text-gray-400">
+          <div className="text-center py-16 text-gray-600">
             <p className="text-lg mb-2">Welcome to GPA Calculator</p>
             <p className="text-sm">Start by adding a semester above</p>
           </div>
@@ -299,7 +328,7 @@ export default function Dashboard({
 
       {confirmDeleteSem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-lg space-y-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-3 shadow-lg space-y-3">
             <h3 className="text-base font-semibold text-gray-900">Delete semester?</h3>
             <p className="text-sm text-gray-600">
               Are you sure you want to delete <span className="font-medium text-gray-900">"{confirmDeleteSem.name}"</span> and all its courses?
@@ -308,7 +337,7 @@ export default function Dashboard({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteSem(null)}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -324,7 +353,7 @@ export default function Dashboard({
                   }
                   setConfirmDeleteSem(null);
                 }}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 cursor-pointer"
+                className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 cursor-pointer"
               >
                 Delete
               </button>
@@ -335,7 +364,7 @@ export default function Dashboard({
 
       {confirmDeleteCourse && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white p-5 shadow-lg space-y-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-3 shadow-lg space-y-3">
             <h3 className="text-base font-semibold text-gray-900">Delete course?</h3>
             <p className="text-sm text-gray-600">
               Are you sure you want to delete <span className="font-medium text-gray-900">"{confirmDeleteCourse.name}"</span>?
@@ -344,7 +373,7 @@ export default function Dashboard({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteCourse(null)}
-                className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -358,7 +387,7 @@ export default function Dashboard({
                   }
                   setConfirmDeleteCourse(null);
                 }}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 cursor-pointer"
+                className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 cursor-pointer"
               >
                 Delete
               </button>

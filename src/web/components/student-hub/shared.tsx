@@ -1,0 +1,71 @@
+import type { ReactNode } from 'react';
+
+export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
+  const common = {
+    className,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true as const,
+  };
+
+  switch (name) {
+    case 'sun':
+      return <svg {...common}><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></svg>;
+    case 'home':
+      return <svg {...common}><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></svg>;
+    case 'calendar':
+      return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>;
+    case 'compass':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /></svg>;
+    case 'user':
+      return <svg {...common}><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>;
+    case 'users':
+      return <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
+    case 'book':
+      return <svg {...common}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" /><path d="M4 5.5v16M8 7h8m-8 4h8" /></svg>;
+    case 'sliders':
+      return <svg {...common}><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>;
+    case 'bell':
+      return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>;
+    case 'pin':
+      return <svg {...common}><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>;
+    case 'arrow':
+      return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
+    case 'back':
+      return <svg {...common}><path d="m15 18-6-6 6-6" /></svg>;
+    case 'close':
+      return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
+    case 'download':
+      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
+    default:
+      return null;
+  }
+}
+
+export function Card({
+  children,
+  className = '',
+  compact = false,
+  primary = false,
+  dense = false,
+  flush = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  compact?: boolean;
+  primary?: boolean;
+  dense?: boolean;
+  flush?: boolean;
+}) {
+  const radius = compact && !primary ? 'rounded-lg' : 'rounded-xl';
+  const padding = flush ? 'p-0' : dense ? 'p-2.5' : compact ? 'p-4' : 'p-3';
+  return <section className={`${radius} border border-[#e7e8e3] bg-white ${padding} shadow-[0_3px_14px_rgba(27,39,58,0.035)] ${className}`}>{children}</section>;
+}
+
+export function EmptyState({ children }: { children: ReactNode }) {
+  return <p className="mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
+}

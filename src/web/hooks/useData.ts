@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import {
   DEFAULT_GRADE_SCALE,
   type AppData,
+  type Course,
   type GradeScaleEntry,
   type GradingScheme,
   type PreviousSemester,
@@ -11,6 +12,40 @@ import {
 const GUEST_STORAGE_KEY = 'gpa_calc_guest_v1';
 const userCacheKey = (userId: string) => `gpa_calc_user_${userId}`;
 const userQueueKey = (userId: string) => `gpa_calc_queue_${userId}`;
+const ACTIVE_SEMESTER_KEY = 'gpa_calc_active_semester_v1';
+
+type ProgramCourse = {
+  code: string;
+  name: string;
+  credits: number;
+  has_lab: boolean;
+  theory_credits: number;
+  lab_credits: number;
+  scheme?: GradingScheme;
+};
+
+function chooseSemester(data: AppData, courses: ProgramCourse[], semesterNumber: number) {
+  const namePattern = new RegExp(`^(?:semester|sem)\\s*0?${semesterNumber}$`, 'i');
+  const named = data.semesters.find((semester) => namePattern.test(semester.name.trim()));
+  if (named) return named.id;
+  const codes = new Set(courses.map((course) => course.code.trim().toUpperCase()));
+  const names = new Set(courses.map((course) => course.name.trim().toUpperCase()));
+  const matchedCourse = data.courses.find((course) =>
+    codes.has((course.code ?? '').trim().toUpperCase()) ||
+    codes.has(course.name.trim().toUpperCase()) ||
+    names.has(course.name.trim().toUpperCase()),
+  );
+  return matchedCourse?.semester_id ?? null;
+}
+
+function selectSemester(id: string) {
+  try {
+    localStorage.setItem(ACTIVE_SEMESTER_KEY, id);
+    window.dispatchEvent(new CustomEvent('gpa:semester-selected', { detail: id }));
+  } catch (error) {
+    console.error('Unable to save selected GPA semester:', error);
+  }
+}
 
 interface QueuedOp {
   id: string;
@@ -514,6 +549,61 @@ export function useData(userId: string | null) {
     setData(createEmptyData());
   }, [userId]);
 
+  const ensureProgramSemester = useCallback(async (program: string, semesterNumber: number) => {
+    if (userId) {
+      const response = await apiRequest('/api/semesters/ensure-program', {
+        method: 'POST',
+        body: JSON.stringify({ program, semester: semesterNumber }),
+      }) as { semesterId: string | null };
+      if (!response.semesterId) return;
+      selectSemester(response.semesterId);
+      const refreshed = await apiRequest('/api/data') as AppData;
+      setData(refreshed);
+      saveUserCache(userId, refreshed);
+      return;
+    }
+
+    const response = await fetch(
+      `/api/studenthub/schedule?program=${encodeURIComponent(program)}&semester=${semesterNumber}`,
+    );
+    if (!response.ok) throw new Error('Unable to load program course template');
+    const result = await response.json() as { courses: ProgramCourse[] };
+    const currentData = loadGuestData();
+    const existingId = chooseSemester(currentData, result.courses, semesterNumber);
+    if (existingId) {
+      selectSemester(existingId);
+      return;
+    }
+    if (result.courses.length === 0) return;
+
+    const semesterId = uuidv4();
+    const newCourses: Course[] = result.courses.map((course) => ({
+      id: uuidv4(),
+      user_id: '',
+      semester_id: semesterId,
+      code: course.code,
+      name: course.name,
+      credits: course.credits,
+      has_lab: course.has_lab,
+      theory_credits: course.theory_credits,
+      lab_credits: course.lab_credits,
+      scheme: course.scheme ?? {
+        theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
+        ...(course.has_lab ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}),
+      },
+    }));
+    const nextData = {
+      ...currentData,
+      semesters: [
+        ...currentData.semesters,
+        { id: semesterId, user_id: '', name: `Semester ${semesterNumber}`, sort_order: currentData.semesters.length },
+      ],
+      courses: [...currentData.courses, ...newCourses],
+    };
+    setData(nextData);
+    selectSemester(semesterId);
+  }, [userId]);
+
   const updatePreviousSemesters = useCallback(
     (previousSemesters: PreviousSemester[]) => {
       setData((d) => ({ ...d, previousSemesters }));
@@ -538,6 +628,7 @@ export function useData(userId: string | null) {
     updateGradeScale,
     resetGradeScale,
     resetData,
+    ensureProgramSemester,
     updatePreviousSemesters,
   };
 }

@@ -40,7 +40,7 @@ export function PreviousSemesterCard({
   };
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4">
+    <div className="rounded-xl border border-gray-200 bg-white p-3">
       <p className="text-xs uppercase tracking-wide text-gray-500">Previous semesters</p>
       {previousSemesters.length > 0 && (
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -53,7 +53,8 @@ export function PreviousSemesterCard({
                 <span className="font-semibold">{semester.sgpa.toFixed(2)}</span>
                 <button
                   type="button"
-                  className="text-red-500"
+                  aria-label={`Remove ${semester.name || 'previous'} semester`}
+                  className="rounded-md text-red-600"
                   onClick={() =>
                     updatePreviousSemesters(
                       previousSemesters.filter((item) => item.id !== semester.id),
@@ -75,7 +76,7 @@ export function PreviousSemesterCard({
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="Semester name (optional)"
-            className="w-full rounded border px-2 py-1 text-sm"
+            className="w-full rounded-md border px-2 py-1 text-sm"
           />
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -85,7 +86,7 @@ export function PreviousSemesterCard({
               value={credits}
               onChange={(event) => setCredits(event.target.value)}
               placeholder="Credits"
-              className="min-w-0 rounded border px-2 py-1 text-sm"
+              className="min-w-0 rounded-md border px-2 py-1 text-sm"
             />
             <input
               type="number"
@@ -94,7 +95,7 @@ export function PreviousSemesterCard({
               value={sgpa}
               onChange={(event) => setSgpa(event.target.value)}
               placeholder="SGPA"
-              className="min-w-0 rounded border px-2 py-1 text-sm"
+              className="min-w-0 rounded-md border px-2 py-1 text-sm"
             />
           </div>
           <div className="flex gap-2">
@@ -127,12 +128,12 @@ export function StatCard({
   subtitle?: string;
 }) {
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4">
+    <div className="bg-white rounded-xl border border-gray-200 p-3">
       <p className="text-xs text-gray-500 uppercase tracking-wide">{label}</p>
       <p className="text-2xl font-bold mt-1">{value}</p>
-      {subtitle && <p className="text-xs text-gray-400 mt-0.5">{subtitle}</p>}
+      {subtitle && <p className="text-xs text-gray-600 mt-0.5">{subtitle}</p>}
       {provisional && (
-        <span className="inline-block mt-1 px-1.5 py-0.5 bg-amber-100 text-amber-700 text-[10px] rounded-full">
+        <span className="inline-block mt-1 px-1.5 py-0.5 bg-amber-100 text-amber-800 text-[10px] rounded-md">
           Provisional
         </span>
       )}

@@ -185,7 +185,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
+    <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-gray-200 p-3 space-y-3">
       <h3 className="font-semibold text-gray-900">{initial ? 'Edit Course' : 'Add Course'}</h3>
 
       <div className="relative" ref={dropdownRef}>
@@ -200,7 +200,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
           onFocus={() => setShowSuggestions(true)}
           onKeyDown={handleKeyDown}
           placeholder="Search by course name or code (e.g. Data Structures, CSC211)"
-          className="w-full border rounded-lg px-3 py-2 text-sm"
+          className="w-full border rounded-md px-3 py-2 text-sm"
           autoComplete="off"
           autoFocus
         />
@@ -226,7 +226,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
                       <span className="text-xs font-semibold text-indigo-600 mr-2">{course.code}</span>
                       <span className="text-sm text-gray-800">{course.name}</span>
                     </div>
-                    <span className="text-xs text-gray-500 shrink-0 bg-gray-100 px-2 py-0.5 rounded">
+                    <span className="text-xs text-gray-500 shrink-0 bg-gray-100 px-2 py-0.5 rounded-md">
                       {course.hasLab
                         ? `${course.credits} (${course.theoryCredits}+${course.labCredits})`
                         : `${course.credits} Cr`}
@@ -257,7 +257,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
                 setTheoryCredits(Math.max(0, v - nextLab));
               }
             }}
-            className="w-full border rounded-lg px-3 py-2 text-sm"
+            className="w-full border rounded-md px-3 py-2 text-sm"
           />
         </div>
         <div className="flex items-end">
@@ -273,7 +273,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
                   setTheoryCredits(Math.max(0, credits - defaultLab));
                 }
               }}
-              className="rounded"
+              className="rounded-md"
             />
             Has Lab
           </label>
@@ -296,7 +296,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
                 setTheoryCredits(v);
                 setLabCredits(credits - v);
               }}
-              className="w-full border rounded-lg px-3 py-2 text-sm"
+              className="w-full border rounded-md px-3 py-2 text-sm"
             />
           </div>
           <div>
@@ -313,7 +313,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
                 setLabCredits(v);
                 setTheoryCredits(credits - v);
               }}
-              className="w-full border rounded-lg px-3 py-2 text-sm"
+              className="w-full border rounded-md px-3 py-2 text-sm"
             />
           </div>
         </div>
@@ -339,7 +339,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
       )}
 
       <div className="flex gap-2 pt-2">
-        <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition">
+        <button type="submit" className="px-4 py-2 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 transition">
           {initial ? 'Save Changes' : 'Add Course'}
         </button>
         <button type="button" onClick={onCancel} className="px-4 py-2 text-gray-500 hover:text-gray-700 text-sm">
@@ -372,7 +372,7 @@ function SchemeEditor({
               key={p.label}
               type="button"
               onClick={() => onChange({ ...p.value })}
-              className="px-2 py-0.5 text-xs bg-gray-100 hover:bg-indigo-100 text-gray-600 hover:text-indigo-700 rounded transition"
+              className="px-2 py-1 text-xs bg-gray-100 hover:bg-indigo-100 text-gray-600 hover:text-indigo-700 rounded-md transition"
             >
               {p.label}
             </button>
@@ -389,13 +389,13 @@ function SchemeEditor({
               max={100}
               value={scheme[k]}
               onChange={(e) => onChange({ ...scheme, [k]: parseFloat(e.target.value) || 0 })}
-              className="w-full border rounded px-2 py-1 text-sm"
+              className="w-full border rounded-md px-2 py-1 text-sm"
             />
           </div>
         ))}
       </div>
       {total !== 100 && (
-        <p className="text-xs text-red-500 mt-1">Weights sum to {total}, should be 100</p>
+        <p className="text-xs text-red-700 mt-1">Weights sum to {total}, should be 100</p>
       )}
     </div>
   );

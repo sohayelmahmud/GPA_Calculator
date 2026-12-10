@@ -202,14 +202,14 @@ export default function Profile({
           <button
             type="button"
             onClick={handleLogout}
-            className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-sm font-medium text-red-600 hover:bg-red-100"
+            className="rounded-md border border-red-200 bg-red-50 px-3.5 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100"
           >
             Logout
           </button>
         ) : (
           <Link
             to="/auth"
-            className="rounded-lg bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+            className="inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
           >
             Login / Create Account
           </Link>
@@ -217,10 +217,10 @@ export default function Profile({
       </div>
 
       {user ? (
-        <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+        <section className="rounded-xl border border-gray-200 bg-white p-3">
           <h2 className="font-semibold text-gray-900">Profile information</h2>
           <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="rounded-lg bg-gray-50 px-4 py-3">
+            <div className="rounded-lg bg-gray-50 px-3 py-2.5">
               <div className="flex items-center justify-between">
                 <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Name</dt>
                 {!editingName && (
@@ -232,7 +232,7 @@ export default function Profile({
                       setNameSaved(false);
                       setEditingName(true);
                     }}
-                    className="text-xs font-medium text-indigo-600 hover:text-indigo-700"
+                    className="rounded-md px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50"
                   >
                     Edit
                   </button>
@@ -246,7 +246,7 @@ export default function Profile({
                     value={nameInput}
                     maxLength={100}
                     onChange={(e) => setNameInput(e.target.value)}
-                    className="block w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    className="block w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     autoFocus
                   />
                   {nameError && <p className="text-xs text-red-600">{nameError}</p>}
@@ -275,13 +275,13 @@ export default function Profile({
                 <>
                   <dd className="mt-1 font-medium text-gray-900">{displayName}</dd>
                   {nameSaved && (
-                    <p className="mt-1 text-xs text-green-600">Name updated.</p>
+                    <p className="mt-1 text-xs text-green-700">Name updated.</p>
                   )}
                 </>
               )}
             </div>
 
-            <div className="rounded-lg bg-gray-50 px-4 py-3">
+            <div className="rounded-lg bg-gray-50 px-3 py-2.5">
               <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Roll Number</dt>
               <dd className="mt-1 font-medium text-gray-900">{user.roll}</dd>
             </div>
@@ -299,7 +299,7 @@ export default function Profile({
                     setPasswordForm((form) => ({ ...form, currentPassword: event.target.value }));
                     setPasswordSaved(false);
                   }}
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   autoComplete="current-password"
                 />
               </label>
@@ -312,7 +312,7 @@ export default function Profile({
                     setPasswordForm((form) => ({ ...form, newPassword: event.target.value }));
                     setPasswordSaved(false);
                   }}
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   autoComplete="new-password"
                 />
               </label>
@@ -325,7 +325,7 @@ export default function Profile({
                     setPasswordForm((form) => ({ ...form, confirmPassword: event.target.value }));
                     setPasswordSaved(false);
                   }}
-                  className="block w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   autoComplete="new-password"
                 />
               </label>
@@ -336,21 +336,21 @@ export default function Profile({
               </p>
             )}
             {passwordSaved && (
-              <p className="text-sm text-green-600" role="status">
+              <p className="text-sm text-green-700" role="status">
                 Password updated successfully.
               </p>
             )}
             <button
               type="submit"
               disabled={passwordSubmitting}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="rounded-md bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {passwordSubmitting ? 'Saving...' : 'Save'}
             </button>
           </form>
         </section>
       ) : (
-        <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 sm:p-5">
+        <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
           <h2 className="font-semibold text-amber-900">You are using Guest Mode</h2>
           <p className="mt-1 text-sm text-amber-800">
             Your semesters and marks are currently saved only in this browser. Create an account to
@@ -359,7 +359,7 @@ export default function Profile({
         </section>
       )}
 
-      <section className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5">
+      <section className="rounded-xl border border-gray-200 bg-white p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-gray-900">Grading Scale</h2>
           <button
@@ -368,7 +368,7 @@ export default function Profile({
               resetGradeScale();
               setScaleSaved(false);
             }}
-            className="text-xs font-medium text-gray-500 hover:text-indigo-600"
+            className="rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
           >
             Reset to Default
           </button>
@@ -383,7 +383,7 @@ export default function Profile({
             <div className="grid w-full grid-cols-3 gap-1.5 sm:gap-2" key={entry.id}>
               <input
                 id={`min-${entry.id}`}
-                className="min-w-0 w-full rounded-lg border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
+                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
                 type="number"
                 value={entry.min_percent}
                 onChange={(event) => {
@@ -399,7 +399,7 @@ export default function Profile({
               />
               <input
                 id={`point-${entry.id}`}
-                className="min-w-0 w-full rounded-lg border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
+                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
                 type="number"
                 step="0.01"
                 value={entry.grade_point}
@@ -416,7 +416,7 @@ export default function Profile({
               />
               <input
                 id={`letter-${entry.id}`}
-                className="min-w-0 w-full rounded-lg border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
+                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
                 value={entry.letter}
                 onChange={(event) => {
                   setScaleSaved(false);
@@ -433,7 +433,7 @@ export default function Profile({
         <div className="mt-4 flex items-center gap-3">
           <button
             type="button"
-            className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+            className="rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
             onClick={() => {
               updateGradeScale(
                 scale.map(({ min_percent, grade_point, letter }) => ({
@@ -447,14 +447,14 @@ export default function Profile({
           >
             Save scale
           </button>
-          {scaleSaved && <span className="text-sm text-green-600">Saved!</span>}
+          {scaleSaved && <span className="text-sm text-green-700">Saved!</span>}
         </div>
       </section>
 
       <section className="flex flex-wrap gap-4 pt-1">
         <button
           type="button"
-          className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+          className="rounded-md px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-50"
           onClick={handleExport}
         >
           Export data
@@ -462,7 +462,7 @@ export default function Profile({
         {user ? (
           <button
             type="button"
-            className="text-sm font-medium text-red-600 hover:text-red-700"
+            className="rounded-md px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
             onClick={handleDeleteAccount}
           >
             Delete account
@@ -470,7 +470,7 @@ export default function Profile({
         ) : (
           <button
             type="button"
-            className="text-sm font-medium text-red-600 hover:text-red-700"
+            className="rounded-md px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
             onClick={handleClearGuestData}
           >
             Clear local guest data

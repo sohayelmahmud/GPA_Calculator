@@ -18,12 +18,12 @@ export default function Layout({
           <div className="flex min-w-0 items-center gap-[clamp(4px,1.2vw,8px)]">
             <Link
               to="/"
-              className="whitespace-nowrap font-bold text-indigo-600 text-[clamp(13px,3.8vw,18px)]"
+              className="inline-flex min-h-11 items-center whitespace-nowrap font-bold text-indigo-600 text-[clamp(13px,3.8vw,18px)]"
             >
               StudentHub
             </Link>
             {!user && (
-              <span className="whitespace-nowrap rounded-full border border-amber-200 bg-amber-50 px-[clamp(5px,1.5vw,8px)] py-0.5 font-medium text-amber-700 text-[clamp(9px,2.4vw,11px)]">
+              <span className="whitespace-nowrap rounded-md border border-amber-200 bg-amber-50 px-[clamp(5px,1.5vw,8px)] py-0.5 font-medium text-amber-700 text-[clamp(9px,2.4vw,11px)]">
                 Guest<span className="hidden min-[380px]:inline"> Mode</span>
               </span>
             )}
@@ -31,7 +31,7 @@ export default function Layout({
           <nav className="flex shrink-0 items-center gap-[clamp(6px,2.5vw,16px)] font-medium text-[clamp(11px,3vw,14px)]">
             <Link
               to="/gpa"
-              className={`whitespace-nowrap transition hover:text-indigo-600 ${location.pathname === '/gpa' ? 'text-indigo-600' : 'text-gray-500'
+              className={`inline-flex min-h-11 items-center whitespace-nowrap transition hover:text-indigo-600 ${location.pathname === '/gpa' ? 'text-indigo-600' : 'text-gray-500'
                 }`}
             >
               GPA Calculator
@@ -39,7 +39,7 @@ export default function Layout({
             <Link
               to="/profile"
               aria-label={user ? 'Profile' : 'Settings'}
-              className={`flex items-center transition hover:text-indigo-600 ${location.pathname === '/profile' ? 'text-indigo-600' : 'text-gray-500'
+              className={`flex min-h-11 items-center transition hover:text-indigo-600 ${location.pathname === '/profile' ? 'text-indigo-600' : 'text-gray-500'
                 }`}
             >
               {user ? (
@@ -65,7 +65,7 @@ export default function Layout({
             {!user && (
               <Link
                 to="/auth"
-                className="whitespace-nowrap rounded-lg bg-indigo-600 px-[clamp(8px,2.2vw,12px)] py-1.5 font-medium text-white transition hover:bg-indigo-700 text-[clamp(10px,2.8vw,12px)]"
+                className="inline-flex min-h-11 items-center whitespace-nowrap rounded-md bg-indigo-600 px-[clamp(8px,2.2vw,12px)] py-1.5 font-medium text-white transition hover:bg-indigo-700 text-[clamp(10px,2.8vw,12px)]"
               >
                 Login
               </Link>
@@ -96,18 +96,18 @@ export default function Layout({
               </h3>
               <ul className="mt-3 space-y-2 text-sm">
                 <li>
-                  <Link to="/gpa" className="text-gray-500 transition hover:text-indigo-600">
+                  <Link to="/gpa" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                     GPA Calculator
                   </Link>
                 </li>
                 <li>
-                  <Link to="/profile" className="text-gray-500 transition hover:text-indigo-600">
+                  <Link to="/profile" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                     {user ? 'Profile & Grade Scale' : 'Settings & Grade Scale'}
                   </Link>
                 </li>
                 {!user && (
                   <li>
-                    <Link to="/auth" className="text-gray-500 transition hover:text-indigo-600">
+                    <Link to="/auth" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                       Student Login / Register
                     </Link>
                   </li>
@@ -122,17 +122,17 @@ export default function Layout({
               </h3>
               <ul className="mt-3 space-y-2 text-sm">
                 <li>
-                  <Link to="/contact" className="text-gray-500 transition hover:text-indigo-600">
+                  <Link to="/contact" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                     Contact Us
                   </Link>
                 </li>
                 <li>
-                  <Link to="/privacy" className="text-gray-500 transition hover:text-indigo-600">
+                  <Link to="/privacy" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                     Privacy Policy
                   </Link>
                 </li>
                 <li>
-                  <Link to="/terms" className="text-gray-500 transition hover:text-indigo-600">
+                  <Link to="/terms" className="inline-flex min-h-11 items-center text-gray-600 transition hover:text-indigo-600">
                     Terms & Conditions
                   </Link>
                 </li>
@@ -151,7 +151,7 @@ export default function Layout({
                 href="https://sohayel.tech"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-medium text-indigo-600 hover:underline"
+                className="inline-flex min-h-11 items-center font-medium text-indigo-700 hover:underline"
               >
                 Sohayel Mahmud
               </a>

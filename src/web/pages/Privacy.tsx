@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 export default function Privacy() {
     return (
         <div className="mx-auto max-w-3xl py-4">
-            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
                 <h1 className="text-2xl font-bold text-gray-900">Privacy Policy</h1>
                 <p className="mt-1 text-xs text-gray-500">Last updated: November 2026</p>
 
@@ -19,10 +19,10 @@ export default function Privacy() {
                         <h2 className="text-base font-semibold text-gray-900">2. Information We Collect</h2>
                         <ul className="mt-1.5 list-disc space-y-1.5 pl-5">
                             <li>
-                                <strong className="text-gray-800">Guest Mode:</strong> When using the calculator without an account, all semester, course, and marks data are stored locally in your browser (<code className="rounded bg-gray-100 px-1 py-0.5 text-xs">localStorage</code>) and are never sent to our servers.
+                                <strong className="text-gray-800">Guest Mode:</strong> When using the calculator without an account, all semester, course, and marks data are stored locally in your browser (<code className="rounded-md bg-gray-100 px-1 py-0.5 text-xs">localStorage</code>) and are never sent to our servers.
                             </li>
                             <li>
-                                <strong className="text-gray-800">Registered Accounts:</strong> When you create an account, we store your name, roll number, official student email (<code className="rounded bg-gray-100 px-1 py-0.5 text-xs">@isbstudent.comsats.edu.pk</code>), hashed password, and academic records (semesters, courses, marks, and custom grade scale) in a Cloudflare D1 database.
+                                <strong className="text-gray-800">Registered Accounts:</strong> When you create an account, we store your name, roll number, official student email (<code className="rounded-md bg-gray-100 px-1 py-0.5 text-xs">@isbstudent.comsats.edu.pk</code>), hashed password, and academic records (semesters, courses, marks, and custom grade scale) in a Cloudflare D1 database.
                             </li>
                             <li>
                                 <strong className="text-gray-800">Contact Messages:</strong> If you submit the contact form, we store your name, email address, and message to respond to your inquiry or bug report.

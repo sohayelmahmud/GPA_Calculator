@@ -1,0 +1,258 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { formatStudentHubTime } from '@/lib/studentHubApi';
+import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
+import { Card, Icon } from './shared';
+
+const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
+
+function parseMinutes(timeStr?: string): number | null {
+  if (!timeStr) return null;
+  const trimmed = timeStr.trim();
+  const match = trimmed.match(/^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$/i);
+  if (!match) return null;
+
+  let hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const meridiem = match[3]?.toUpperCase();
+
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+
+  return hours * 60 + minutes;
+}
+
+function formatDuration(diffMins: number): string {
+  if (diffMins <= 0) return 'NOW';
+  const h = Math.floor(diffMins / 60);
+  const m = diffMins % 60;
+  if (h > 0 && m > 0) return `${h}H ${m}M`;
+  if (h > 0) return `${h}H`;
+  return `${m}M`;
+}
+
+function formatHeroTimeRange(start: string, end: string): string {
+  const startFormatted = formatStudentHubTime(start);
+  const endFormatted = formatStudentHubTime(end);
+  const startParts = startFormatted.split(' ');
+  const endParts = endFormatted.split(' ');
+
+  if (startParts.length === 2 && endParts.length === 2 && startParts[1] === endParts[1]) {
+    return `${startParts[0]} – ${endFormatted}`;
+  }
+  return `${startFormatted} – ${endFormatted}`;
+}
+
+export default function TodayTab({
+  greeting,
+  name,
+  today,
+  activeSlot,
+  nextSlot,
+  todaySlots,
+  remainingSlots,
+  schedule,
+  scheduleLoading,
+  scheduleError,
+  onOpenTimetable,
+}: {
+  greeting: string;
+  name?: string | null;
+  today: string;
+  activeSlot: RoutineSlot | undefined;
+  nextSlot: RoutineSlot | undefined;
+  todaySlots: RoutineSlot[];
+  remainingSlots: RoutineSlot[];
+  schedule: StudentHubSchedule;
+  scheduleLoading: boolean;
+  scheduleError: string;
+  onOpenTimetable: () => void;
+}) {
+  const [nowMinutes, setNowMinutes] = useState(() => {
+    const d = new Date();
+    return d.getHours() * 60 + d.getMinutes();
+  });
+
+  useEffect(() => {
+    const update = () => {
+      const d = new Date();
+      setNowMinutes(d.getHours() * 60 + d.getMinutes());
+    };
+    const timer = window.setInterval(update, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const heroSlot = activeSlot ?? nextSlot;
+  const heroMetaTypography = 'text-xs font-bold';
+
+  const restSlots = remainingSlots.filter(
+    (slot) => slot.id !== nextSlot?.id && slot.id !== activeSlot?.id
+  );
+
+  let heroStatusBadge = 'NO CLASSES';
+  if (heroSlot) {
+    const startMins = parseMinutes(heroSlot.start_time);
+    const endMins = parseMinutes(heroSlot.end_time);
+
+    if (activeSlot && endMins !== null) {
+      const rem = endMins - nowMinutes;
+      heroStatusBadge = rem > 0 ? `NOW · ${formatDuration(rem)} LEFT` : 'NOW';
+    } else if (startMins !== null) {
+      const diff = startMins - nowMinutes;
+      heroStatusBadge = diff > 0 ? `UP NEXT · IN ${formatDuration(diff)}` : 'UP NEXT';
+    } else {
+      heroStatusBadge = activeSlot ? 'NOW' : 'UP NEXT';
+    }
+  }
+
+  return (
+    <>
+      <header className="mb-2.5 flex items-center justify-between">
+        <div>
+          <p className="text-xs font-medium text-[#667085]">
+            {greeting}, {name?.trim().split(/\s+/)[0] || 'Student'}
+          </p>
+          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
+            {today}
+          </h1>
+        </div>
+        <button
+          type="button"
+          aria-label="Notifications"
+          title="No new notifications"
+          className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#e4e6e1] bg-white text-[#344054] shadow-2xs"
+        >
+          <Icon name="bell" />
+        </button>
+      </header>
+
+      <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
+        <div className="relative">
+          <div className="flex items-center justify-between gap-2">
+            <span className={`${heroMetaTypography} uppercase tracking-[0.06em] text-[#dce6ff]`}>
+              {heroStatusBadge}
+            </span>
+            <span className={`${heroMetaTypography} text-white`}>
+              {heroSlot ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time) : 'Today'}
+            </span>
+          </div>
+
+          {heroSlot ? (
+            <>
+              <h2 className="mt-2.5 text-[19px] font-bold leading-snug tracking-[-0.02em] text-white">
+                {heroSlot.course_code} -{' '}
+                {heroSlot.course?.name ??
+                  schedule.courses.find((course) => course.code === heroSlot.course_code)?.name ??
+                  'Class'}
+              </h2>
+              <p className="mt-1 text-xs font-medium text-white/80">
+                {heroSlot.teacher_name || 'Instructor not set'}
+              </p>
+              {heroSlot.room && (
+                <div className="mt-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
+                    <Icon name="pin" className="h-3.5 w-3.5 text-[#103274]" />
+                    {heroSlot.room}
+                    {heroSlot.slot_type
+                      ? ` (${heroSlot.slot_type.toLowerCase() === 'lecture' ? 'Class' : heroSlot.slot_type})`
+                      : ''}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="mt-2">
+              <h2 className="text-base font-semibold">
+                {scheduleLoading ? 'Loading your schedule…' : 'You’re all caught up'}
+              </h2>
+              <p className="mt-1 text-xs text-white/75">
+                {scheduleError ||
+                  (todaySlots.length ? 'No classes remain today.' : 'No classes scheduled for today.')}
+              </p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {restSlots.length > 0 && (
+        <Card compact dense className="mt-2">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#172235]">Rest of today</h2>
+            <button
+              type="button"
+              onClick={onOpenTimetable}
+              className="inline-flex items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#16336d]"
+            >
+              Full week <Icon name="arrow" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="mt-2 space-y-2">
+            {restSlots.map((slot, index) => {
+              const barColor =
+                slot.slot_type?.toLowerCase() === 'lab'
+                  ? 'bg-[#2e8b6e]'
+                  : accentPalette[index % accentPalette.length];
+              const courseTitle =
+                slot.course?.name ??
+                schedule.courses.find((course) => course.code === slot.course_code)?.name ??
+                'Class';
+
+              return (
+                <div
+                  key={slot.id}
+                  className="flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0"
+                >
+                  <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
+                    {formatStudentHubTime(slot.start_time)}
+                    <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+                      {formatStudentHubTime(slot.end_time)}
+                    </span>
+                  </div>
+
+                  <span
+                    aria-hidden="true"
+                    className={`w-1 shrink-0 rounded-md ${barColor}`}
+                  />
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#172235]">
+                      {slot.course_code} · {courseTitle}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                      {slot.slot_type}
+                      {slot.teacher_name ? ` · ${slot.teacher_name}` : ''}
+                    </p>
+                    {slot.room && (
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
+                        <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
+                        {slot.room}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      <Link
+        to="/gpa"
+        className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-3 py-2.5 transition hover:bg-[#e6ecf7]"
+      >
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-xs font-bold text-[#16336d]">
+            GPA
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold text-[#1c2f54]">GPA &amp; Marks Calculator</h3>
+            <p className="text-[11px] text-[#475467]">Track marks and plan your grades</p>
+          </div>
+        </div>
+        <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />
+      </Link>
+
+    </>
+  );
+}

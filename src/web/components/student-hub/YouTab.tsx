@@ -1,0 +1,280 @@
+import type { FormEvent } from 'react';
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import type { AuthUser } from '@/pages/Auth';
+import type { StudentHubSchedule } from '@/types/studentHub';
+import { studentHubPrograms, studentHubSections } from '@/types/studentHub';
+import { Card, Icon } from './shared';
+import TabBarCustomizerSheet from './TabBarCustomizerSheet';
+import TeacherInfoPage from './TeacherInfoPage';
+import VisibleCoursesPage from './VisibleCoursesPage';
+
+export default function YouTab({
+  user,
+  profileLine,
+  schedule,
+  scheduleLoading,
+  scheduleError,
+  editing,
+  academicProfile,
+  saving,
+  error,
+  onToggleEdit,
+  onProfileChange,
+  onSave,
+  removedCourses,
+  preferenceError,
+  onRemoveCourse,
+  onRestoreCourse,
+}: {
+  user: AuthUser | null;
+  profileLine: string;
+  schedule: StudentHubSchedule;
+  scheduleLoading: boolean;
+  scheduleError: string;
+  editing: boolean;
+  academicProfile: { program: string; semester: string; section: string };
+  saving: boolean;
+  error: string;
+  onToggleEdit: () => void;
+  onProfileChange: (
+    update: (current: { program: string; semester: string; section: string }) => {
+      program: string;
+      semester: string;
+      section: string;
+    }
+  ) => void;
+  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  removedCourses: StudentHubSchedule['courses'];
+  preferenceError: string;
+  onRemoveCourse: (courseCode: string) => void;
+  onRestoreCourse: (courseCode: string) => void;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeState =
+    location.state && typeof location.state === 'object'
+      ? (location.state as Record<string, unknown>)
+      : {};
+  const requestedSubpage = routeState.studentHubYouPage;
+  const activeSubpage =
+    requestedSubpage === 'teachers' || requestedSubpage === 'courses' ? requestedSubpage : null;
+  const [activeSheet, setActiveSheet] = useState<'tabBar' | null>(null);
+  const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter(Boolean))];
+  const courseCount = schedule.courses.length;
+  const displayName = user?.name?.trim() || 'Student';
+
+  function openSubpage(page: 'teachers' | 'courses') {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
+    });
+  }
+
+  if (activeSubpage === 'teachers') {
+    return (
+      <TeacherInfoPage
+        schedule={schedule}
+        loading={scheduleLoading}
+        error={scheduleError}
+        onBack={() => navigate(-1)}
+      />
+    );
+  }
+  if (activeSubpage === 'courses') {
+    return (
+      <VisibleCoursesPage
+        schedule={schedule}
+        removedCourses={removedCourses}
+        loading={scheduleLoading}
+        error={scheduleError}
+        preferenceError={preferenceError}
+        onRemoveCourse={onRemoveCourse}
+        onRestoreCourse={onRestoreCourse}
+        onBack={() => navigate(-1)}
+      />
+    );
+  }
+
+  return (
+    <>
+      <header className="mb-5">
+        <p className="text-xs font-medium text-[#667085]">Your StudentHub</p>
+        <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
+          You
+        </h1>
+      </header>
+
+      <Card compact primary>
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#e8edf7] text-base font-bold text-[#16336d]">
+            {displayName.slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-[17px] font-bold leading-snug text-[#172235]">
+              {displayName}
+            </h2>
+            <p className="mt-0.5 truncate text-xs text-[#667085]">
+              {user ? user.email || 'Email not provided' : 'Student account'}
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#eef0ec] pt-3">
+          <p className="text-xs font-medium text-[#5e6876]">{profileLine}</p>
+          <button
+            type="button"
+            onClick={onToggleEdit}
+            className="shrink-0 rounded-md border border-[#dce4f2] px-3 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
+          >
+            {editing ? 'Close' : 'Change'}
+          </button>
+        </div>
+
+        {editing && (
+          <form onSubmit={onSave} className="mt-3.5 space-y-3 border-t border-[#eef0ec] pt-3.5">
+            <label className="block text-xs font-medium text-[#5e6876]">
+              Program
+              <select
+                required
+                value={academicProfile.program}
+                onChange={(event) =>
+                  onProfileChange((current) => ({ ...current, program: event.target.value }))
+                }
+                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
+              >
+                <option value="" disabled>
+                  Select program
+                </option>
+                {studentHubPrograms.map((program) => (
+                  <option key={program} value={program}>
+                    {program}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-[#5e6876]">
+              Semester
+              <select
+                required
+                value={academicProfile.semester}
+                onChange={(event) =>
+                  onProfileChange((current) => ({ ...current, semester: event.target.value }))
+                }
+                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
+              >
+                <option value="" disabled>
+                  Select semester
+                </option>
+                {Array.from({ length: 8 }, (_, index) => String(index + 1)).map((semester) => (
+                  <option key={semester} value={semester}>
+                    Semester {semester}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-[#5e6876]">
+              Section <span className="font-normal text-[#667085]">(optional)</span>
+              <select
+                value={academicProfile.section}
+                onChange={(event) =>
+                  onProfileChange((current) => ({ ...current, section: event.target.value }))
+                }
+                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
+              >
+                <option value="">None</option>
+                {studentHubSections.map((section) => (
+                  <option key={section} value={section}>
+                    {section}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {error && (
+              <p role="alert" className="text-xs text-red-600">
+                {error}
+              </p>
+            )}
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full rounded-md bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+          </form>
+        )}
+
+        {!user && (
+          <Link
+            to="/auth"
+            className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-semibold text-[#16336d]"
+          >
+            Sign in or create account <Icon name="arrow" className="h-4 w-4" />
+          </Link>
+        )}
+      </Card>
+
+      <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => openSubpage('teachers')}
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
+            <Icon name="users" />
+          </span>
+          <span className="mt-2.5 block text-sm font-semibold text-[#172235]">Teacher info</span>
+          <span className="mt-0.5 block text-xs text-[#667085]">
+            {teachers.length
+              ? `${teachers.length} ${teachers.length === 1 ? 'teacher' : 'teachers'}`
+              : 'No teachers yet'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openSubpage('courses')}
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f5f1e7] text-[#7f5d22]">
+            <Icon name="book" />
+          </span>
+          <span className="mt-2.5 block text-sm font-semibold text-[#172235]">Visible courses</span>
+          <span className="mt-0.5 block text-xs text-[#667085]">
+            {scheduleLoading
+              ? 'Loading courses…'
+              : scheduleError
+                ? 'Courses unavailable'
+                : courseCount
+                  ? `${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`
+                  : 'No courses yet'}
+          </span>
+        </button>
+      </div>
+
+      <Card compact className="mt-2.5">
+        <h2 className="text-sm font-semibold text-[#172235]">Your settings</h2>
+        <button
+          type="button"
+          onClick={() => setActiveSheet('tabBar')}
+          className="mt-3 flex w-full items-center justify-between gap-3 rounded-md text-left"
+        >
+          <span className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]">
+              <Icon name="sliders" className="h-[18px] w-[18px]" />
+            </span>
+            <span>
+              <span className="block text-xs font-semibold text-[#172235]">Tab bar</span>
+              <span className="mt-0.5 block text-[11px] text-[#667085]">
+                Pick the tabs at the bottom of your screen
+              </span>
+            </span>
+          </span>
+          <Icon name="arrow" className="h-4 w-4 shrink-0 text-[#16336d]" />
+        </button>
+      </Card>
+
+      {activeSheet === 'tabBar' && <TabBarCustomizerSheet onClose={() => setActiveSheet(null)} />}
+    </>
+  );
+}

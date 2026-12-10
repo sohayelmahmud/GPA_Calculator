@@ -1,77 +1,104 @@
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { AuthUser } from '@/pages/Auth';
+import BottomNavBar from '@/components/student-hub/BottomNavBar';
+import ExploreTab from '@/components/student-hub/ExploreTab';
+import FloatingInstallToast from '@/components/student-hub/FloatingInstallToast';
+import TimetableTab from '@/components/student-hub/TimetableTab';
+import TodayTab from '@/components/student-hub/TodayTab';
+import YouTab from '@/components/student-hub/YouTab';
+import {
+  APP_INSTALLED_KEY,
+  cacheStudentHubSchedule,
+  fetchRemovedCourseCodes,
+  fetchStudentHubSchedule,
+  getDroppedCoursesStorageKey,
+  getStoredFlag,
+  hasPendingAcademicProfileSync,
+  hasPendingDroppedCourseSync,
+  INSTALL_DISMISSED_KEY,
+  loadDroppedCourseCodes,
+  loadAcademicProfile,
+  loadStudentHubSchedule,
+  migrateLegacyDroppedCourseCodes,
+  saveDroppedCourseCodes,
+  saveAcademicProfileForUser,
+  saveAcademicProfileLocally,
+  setPendingAcademicProfileSync,
+  setPendingDroppedCourseSync,
+  setStoredFlag,
+  updateRemovedCourseCodes,
+  updateAcademicProfile,
+} from '@/lib/studentHubApi';
+import type { BeforeInstallPromptEvent, SavedAcademicProfile, StudentHubSchedule, StudentHubTab } from '@/types/studentHub';
+import { isStudentHubTab, studentHubWeekDays } from '@/types/studentHub';
 
-type Tab = 'Today' | 'Timetable' | 'Explore' | 'You';
+export type { StudentHubTab } from '@/types/studentHub';
+export { default as StudentHubNavigation } from '@/components/student-hub/BottomNavBar';
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
-
-const tabs: { name: Tab; icon: string }[] = [
-  { name: 'Today', icon: 'home' },
-  { name: 'Timetable', icon: 'calendar' },
-  { name: 'Explore', icon: 'compass' },
-  { name: 'You', icon: 'user' },
-];
-
-function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
-  const common = {
-    className,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.8,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true as const,
-  };
-
-  switch (name) {
-    case 'home':
-      return <svg {...common}><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></svg>;
-    case 'calendar':
-      return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>;
-    case 'compass':
-      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /></svg>;
-    case 'user':
-      return <svg {...common}><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>;
-    case 'bell':
-      return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>;
-    case 'pin':
-      return <svg {...common}><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z" /><circle cx="12" cy="10" r="2.5" /></svg>;
-    case 'arrow':
-      return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
-    case 'close':
-      return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
-    case 'download':
-      return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
-    default:
-      return null;
-  }
-}
-
-function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-3xl border border-[#e7e8e3] bg-white p-5 shadow-[0_3px_14px_rgba(27,39,58,0.035)] ${className}`}>{children}</section>;
-}
-
-function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="mt-4 rounded-2xl bg-[#f7f8f5] px-4 py-5 text-center text-sm text-[#7b817f]">{children}</p>;
-}
-
-export default function StudentHub({ user }: { user: AuthUser | null }) {
-  const [activeTab, setActiveTab] = useState<Tab>('Today');
+export default function StudentHub({
+  user,
+  onUserUpdate,
+  onProgramSemesterSelect,
+}: {
+  user: AuthUser | null;
+  onUserUpdate: (user: AuthUser) => void;
+  onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
+}) {
+  const location = useLocation();
+  const routeState = location.state && typeof location.state === 'object'
+    ? location.state as Record<string, unknown>
+    : {};
+  const requestedTab = routeState.activeTab;
+  const requestedYouSubpage = routeState.studentHubYouPage;
+  const isYouSubpage = requestedYouSubpage === 'teachers' || requestedYouSubpage === 'courses';
+  const [activeTab, setActiveTab] = useState<StudentHubTab>(
+    () => isStudentHubTab(requestedTab) ? requestedTab : 'Today',
+  );
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [installDismissed, setInstallDismissed] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState(
+    () => getStoredFlag(INSTALL_DISMISSED_KEY),
+  );
+  const [appInstalled, setAppInstalled] = useState(() => getStoredFlag(APP_INSTALLED_KEY));
+  const [editingAcademicProfile, setEditingAcademicProfile] = useState(false);
+  const [academicProfile, setAcademicProfile] = useState({ program: '', semester: '', section: '' });
+  const [localAcademicProfile, setLocalAcademicProfile] = useState<SavedAcademicProfile | null>(
+    () => loadAcademicProfile(user?.id),
+  );
+  const [savingAcademicProfile, setSavingAcademicProfile] = useState(false);
+  const [academicProfileError, setAcademicProfileError] = useState('');
+  const [schedule, setSchedule] = useState<StudentHubSchedule>({ courses: [], slots: [] });
+  const [droppedCourseState, setDroppedCourseState] = useState<{ storageKey: string; codes: string[] }>({
+    storageKey: '',
+    codes: [],
+  });
+  const [coursePreferenceError, setCoursePreferenceError] = useState('');
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+  const [clock, setClock] = useState(() => new Date());
+  const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    const currentProfile = user ?? localAcademicProfile;
+    setAcademicProfile({
+      program: currentProfile?.program ?? '',
+      semester: currentProfile?.semester ? String(currentProfile.semester) : '',
+      section: currentProfile?.section ?? '',
+    });
+  }, [user, localAcademicProfile]);
 
   useEffect(() => {
     const handleInstallPrompt = (event: Event) => {
       event.preventDefault();
+      if (getStoredFlag(INSTALL_DISMISSED_KEY) || getStoredFlag(APP_INSTALLED_KEY)) return;
       setInstallPrompt(event as BeforeInstallPromptEvent);
     };
-    const handleInstalled = () => setInstallPrompt(null);
+    const handleInstalled = () => {
+      setAppInstalled(true);
+      setInstallPrompt(null);
+      setStoredFlag(APP_INSTALLED_KEY);
+    };
 
     window.addEventListener('beforeinstallprompt', handleInstallPrompt);
     window.addEventListener('appinstalled', handleInstalled);
@@ -82,211 +109,369 @@ export default function StudentHub({ user }: { user: AuthUser | null }) {
   }, []);
 
   const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greeting =
+    hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 17
+        ? 'Good afternoon'
+        : hour >= 17 && hour < 21
+          ? 'Good evening'
+          : 'Good night';
+
   const today = new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
   }).format(new Date());
+  const hasSavedUserProfile = Boolean(user?.program && user.semester);
+  const currentProgram = hasSavedUserProfile ? user?.program : localAcademicProfile?.program;
+  const currentSemester = hasSavedUserProfile ? user?.semester : localAcademicProfile?.semester;
+  const currentSection = hasSavedUserProfile ? user?.section : localAcademicProfile?.section;
+  const academicProfileLine = currentProgram && currentSemester
+    ? `${currentProgram} · Semester ${currentSemester}${currentSection ? ` · Section ${currentSection}` : ''}`
+    : 'Program and semester not set';
+  const droppedCoursesStorageKey = getDroppedCoursesStorageKey(
+    user?.id ?? null,
+    currentProgram ?? undefined,
+    currentSemester ?? undefined,
+  );
+  const droppedCourseCodes = droppedCourseState.storageKey === droppedCoursesStorageKey
+    ? droppedCourseState.codes
+    : loadDroppedCourseCodes(droppedCoursesStorageKey);
+  const droppedCourseSet = new Set(droppedCourseCodes);
+  const visibleSchedule: StudentHubSchedule = {
+    courses: schedule.courses.filter((course) => !droppedCourseSet.has(course.code.toUpperCase())),
+    slots: schedule.slots.filter((slot) => !droppedCourseSet.has(slot.course_code.toUpperCase())),
+  };
+  const removedCourses = schedule.courses.filter((course) => droppedCourseSet.has(course.code.toUpperCase()));
+
+  useEffect(() => {
+    if (user?.program && user.semester) {
+      const profile = {
+        program: user.program,
+        semester: user.semester,
+        section: user.section ?? null,
+      };
+      setLocalAcademicProfile(profile);
+      try {
+        saveAcademicProfileForUser(profile, user.id);
+      } catch (error) {
+        console.error('Unable to cache the account academic profile:', error);
+      }
+    } else {
+      setLocalAcademicProfile(loadAcademicProfile(user?.id));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const sync = async () => {
+      if (!hasPendingAcademicProfileSync(user.id)) return;
+      const profile = loadAcademicProfile(user.id);
+      if (!profile) return;
+      try {
+        const updatedUser = await updateAcademicProfile(profile);
+        if (cancelled) return;
+        setPendingAcademicProfileSync(user.id, false);
+        onUserUpdate(updatedUser);
+      } catch (error) {
+        if (!cancelled) console.error('Unable to sync the cached academic profile:', error);
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const syncRemovedCourses = (codes: string[], storageKey: string) => {
+    const request = droppedCourseSyncRef.current.then(async () => {
+      const savedCodes = await updateRemovedCourseCodes(codes);
+      if (JSON.stringify(loadDroppedCourseCodes(storageKey)) === JSON.stringify(codes)) {
+        saveDroppedCourseCodes(storageKey, savedCodes);
+        setPendingDroppedCourseSync(storageKey, false);
+        setDroppedCourseState({ storageKey, codes: savedCodes });
+      }
+    });
+    droppedCourseSyncRef.current = request.catch(() => undefined);
+    return request;
+  };
+
+  useEffect(() => {
+    const storedCodes = user
+      ? migrateLegacyDroppedCourseCodes(user.id, currentProgram ?? undefined, currentSemester ?? undefined)
+      : loadDroppedCourseCodes(droppedCoursesStorageKey);
+    setDroppedCourseState({
+      storageKey: droppedCoursesStorageKey,
+      codes: storedCodes,
+    });
+    setCoursePreferenceError('');
+    if (!user) return;
+
+    let cancelled = false;
+    const sync = async () => {
+      try {
+        if (hasPendingDroppedCourseSync(droppedCoursesStorageKey)) {
+          await syncRemovedCourses(
+            loadDroppedCourseCodes(droppedCoursesStorageKey),
+            droppedCoursesStorageKey,
+          );
+          return;
+        }
+        const serverCodes = await fetchRemovedCourseCodes();
+        if (cancelled || hasPendingDroppedCourseSync(droppedCoursesStorageKey)) return;
+        saveDroppedCourseCodes(droppedCoursesStorageKey, serverCodes);
+        setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: serverCodes });
+      } catch (error) {
+        if (!cancelled) {
+          setCoursePreferenceError(
+            `Removed courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+          );
+        }
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [currentProgram, currentSemester, droppedCoursesStorageKey, user?.id]);
+
+  useEffect(() => {
+    if (!currentProgram || !currentSemester) {
+      setSchedule({ courses: [], slots: [] });
+      setScheduleError('');
+      setScheduleLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const cachedSchedule = loadStudentHubSchedule(currentProgram, currentSemester, currentSection ?? null);
+    setSchedule(cachedSchedule ?? { courses: [], slots: [] });
+    setScheduleLoading(!cachedSchedule);
+    setScheduleError('');
+    const refresh = () => {
+      void fetchStudentHubSchedule(currentProgram, currentSemester, currentSection ?? null)
+        .then((result) => {
+          if (!cancelled) {
+            cacheStudentHubSchedule(currentProgram, currentSemester, currentSection ?? null, result);
+            setSchedule(result);
+            setScheduleError('');
+          }
+        })
+        .catch((error: unknown) => {
+          if (!cancelled && !cachedSchedule) {
+            setScheduleError(error instanceof Error ? error.message : 'Unable to load your timetable');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setScheduleLoading(false);
+        });
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', refresh);
+    };
+  }, [currentProgram, currentSemester, currentSection]);
+
+  const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
+  const todaySlots = visibleSchedule.slots
+    .filter((slot) => slot.day_of_week === todayDay)
+    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
+  const activeSlot = todaySlots.find((slot) => {
+    const [startHour, startMinute] = slot.start_time.split(':').map(Number);
+    const [endHour, endMinute] = slot.end_time.split(':').map(Number);
+    return nowMinutes >= startHour * 60 + startMinute && nowMinutes < endHour * 60 + endMinute;
+  });
+  const nextSlot = activeSlot ?? todaySlots.find((slot) => {
+    const [hour, minute] = slot.start_time.split(':').map(Number);
+    return hour * 60 + minute > nowMinutes;
+  });
+  const remainingSlots = todaySlots.filter((slot) => {
+    const [hour, minute] = slot.start_time.split(':').map(Number);
+    return hour * 60 + minute > nowMinutes;
+  });
 
   const installApp = async () => {
     if (!installPrompt) return;
-    await installPrompt.prompt();
-    await installPrompt.userChoice;
-    setInstallPrompt(null);
+    try {
+      await installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setAppInstalled(true);
+        setStoredFlag(APP_INSTALLED_KEY);
+      }
+      setInstallPrompt(null);
+    } catch (error) {
+      console.error('Unable to open the StudentHub install prompt:', error);
+    }
+  };
+
+  const dismissInstallPrompt = () => {
+    setInstallDismissed(true);
+    setStoredFlag(INSTALL_DISMISSED_KEY);
+  };
+
+  const changeDroppedCourse = (courseCode: string, remove: boolean) => {
+    const normalizedCode = courseCode.trim().toUpperCase();
+    const nextCodes = remove
+      ? [...new Set([...droppedCourseCodes, normalizedCode])]
+      : droppedCourseCodes.filter((code) => code !== normalizedCode);
+    setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: nextCodes });
+    setCoursePreferenceError('');
+    try {
+      if (user) setPendingDroppedCourseSync(droppedCoursesStorageKey, true);
+      saveDroppedCourseCodes(droppedCoursesStorageKey, nextCodes);
+    } catch (error) {
+      console.error('Unable to save dropped courses locally:', error);
+      setCoursePreferenceError('This change applies for this session, but could not be saved on this device.');
+      return;
+    }
+    if (user) {
+      void syncRemovedCourses(nextCodes, droppedCoursesStorageKey).catch((error: unknown) => {
+        setCoursePreferenceError(
+          `Removed courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+        );
+      });
+    }
+  };
+
+  const showInstallToast =
+    Boolean(installPrompt) &&
+    !installDismissed &&
+    !appInstalled &&
+    (activeTab === 'Today' || (activeTab === 'You' && !isYouSubpage));
+
+  const saveAcademicProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    setSavingAcademicProfile(true);
+    setAcademicProfileError('');
+    const updatedProfile = {
+      program: academicProfile.program,
+      semester: Number(academicProfile.semester),
+      section: academicProfile.section || null,
+    };
+
+    try {
+      if (user) saveAcademicProfileForUser(updatedProfile, user.id);
+      else saveAcademicProfileLocally(updatedProfile);
+    } catch (error) {
+      console.error('Unable to save the academic profile locally:', error);
+      setAcademicProfileError('Could not save your profile on this device. Check your browser storage settings and try again.');
+      setSavingAcademicProfile(false);
+      return;
+    }
+
+    setLocalAcademicProfile(updatedProfile);
+    if (!user) {
+      try {
+        await onProgramSemesterSelect(updatedProfile.program, updatedProfile.semester);
+        setEditingAcademicProfile(false);
+      } catch (error) {
+        setAcademicProfileError(error instanceof Error ? error.message : 'Could not select the GPA semester.');
+      } finally {
+        setSavingAcademicProfile(false);
+      }
+      return;
+    }
+
+    onUserUpdate({ ...user, ...updatedProfile });
+    try {
+      setPendingAcademicProfileSync(user.id, true);
+      const updatedUser = await updateAcademicProfile(updatedProfile);
+      setPendingAcademicProfileSync(user.id, false);
+      onUserUpdate(updatedUser);
+      await onProgramSemesterSelect(updatedProfile.program, updatedProfile.semester);
+      setEditingAcademicProfile(false);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Please try again.';
+      setAcademicProfileError(`Saved on this device, but could not sync your account or select its GPA semester: ${detail}`);
+    } finally {
+      setSavingAcademicProfile(false);
+    }
+  };
+
+  const toggleAcademicProfile = () => {
+    setAcademicProfileError('');
+    if (editingAcademicProfile) {
+      setEditingAcademicProfile(false);
+    } else {
+      const currentProfile = user ?? localAcademicProfile;
+      setAcademicProfile({
+        program: currentProfile?.program ?? '',
+        semester: currentProfile?.semester ? String(currentProfile.semester) : '',
+        section: currentProfile?.section ?? '',
+      });
+      setEditingAcademicProfile(true);
+    }
   };
 
   return (
-    <div className="studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 pb-32 pt-8 text-[#1d2939] sm:px-6">
-      {installPrompt && !installDismissed && (
-        <aside className="mb-5 flex items-center gap-3 rounded-2xl border border-[#dce4f2] bg-white p-3.5 shadow-sm" aria-label="Install StudentHub">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]">
-            <Icon name="download" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold">Take StudentHub with you</p>
-            <p className="mt-0.5 text-xs text-[#737b86]">Install the app for easy access.</p>
-          </div>
-          <button type="button" onClick={installApp} className="rounded-full bg-[#16336d] px-3 py-2 text-xs font-semibold text-white">Install</button>
-          <button type="button" onClick={() => setInstallDismissed(true)} aria-label="Dismiss install prompt" className="rounded-full p-1.5 text-[#7b817f] hover:bg-[#f3f4f1]">
-            <Icon name="close" className="h-4 w-4" />
-          </button>
-        </aside>
-      )}
-
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
+      {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       {activeTab === 'Today' && (
-        <>
-          <header className="mb-7 flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-[#788079]">{today}</p>
-              <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.04em] text-[#172235]">{greeting}, Sohayel</h1>
-            </div>
-            <button type="button" aria-label="Notifications" title="No new notifications" className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#e4e6e1] bg-white text-[#344054] shadow-sm">
-              <Icon name="bell" />
-              <span className="absolute right-2.5 top-2.5 h-1.5 w-1.5 rounded-full bg-[#d6a64b]" />
-            </button>
-          </header>
-
-          <section className="relative overflow-hidden rounded-3xl bg-[#16336d] p-5 text-white shadow-[0_12px_30px_rgba(22,51,109,0.16)]">
-            <div className="absolute -right-10 -top-14 h-44 w-44 rounded-full border border-white/10" />
-            <div className="absolute -right-3 -top-7 h-32 w-32 rounded-full border border-white/10" />
-            <div className="relative">
-              <div className="flex items-center justify-between">
-                <span className="rounded-full bg-white/12 px-3 py-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#dce6ff]">NEXT CLASS</span>
-                <span className="text-xs font-medium text-white/70">Today</span>
-              </div>
-              <h2 className="mt-6 max-w-[270px] text-[23px] font-semibold leading-tight tracking-[-0.035em]">CSC241 - Object Oriented Programming</h2>
-              <p className="mt-2 text-sm text-white/70">Course instructor</p>
-              <div className="mt-6 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-xs font-medium text-white/90">
-                <Icon name="pin" className="h-4 w-4" />
-                AB-2 · 3rd Floor
-              </div>
-            </div>
-          </section>
-
-          <div className="mt-6 flex items-center justify-between">
-            <h2 className="text-lg font-semibold tracking-[-0.025em]">Your day</h2>
-            <span className="text-xs font-medium text-[#929991]">OVERVIEW</span>
-          </div>
-
-          <Card className="mt-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <h3 className="text-[15px] font-semibold">Rest of today</h3>
-                <p className="mt-1 text-xs text-[#8a918c]">Your schedule at a glance</p>
-              </div>
-              <button type="button" onClick={() => setActiveTab('Timetable')} className="inline-flex items-center gap-1 pt-0.5 text-xs font-semibold text-[#16336d]">
-                Full week <Icon name="arrow" className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <EmptyState>Nothing else scheduled</EmptyState>
-          </Card>
-
-          <Card className="mt-3 flex items-center gap-3.5">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#f5f1e7] text-[#9b7634]">
-              <span className="text-lg">◷</span>
-            </div>
-            <div>
-              <h3 className="text-sm font-semibold">Deadlines &amp; quizzes</h3>
-              <p className="mt-1 text-xs text-[#8a918c]">No active deadlines</p>
-            </div>
-          </Card>
-
-          <Link to="/gpa" className="mt-3 flex items-center justify-between rounded-3xl border border-[#dce4f2] bg-[#eef2fa] p-4 transition hover:bg-[#e6ecf7]">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-[#16336d]">
-                <span className="text-sm font-bold">GPA</span>
-              </div>
-              <div>
-                <h3 className="text-sm font-semibold text-[#1c2f54]">GPA &amp; Marks Calculator</h3>
-                <p className="mt-1 text-xs text-[#77849a]">Track marks and plan your grades</p>
-              </div>
-            </div>
-            <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />
-          </Link>
-
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <Card className="min-h-[128px] p-4">
-              <span className="text-xs font-medium text-[#8a918c]">EXAMS</span>
-              <p className="mt-3 text-sm font-semibold">No dates posted yet</p>
-            </Card>
-            <Card className="min-h-[128px] p-4">
-              <span className="text-xs font-medium text-[#8a918c]">TASKS</span>
-              <p className="mt-3 text-sm font-semibold">All caught up</p>
-            </Card>
-          </div>
-        </>
+        <TodayTab
+          greeting={greeting}
+          name={user?.name}
+          today={today}
+          activeSlot={activeSlot}
+          nextSlot={nextSlot}
+          todaySlots={todaySlots}
+          remainingSlots={remainingSlots}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+          onOpenTimetable={() => setActiveTab('Timetable')}
+        />
       )}
-
       {activeTab === 'Timetable' && (
-        <>
-          <header className="mb-7">
-            <p className="text-sm font-medium text-[#788079]">{today}</p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.04em]">Timetable</h1>
-          </header>
-          <Card>
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#eef2fa] text-[#16336d]"><Icon name="calendar" className="h-6 w-6" /></div>
-            <h2 className="mt-5 text-lg font-semibold">Your week, at a glance</h2>
-            <p className="mt-2 text-sm leading-6 text-[#788079]">Your class schedule will show up here once it’s available.</p>
-            <EmptyState>No timetable added yet</EmptyState>
-          </Card>
-        </>
+        <TimetableTab
+          today={today}
+          todayDay={todayDay}
+          profileLine={academicProfileLine}
+          program={currentProgram ?? undefined}
+          semester={currentSemester ?? undefined}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+        />
       )}
-
-      {activeTab === 'Explore' && (
-        <>
-          <header className="mb-7">
-            <p className="text-sm font-medium text-[#788079]">Made for your campus life</p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.04em]">Explore</h1>
-          </header>
-          <Link to="/gpa" className="mb-3 flex items-center justify-between rounded-3xl bg-[#16336d] p-5 text-white shadow-[0_10px_24px_rgba(22,51,109,0.14)]">
-            <div>
-              <p className="text-[10px] font-semibold tracking-[0.16em] text-white/65">ACADEMIC TOOL</p>
-              <h2 className="mt-2 text-lg font-semibold">GPA &amp; Marks Calculator</h2>
-              <p className="mt-1 text-xs text-white/70">Calculate grades and keep track of marks</p>
-            </div>
-            <Icon name="arrow" />
-          </Link>
-          {[
-            ['Tasks', 'Keep track of what’s next', '✓'],
-            ['Focus Timer', 'Make space for focused study', '◷'],
-            ['Resources', 'Helpful links for your studies', '↗'],
-          ].map(([title, description, symbol]) => (
-            <Card key={title} className="mb-3 flex items-center gap-3.5">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f3f4f1] text-lg text-[#16336d]">{symbol}</div>
-              <div>
-                <h2 className="text-sm font-semibold">{title}</h2>
-                <p className="mt-1 text-xs text-[#8a918c]">{description}</p>
-              </div>
-            </Card>
-          ))}
-        </>
-      )}
-
+      {activeTab === 'Explore' && <ExploreTab />}
       {activeTab === 'You' && (
-        <>
-          <header className="mb-7">
-            <p className="text-sm font-medium text-[#788079]">Your StudentHub</p>
-            <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.04em]">You</h1>
-          </header>
-          <Card>
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[#e8edf7] text-lg font-semibold text-[#16336d]">
-              {(user?.name ?? 'Sohayel').slice(0, 1).toUpperCase()}
-            </div>
-            <h2 className="mt-4 text-lg font-semibold">{user?.name ?? 'Sohayel Mahmud'}</h2>
-            <p className="mt-1 text-sm text-[#8a918c]">{user?.email ?? (user ? user.roll : 'Student account')}</p>
-            {user ? (
-              <Link to="/profile" className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-[#16336d]">Profile &amp; settings <Icon name="arrow" className="h-4 w-4" /></Link>
-            ) : (
-              <Link to="/auth" className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-[#16336d]">Sign in or create account <Icon name="arrow" className="h-4 w-4" /></Link>
-            )}
-          </Card>
-          <Card className="mt-3">
-            <h2 className="text-sm font-semibold">Your settings</h2>
-            <Link to="/profile" className="mt-4 flex items-center justify-between text-sm text-[#5e6876]">
-              Grade scale &amp; preferences <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />
-            </Link>
-          </Card>
-        </>
+        <YouTab
+          user={user}
+          profileLine={academicProfileLine}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+          removedCourses={removedCourses}
+          preferenceError={coursePreferenceError}
+          onRemoveCourse={(courseCode) => changeDroppedCourse(courseCode, true)}
+          onRestoreCourse={(courseCode) => changeDroppedCourse(courseCode, false)}
+          editing={editingAcademicProfile}
+          academicProfile={academicProfile}
+          saving={savingAcademicProfile}
+          error={academicProfileError}
+          onToggleEdit={toggleAcademicProfile}
+          onProfileChange={setAcademicProfile}
+          onSave={saveAcademicProfile}
+        />
       )}
-
-      <nav aria-label="Main navigation" className="fixed bottom-[max(14px,env(safe-area-inset-bottom))] left-1/2 z-20 flex w-[min(calc(100%-32px),390px)] -translate-x-1/2 items-center justify-around rounded-full border border-white/80 bg-white/95 px-2 py-2 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
-        {tabs.map(({ name, icon }) => {
-          const selected = activeTab === name;
-          return (
-            <button
-              key={name}
-              type="button"
-              onClick={() => setActiveTab(name)}
-              aria-current={selected ? 'page' : undefined}
-              className={`flex min-w-[70px] flex-col items-center gap-1 rounded-full px-3 py-1.5 text-[10px] font-medium transition ${selected ? 'bg-[#eef2fa] text-[#16336d]' : 'text-[#929991] hover:text-[#344054]'}`}
-            >
-              <Icon name={icon} className="h-[19px] w-[19px]" />
-              {name}
-            </button>
-          );
-        })}
-      </nav>
+      {!isYouSubpage && <BottomNavBar activeTab={activeTab} onTabSelect={setActiveTab} />}
     </div>
   );
 }

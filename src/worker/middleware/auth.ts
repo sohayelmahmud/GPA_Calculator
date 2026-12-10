@@ -10,6 +10,7 @@ const PUBLIC_API_PREFIXES = [
     '/api/auth/reset-password',
     '/api/contact',
     '/api/preset-courses',
+    '/api/studenthub/schedule',
 ];
 
 export const requireAuth = createMiddleware<AppContext>(async (c, next) => {
@@ -22,7 +23,7 @@ export const requireAuth = createMiddleware<AppContext>(async (c, next) => {
 
     const row = await c.env.gpa_db
         .prepare(
-            `SELECT u.id, u.name, u.roll, u.email, s.expires_at
+            `SELECT u.id, u.name, u.roll, u.email, u.program, u.semester, u.section, s.expires_at
        FROM sessions s JOIN users u ON s.user_id = u.id
        WHERE s.id = ?`,
         )
@@ -35,6 +36,14 @@ export const requireAuth = createMiddleware<AppContext>(async (c, next) => {
         return c.json({ error: 'Session expired' }, 401);
     }
 
-    c.set('user', { id: row.id, name: row.name, roll: row.roll, email: row.email });
+    c.set('user', {
+        id: row.id,
+        name: row.name,
+        roll: row.roll,
+        email: row.email,
+        program: row.program,
+        semester: row.semester,
+        section: row.section,
+    });
     return next();
 });

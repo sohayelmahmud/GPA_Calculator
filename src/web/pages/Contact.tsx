@@ -79,7 +79,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
 
     return (
         <div className="mx-auto max-w-2xl py-4">
-            <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+            <div className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
                 <h1 className="text-2xl font-bold text-gray-900">Contact the Developer</h1>
                 <p className="mt-1.5 text-sm text-gray-500">
                     Need help, found a calculation bug, want to suggest a feature or want to report an issue? Send a quick note using your student or personal email.
@@ -105,7 +105,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
                             value={name}
                             placeholder="Your Name"
                             onChange={(e) => setName(e.target.value)}
-                            className="mt-1 block w-full rounded-lg border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                     </label>
 
@@ -118,7 +118,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
                             value={email}
                             placeholder="you@example.com"
                             onChange={(e) => setEmail(e.target.value)}
-                            className="mt-1 block w-full rounded-lg border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                     </label>
 
@@ -132,7 +132,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
                             value={message}
                             placeholder="How can I help?"
                             onChange={(e) => setMessage(e.target.value)}
-                            className="mt-1 block w-full rounded-lg border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                            className="mt-1 block w-full rounded-md border border-gray-300 bg-gray-50/50 px-3.5 py-2.5 text-sm text-gray-900 transition focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                     </label>
 
@@ -140,7 +140,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
 
                     {status && (
                         <p
-                            className={`rounded-lg px-3.5 py-2.5 text-xs ${status.type === 'success'
+                            className={`rounded-md px-3.5 py-2.5 text-xs ${status.type === 'success'
                                     ? 'border border-emerald-200 bg-emerald-50 text-emerald-800'
                                     : 'border border-red-200 bg-red-50 text-red-700'
                                 }`}
@@ -152,7 +152,7 @@ export default function Contact({ user }: { user: AuthUser | null }) {
                     <button
                         type="submit"
                         disabled={submitting || (hasSiteKey && !turnstileToken)}
-                        className="rounded-full bg-indigo-600 px-6 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        className="rounded-md bg-indigo-600 px-6 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
                     >
                         {submitting ? 'Sending...' : 'Send Message'}
                     </button>

@@ -15,157 +15,6 @@ import {
 
 export const authRoutes = new Hono<AppContext>();
 
-type RollRuleCourse = {
-    code?: string;
-    name: string;
-    credits: number;
-    has_lab: boolean;
-    theory_credits?: number | null;
-    lab_credits?: number | null;
-    scheme?: {
-        theory: Record<string, number>;
-        lab?: Record<string, number>;
-    };
-};
-
-async function ensureRollCourseRulesTable(db: D1Database): Promise<void> {
-    await db
-        .prepare(
-            `CREATE TABLE IF NOT EXISTS roll_course_rules (
-                id TEXT PRIMARY KEY,
-                roll_prefix TEXT NOT NULL,
-                semester_name TEXT NOT NULL,
-                courses_json TEXT NOT NULL,
-                created_at INTEGER NOT NULL
-            )`,
-        )
-        .run();
-}
-
-async function applyRollCourseRules(db: D1Database, user: { id: string; roll: string }): Promise<void> {
-    await ensureRollCourseRulesTable(db);
-    const rules = await db
-        .prepare(
-            `SELECT roll_prefix, semester_name, courses_json
-             FROM roll_course_rules`,
-        )
-        .all<{ roll_prefix: string; semester_name: string; courses_json: string }>();
-
-    const statements: D1PreparedStatement[] = [];
-    const pendingSemesterNames = new Set<string>();
-    const normalizedRoll = user.roll.trim().toUpperCase();
-
-    for (const rule of rules.results) {
-        const prefixes = rule.roll_prefix
-            .split(',')
-            .map((prefix) => prefix.trim().toUpperCase())
-            .filter((prefix, index, values) =>
-                prefix.length > 0 &&
-                values.findIndex((item) => item.toUpperCase() === prefix.toUpperCase()) === index,
-            );
-        if (!prefixes.some((prefix) => normalizedRoll.startsWith(prefix))) continue;
-
-        const semesterKey = rule.semester_name.trim().toLowerCase();
-        const existingSemester = await db
-            .prepare(
-                'SELECT id FROM semesters WHERE user_id = ? AND LOWER(name) = LOWER(?)',
-            )
-            .bind(user.id, rule.semester_name)
-            .first<{ id: string }>();
-        if (existingSemester || pendingSemesterNames.has(semesterKey)) continue;
-        pendingSemesterNames.add(semesterKey);
-
-        const semesterId = crypto.randomUUID();
-        const countRow = await db
-            .prepare('SELECT COUNT(*) AS cnt FROM semesters WHERE user_id = ?')
-            .bind(user.id)
-            .first<{ cnt: number }>();
-        const sortOrder = countRow?.cnt ?? 0;
-        statements.push(
-            db
-                .prepare(
-                    'INSERT INTO semesters (id, user_id, name, sort_order) VALUES (?, ?, ?, ?)',
-                )
-                .bind(semesterId, user.id, rule.semester_name, sortOrder),
-        );
-
-        let courses: RollRuleCourse[] = [];
-        try {
-            courses = JSON.parse(rule.courses_json);
-        } catch {
-            courses = [];
-        }
-
-        for (const course of courses) {
-            const courseId = crypto.randomUUID();
-            const scheme = course.scheme || {
-                theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
-                ...(course.has_lab
-                    ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } }
-                    : {}),
-            };
-            const theoryCredits =
-                course.theory_credits ?? (course.has_lab ? Math.max(Number(course.credits) - 1, 0) : Number(course.credits));
-            const labCredits =
-                course.lab_credits ?? (course.has_lab ? 1 : 0);
-
-            statements.push(
-                db
-                    .prepare(
-                        `INSERT INTO courses
-                         (id, user_id, semester_id, name, credits, has_lab, theory_credits, lab_credits, scheme)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                    )
-                    .bind(
-                        courseId,
-                        user.id,
-                        semesterId,
-                        course.name,
-                        course.credits,
-                        course.has_lab ? 1 : 0,
-                        theoryCredits,
-                        labCredits,
-                        JSON.stringify(scheme),
-                    ),
-            );
-
-            const kinds = ['assignment', 'quiz', 'mid', 'final'] as const;
-            const addMarks = (part: 'theory' | 'lab', weights: Record<string, number> | undefined) => {
-                if (!weights) return;
-                let sortOrder = 0;
-                for (const kind of kinds) {
-                    const max = Number(weights[kind] ?? 0);
-                    if (max <= 0) continue;
-                    statements.push(
-                        db
-                            .prepare(
-                                `INSERT INTO marks
-                                 (id, user_id, course_id, part, kind, label, obtained, max, sort_order)
-                                 VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-                            )
-                            .bind(
-                                crypto.randomUUID(),
-                                user.id,
-                                courseId,
-                                part,
-                                kind,
-                                null,
-                                max,
-                                sortOrder++,
-                            ),
-                    );
-                }
-            };
-            addMarks('theory', scheme.theory);
-            if (course.has_lab) addMarks('lab', scheme.lab);
-        }
-    }
-
-    if (statements.length) {
-        await db.batch(statements);
-    }
-}
-
 const sendOtpSchema = z.object({
     email: z.string().trim().toLowerCase().email(),
     purpose: z.enum(['register', 'reset']).default('register'),
@@ -239,6 +88,15 @@ const registerSchema = z.object({
     password: z.string().min(4).max(128),
 });
 
+const academicProfileSchema = z.object({
+    program: z.enum(['BCS', 'BSE', 'BAI', 'BDS']),
+    semester: z.number().int().min(1).max(8),
+    section: z.preprocess(
+        (value) => typeof value === 'string' && value.trim() === '' ? null : value,
+        z.enum(['A', 'B', 'C', 'D']).nullable(),
+    ).optional(),
+});
+
 authRoutes.post('/api/auth/register', async (c) => {
     const body = await c.req.json().catch(() => null);
     const parsed = registerSchema.safeParse(body);
@@ -278,10 +136,13 @@ authRoutes.post('/api/auth/register', async (c) => {
     const { hash, salt } = await hashPassword(password);
     const expiresAt = now + 1000 * 60 * 60 * 24 * 30;
 
+    const rollProgram = roll.split('-')[1];
+    const program = ['BCS', 'BSE', 'BAI', 'BDS'].find((candidate) => candidate === rollProgram) ?? null;
+
     await c.env.gpa_db.batch([
         c.env.gpa_db
-            .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .bind(userId, name, roll, email, hash, salt, now),
+            .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at, program) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .bind(userId, name, roll, email, hash, salt, now, program),
         c.env.gpa_db
             .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
             .bind(sessionId, userId, expiresAt),
@@ -289,8 +150,6 @@ authRoutes.post('/api/auth/register', async (c) => {
             .prepare('DELETE FROM otp_codes WHERE email = ?')
             .bind(email),
     ]);
-    await applyRollCourseRules(c.env.gpa_db, { id: userId, roll });
-
     setCookie(c, 'session_id', sessionId, {
         httpOnly: true,
         secure: true,
@@ -299,7 +158,9 @@ authRoutes.post('/api/auth/register', async (c) => {
         maxAge: 60 * 60 * 24 * 30,
     });
 
-    return c.json({ user: { id: userId, name, roll, email } }, 201);
+    return c.json({
+        user: { id: userId, name, roll, email, program, semester: null, section: null },
+    }, 201);
 });
 
 const loginSchema = z.object({
@@ -317,11 +178,11 @@ authRoutes.post('/api/auth/login', async (c) => {
 
     const user = isEmail
         ? await c.env.gpa_db
-            .prepare('SELECT id, name, roll, email, password_hash, salt FROM users WHERE LOWER(email) = ?')
+            .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE LOWER(email) = ?')
             .bind(rawId.toLowerCase())
             .first<UserRow & { password_hash: string; salt: string }>()
         : await c.env.gpa_db
-            .prepare('SELECT id, name, roll, email, password_hash, salt FROM users WHERE roll = ?')
+            .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE roll = ?')
             .bind(normalizeRoll(rawId))
             .first<UserRow & { password_hash: string; salt: string }>();
 
@@ -345,7 +206,17 @@ authRoutes.post('/api/auth/login', async (c) => {
         maxAge: 60 * 60 * 24 * 30,
     });
 
-    return c.json({ user: { id: user.id, name: user.name, roll: user.roll, email: user.email } });
+    return c.json({
+        user: {
+            id: user.id,
+            name: user.name,
+            roll: user.roll,
+            email: user.email,
+            program: user.program,
+            semester: user.semester,
+            section: user.section,
+        },
+    });
 });
 
 const resetPasswordSchema = z.object({
@@ -472,6 +343,30 @@ authRoutes.post('/api/contact', async (c) => {
 
 authRoutes.get('/api/auth/me', (c) => {
     return c.json({ user: c.get('user') });
+});
+
+authRoutes.patch('/api/user/academic-profile', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null);
+    const parsed = academicProfileSchema.safeParse(body);
+    if (!parsed.success) {
+        return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    }
+
+    const section = parsed.data.section ?? null;
+    const update = await c.env.gpa_db
+        .prepare('UPDATE users SET program = ?, semester = ?, section = ? WHERE id = ?')
+        .bind(parsed.data.program, parsed.data.semester, section, user.id)
+        .run();
+    if (!update.meta.changes) return c.json({ error: 'User not found' }, 404);
+
+    const updatedUser = await c.env.gpa_db
+        .prepare('SELECT id, name, roll, email, program, semester, section FROM users WHERE id = ?')
+        .bind(user.id)
+        .first<UserRow>();
+    if (!updatedUser) return c.json({ error: 'User not found' }, 404);
+
+    return c.json({ user: updatedUser });
 });
 
 authRoutes.put('/api/auth/profile', async (c) => {

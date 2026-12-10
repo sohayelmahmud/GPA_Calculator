@@ -12,6 +12,9 @@ export type UserRow = {
     name: string;
     roll: string;
     email: string | null;
+    program: string | null;
+    semester: number | null;
+    section: string | null;
 };
 
 export type Variables = {
