@@ -308,7 +308,11 @@ Set the Worker secrets:
 npx wrangler secret put BREVO_API_KEY
 npx wrangler secret put BREVO_SENDER_EMAIL
 npx wrangler secret put TURNSTILE_SECRET_KEY
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
 ```
+
+Register `/api/auth/google/callback` as an authorized redirect URI in Google Cloud for each deployment origin. The callback URL is generated from the request origin.
 
 Set the optional Formspree endpoint:
 

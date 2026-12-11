@@ -411,14 +411,14 @@ export function DetailedCourseCard({
         </div>
 
         <div className="shrink-0 flex flex-col items-end text-right">
-          <div className="mb-1 flex items-center justify-end gap-1">
+          <div className="mb-1 flex items-center justify-end gap-0.5">
             {isExpanded && (
               <>
                 <button
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="rounded-md p-1 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                  className="rounded-md p-0.5 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -440,7 +440,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Delete course"
                   title="Delete course"
-                  className="rounded-md p-1 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                  className="rounded-md p-0.5 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDeleteCourse();
@@ -459,7 +459,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="rounded-md p-1 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                  className="rounded-md p-0.5 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {
@@ -489,7 +489,7 @@ export function DetailedCourseCard({
               type="button"
               aria-label={isExpanded ? 'Collapse course' : 'Expand course'}
               title={isExpanded ? 'Collapse course' : 'Expand course'}
-              className="rounded-md p-1 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="rounded-md p-0.5 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!editing) setExpanded((prev) => !prev);
@@ -508,6 +508,7 @@ export function DetailedCourseCard({
               </svg>
             </button>
           </div>
+
 
           <p className="text-xl sm:text-2xl font-bold">
             {result.coursePercent === null ? '—' : `${round2(result.coursePercent).toFixed(2)}%`}

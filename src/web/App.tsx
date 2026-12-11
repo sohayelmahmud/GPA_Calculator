@@ -5,10 +5,8 @@ import Layout from '@/components/Layout';
 import Dashboard from '@/pages/Dashboard';
 import GpaPage from '@/pages/GpaPage';
 import Profile from '@/pages/Profile';
-import Auth, { type AuthUser } from '@/pages/Auth';
-import Contact from '@/pages/Contact';
-import Privacy from '@/pages/Privacy';
-import Terms from '@/pages/Terms';
+import Auth from '@/pages/Auth';
+import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
@@ -16,7 +14,9 @@ const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
 function loadCachedUser(): AuthUser | null {
   try {
     const raw = localStorage.getItem(CACHED_USER_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    if (!raw) return null;
+    const cached = JSON.parse(raw) as Omit<AuthUser, 'hasPassword'> & { hasPassword?: boolean };
+    return { ...cached, hasPassword: cached.hasPassword ?? true };
   } catch {
     return null;
   }
@@ -77,7 +77,7 @@ export default function App() {
     localStorage.removeItem(CACHED_USER_KEY);
     clearGuestData();
     setUser(null);
-    navigate('/', { replace: true });
+    navigate('/auth', { replace: true });
   };
 
   if (authLoading) {
@@ -95,7 +95,11 @@ export default function App() {
     <Routes>
       <Route path="/" element={<StudentHub
         user={user}
-        onUserUpdate={handleUserUpdate}
+        data={dataHook.data}
+        updateGradeScale={dataHook.updateGradeScale}
+        resetGradeScale={dataHook.resetGradeScale}
+        onLogout={handleLogout}
+        onUserUpdated={handleUserUpdate}
         onProgramSemesterSelect={dataHook.ensureProgramSemester}
       />} />
       <Route
@@ -121,31 +125,10 @@ export default function App() {
           user ? <Navigate to="/" replace /> : <Auth onAuthenticated={handleAuthenticated} />
         }
       />
-      <Route path="/settings" element={<Navigate to="/profile" replace />} />
-      <Route
-        path="/contact"
-        element={
-          <Layout user={user}>
-            <Contact user={user} />
-          </Layout>
-        }
-      />
-      <Route
-        path="/privacy"
-        element={
-          <Layout user={user}>
-            <Privacy />
-          </Layout>
-        }
-      />
-      <Route
-        path="/terms"
-        element={
-          <Layout user={user}>
-            <Terms />
-          </Layout>
-        }
-      />
+      <Route path="/settings" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings' }} />} />
+      <Route path="/contact" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'contact' }} />} />
+      <Route path="/privacy" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'privacy' }} />} />
+      <Route path="/terms" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

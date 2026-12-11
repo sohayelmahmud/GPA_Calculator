@@ -1,13 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import type { AppData, GradeScaleEntry } from '@shared/types';
+import type { AppData } from '@shared/types';
 import type { AuthUser } from '@/pages/Auth';
 
 interface Props {
   data: AppData;
-  updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
-  resetGradeScale: () => void;
   resetData: () => void;
   user: AuthUser | null;
   onUserUpdate?: (user: AuthUser) => void;
@@ -16,16 +14,11 @@ interface Props {
 
 export default function Profile({
   data,
-  updateGradeScale,
-  resetGradeScale,
   resetData,
   user,
   onUserUpdate,
   onLogout,
 }: Props) {
-  const [scale, setScale] = useState(data.gradeScale);
-  const [scaleSaved, setScaleSaved] = useState(false);
-
   const [displayName, setDisplayName] = useState(user?.name ?? '');
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(user?.name ?? '');
@@ -41,10 +34,6 @@ export default function Profile({
   const [passwordError, setPasswordError] = useState('');
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
-
-  useEffect(() => {
-    setScale(data.gradeScale);
-  }, [data.gradeScale]);
 
   useEffect(() => {
     if (user) {
@@ -101,8 +90,8 @@ export default function Profile({
       setPasswordError('Please complete all password fields.');
       return;
     }
-    if (passwordForm.newPassword.length < 4) {
-      setPasswordError('New password must be at least 4 characters.');
+    if (passwordForm.newPassword.length < 8) {
+      setPasswordError('New password must be at least 8 characters.');
       return;
     }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
@@ -130,18 +119,6 @@ export default function Profile({
       setPasswordError(requestError instanceof Error ? requestError.message : 'Unable to update password');
     } finally {
       setPasswordSubmitting(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-      });
-    } finally {
-      onLogout();
     }
   };
 
@@ -198,15 +175,7 @@ export default function Profile({
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">{user ? 'Profile' : 'Settings'}</h1>
-        {user ? (
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="rounded-md border border-red-200 bg-red-50 px-3.5 py-1.5 text-sm font-medium text-red-700 hover:bg-red-100"
-          >
-            Logout
-          </button>
-        ) : (
+        {!user && (
           <Link
             to="/auth"
             className="inline-flex min-h-11 items-center rounded-md bg-indigo-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
@@ -283,7 +252,7 @@ export default function Profile({
 
             <div className="rounded-lg bg-gray-50 px-3 py-2.5">
               <dt className="text-xs font-medium uppercase tracking-wide text-gray-500">Roll Number</dt>
-              <dd className="mt-1 font-medium text-gray-900">{user.roll}</dd>
+              <dd className="mt-1 font-medium text-gray-900">{user.roll ?? 'Not provided'}</dd>
             </div>
           </dl>
 
@@ -312,6 +281,8 @@ export default function Profile({
                     setPasswordForm((form) => ({ ...form, newPassword: event.target.value }));
                     setPasswordSaved(false);
                   }}
+                  minLength={8}
+                  maxLength={128}
                   className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   autoComplete="new-password"
                 />
@@ -325,6 +296,8 @@ export default function Profile({
                     setPasswordForm((form) => ({ ...form, confirmPassword: event.target.value }));
                     setPasswordSaved(false);
                   }}
+                  minLength={8}
+                  maxLength={128}
                   className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                   autoComplete="new-password"
                 />
@@ -358,98 +331,6 @@ export default function Profile({
           </p>
         </section>
       )}
-
-      <section className="rounded-xl border border-gray-200 bg-white p-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold text-gray-900">Grading Scale</h2>
-          <button
-            type="button"
-            onClick={() => {
-              resetGradeScale();
-              setScaleSaved(false);
-            }}
-            className="rounded-md px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-100"
-          >
-            Reset to Default
-          </button>
-        </div>
-        <div className="mt-4 grid grid-cols-3 gap-1.5 text-[10px] font-medium uppercase tracking-wide text-gray-500 sm:gap-2 sm:text-xs">
-          <span className="min-w-0">Minimum %</span>
-          <span className="min-w-0">Grade point</span>
-          <span className="min-w-0">Letter grade</span>
-        </div>
-        <div className="mt-2 space-y-1.5 sm:space-y-2">
-          {scale.map((entry, index) => (
-            <div className="grid w-full grid-cols-3 gap-1.5 sm:gap-2" key={entry.id}>
-              <input
-                id={`min-${entry.id}`}
-                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
-                type="number"
-                value={entry.min_percent}
-                onChange={(event) => {
-                  setScaleSaved(false);
-                  setScale((items) =>
-                    items.map((item, itemIndex) =>
-                      itemIndex === index
-                        ? { ...item, min_percent: Number(event.target.value) }
-                        : item,
-                    ),
-                  );
-                }}
-              />
-              <input
-                id={`point-${entry.id}`}
-                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
-                type="number"
-                step="0.01"
-                value={entry.grade_point}
-                onChange={(event) => {
-                  setScaleSaved(false);
-                  setScale((items) =>
-                    items.map((item, itemIndex) =>
-                      itemIndex === index
-                        ? { ...item, grade_point: Number(event.target.value) }
-                        : item,
-                    ),
-                  );
-                }}
-              />
-              <input
-                id={`letter-${entry.id}`}
-                className="min-w-0 w-full rounded-md border border-gray-300 px-1.5 py-2 text-xs focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:px-3 sm:text-sm"
-                value={entry.letter}
-                onChange={(event) => {
-                  setScaleSaved(false);
-                  setScale((items) =>
-                    items.map((item, itemIndex) =>
-                      itemIndex === index ? { ...item, letter: event.target.value } : item,
-                    ),
-                  );
-                }}
-              />
-            </div>
-          ))}
-        </div>
-        <div className="mt-4 flex items-center gap-3">
-          <button
-            type="button"
-            className="rounded-md bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700"
-            onClick={() => {
-              updateGradeScale(
-                scale.map(({ min_percent, grade_point, letter }) => ({
-                  min_percent,
-                  grade_point,
-                  letter,
-                })),
-              );
-              setScaleSaved(true);
-            }}
-          >
-            Save scale
-          </button>
-          {scaleSaved && <span className="text-sm text-green-700">Saved!</span>}
-        </div>
-      </section>
 
       <section className="flex flex-wrap gap-4 pt-1">
         <button

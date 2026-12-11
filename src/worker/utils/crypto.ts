@@ -55,17 +55,29 @@ export function extractRollFromEmail(email: string): string | null {
     return isValidRoll(roll) ? roll : null;
 }
 
-export async function sendBrevoOtpEmail(env: Env, toEmail: string, otp: string, purpose: 'register' | 'reset'): Promise<boolean> {
-    const subject =
-        purpose === 'register'
-            ? `${otp} is your COMSATS GPA Calculator verification code`
-            : `${otp} is your COMSATS GPA Calculator password reset code`;
+export async function sendBrevoOtpEmail(
+    env: Env,
+    toEmail: string,
+    otp: string,
+    purpose: 'register' | 'reset' | 'change-email' | 'email-change' | 'set-password',
+): Promise<boolean> {
+    if (!env.BREVO_API_KEY) return false;
 
-    const title = purpose === 'register' ? 'Verify your Student Email' : 'Reset your Password';
-    const desc =
-        purpose === 'register'
-            ? 'Use the verification code below to complete your COMSATS GPA Calculator registration.'
-            : 'Use the verification code below to reset your COMSATS GPA Calculator account password.';
+    const subject = purpose === 'register'
+        ? `${otp} is your COMSATS GPA Calculator verification code`
+        : purpose === 'reset' || purpose === 'set-password'
+            ? `${otp} is your COMSATS GPA Calculator password verification code`
+            : `${otp} is your COMSATS GPA Calculator email verification code`;
+    const title = purpose === 'register'
+        ? 'Verify your Email'
+        : purpose === 'reset' || purpose === 'set-password'
+            ? 'Verify your Password Request'
+            : 'Verify your New Email';
+    const desc = purpose === 'register'
+        ? 'Use the verification code below to complete your COMSATS GPA Calculator registration.'
+        : purpose === 'reset' || purpose === 'set-password'
+            ? 'Use the verification code below to verify your password request.'
+            : 'Use the verification code below to verify your new email address.';
 
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',

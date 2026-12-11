@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
+import { BackButton } from '@/components/student-hub/shared';
 
 export default function GpaPageLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
@@ -14,12 +15,7 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
       <div className="mx-auto min-h-screen w-full max-w-md md:max-w-5xl">
         <header className="sticky top-0 z-10 border-b border-[#e7e8e3] bg-[#f3f4f1]/95 px-5 py-2 backdrop-blur sm:px-6">
           <div className="flex items-center gap-2">
-            <Link
-              to="/"
-              className="inline-flex shrink-0 items-center rounded-md border border-[#e3e5e0] bg-white px-2.5 py-1 text-xs font-medium text-[#344054] transition hover:bg-[#f8f9f6]"
-            >
-              <span aria-hidden="true">←</span> Back
-            </Link>
+            <BackButton to="/" aria-label="Back to Student Hub" />
             <h1 className="truncate text-base font-semibold tracking-[-0.02em] text-[#172235]">
               GPA &amp; Marks Calculator
             </h1>

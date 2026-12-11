@@ -12,6 +12,14 @@ export default defineConfig({
     },
   },
   root: '.',
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://localhost:8787',
+        changeOrigin: false,
+      },
+    },
+  },
   build: {
     outDir: 'dist',
   },

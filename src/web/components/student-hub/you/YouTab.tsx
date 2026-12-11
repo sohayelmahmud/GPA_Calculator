@@ -1,16 +1,20 @@
 import type { FormEvent } from 'react';
-import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import type { AuthUser } from '@/pages/Auth';
+import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
 import type { StudentHubSchedule } from '@/types/studentHub';
 import { studentHubPrograms, studentHubSections } from '@/types/studentHub';
 import { Card, Icon } from '../shared';
-import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
+import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import TeacherInfoPage from './TeacherInfoPage';
 import VisibleCoursesPage from './VisibleCoursesPage';
 
 export default function YouTab({
   user,
+  data,
+  updateGradeScale,
+  resetGradeScale,
+  onUserUpdated,
+  onLogout,
   profileLine,
   schedule,
   scheduleLoading,
@@ -28,6 +32,11 @@ export default function YouTab({
   onRestoreCourse,
 }: {
   user: AuthUser | null;
+  data: AppData;
+  updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
+  resetGradeScale: () => void;
+  onUserUpdated: (user: AuthUser) => void;
+  onLogout: () => void;
   profileLine: string;
   schedule: StudentHubSchedule;
   scheduleLoading: boolean;
@@ -58,13 +67,23 @@ export default function YouTab({
       : {};
   const requestedSubpage = routeState.studentHubYouPage;
   const activeSubpage =
-    requestedSubpage === 'teachers' || requestedSubpage === 'courses' ? requestedSubpage : null;
-  const [activeSheet, setActiveSheet] = useState<'tabBar' | null>(null);
+    requestedSubpage === 'teachers' || requestedSubpage === 'courses' || requestedSubpage === 'settings'
+      ? requestedSubpage
+      : null;
+  const requestedSettingsPage = routeState.studentHubSettingsPage;
+  const initialSettingsPage: SettingsPage =
+    requestedSettingsPage === 'gradeScale'
+      || requestedSettingsPage === 'contact'
+      || requestedSettingsPage === 'terms'
+      || requestedSettingsPage === 'privacy'
+      || requestedSettingsPage === 'accountSecurity'
+      ? requestedSettingsPage
+      : 'menu';
   const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter(Boolean))];
   const courseCount = schedule.courses.length;
   const displayName = user?.name?.trim() || 'Student';
 
-  function openSubpage(page: 'teachers' | 'courses') {
+  function openSubpage(page: 'teachers' | 'courses' | 'settings') {
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
     });
@@ -94,15 +113,53 @@ export default function YouTab({
       />
     );
   }
+  if (activeSubpage === 'settings') {
+    return (
+      <SettingsMenu
+        user={user}
+        onUserUpdated={onUserUpdated}
+        data={data}
+        updateGradeScale={updateGradeScale}
+        resetGradeScale={resetGradeScale}
+        initialPage={initialSettingsPage}
+        onLogout={onLogout}
+        onBack={() => navigate('/', { replace: true, state: { activeTab: 'You' } })}
+      />
+    );
+  }
 
   return (
     <>
-      <header className="mb-5">
-        <p className="text-xs font-medium text-[#667085]">Your StudentHub</p>
-        <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
-          You
-        </h1>
+      <header className="mb-5 flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-[#667085]">Your StudentHub</p>
+          <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
+            You
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => openSubpage('settings')}
+          aria-label="Open settings"
+          title="Settings"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:border-[#dce4f2] hover:bg-[#f7f8f5] hover:text-[#16336d]"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.85}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+          >
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
       </header>
+
 
       <Card compact primary>
         <div className="flex items-center gap-3.5">
@@ -252,29 +309,6 @@ export default function YouTab({
         </button>
       </div>
 
-      <Card compact className="mt-2.5">
-        <h2 className="text-sm font-semibold text-[#172235]">Your settings</h2>
-        <button
-          type="button"
-          onClick={() => setActiveSheet('tabBar')}
-          className="mt-3 flex w-full items-center justify-between gap-3 rounded-md text-left"
-        >
-          <span className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]">
-              <Icon name="sliders" className="h-[18px] w-[18px]" />
-            </span>
-            <span>
-              <span className="block text-xs font-semibold text-[#172235]">Tab bar</span>
-              <span className="mt-0.5 block text-[11px] text-[#667085]">
-                Pick the tabs at the bottom of your screen
-              </span>
-            </span>
-          </span>
-          <Icon name="arrow" className="h-4 w-4 shrink-0 text-[#16336d]" />
-        </button>
-      </Card>
-
-      {activeSheet === 'tabBar' && <TabBarCustomizerSheet onClose={() => setActiveSheet(null)} />}
     </>
   );
 }

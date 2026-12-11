@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { AuthUser } from '@/pages/Auth';
+import type { AuthUser } from '@shared/types';
+import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
 import ExploreTab from '@/components/student-hub/ExploreTab';
 import FloatingInstallToast from '@/components/student-hub/FloatingInstallToast';
@@ -39,11 +40,19 @@ export { default as StudentHubNavigation } from '@/components/student-hub/nav/Bo
 
 export default function StudentHub({
   user,
-  onUserUpdate,
+  data,
+  updateGradeScale,
+  resetGradeScale,
+  onLogout,
+  onUserUpdated,
   onProgramSemesterSelect,
 }: {
   user: AuthUser | null;
-  onUserUpdate: (user: AuthUser) => void;
+  data: AppData;
+  updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
+  resetGradeScale: () => void;
+  onLogout: () => void;
+  onUserUpdated: (user: AuthUser) => void;
   onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
 }) {
   const location = useLocation();
@@ -52,7 +61,10 @@ export default function StudentHub({
     : {};
   const requestedTab = routeState.activeTab;
   const requestedYouSubpage = routeState.studentHubYouPage;
-  const isYouSubpage = requestedYouSubpage === 'teachers' || requestedYouSubpage === 'courses';
+  const isYouSubpage =
+    requestedYouSubpage === 'teachers'
+    || requestedYouSubpage === 'courses'
+    || requestedYouSubpage === 'settings';
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
     () => isStudentHubTab(requestedTab) ? requestedTab : 'Today',
   );
@@ -174,7 +186,7 @@ export default function StudentHub({
         const updatedUser = await updateAcademicProfile(profile);
         if (cancelled) return;
         setPendingAcademicProfileSync(user.id, false);
-        onUserUpdate(updatedUser);
+        onUserUpdated(updatedUser);
       } catch (error) {
         if (!cancelled) console.error('Unable to sync the cached academic profile:', error);
       }
@@ -389,12 +401,12 @@ export default function StudentHub({
       return;
     }
 
-    onUserUpdate({ ...user, ...updatedProfile });
+    onUserUpdated({ ...user, ...updatedProfile });
     try {
       setPendingAcademicProfileSync(user.id, true);
       const updatedUser = await updateAcademicProfile(updatedProfile);
       setPendingAcademicProfileSync(user.id, false);
-      onUserUpdate(updatedUser);
+      onUserUpdated(updatedUser);
       await onProgramSemesterSelect(updatedProfile.program, updatedProfile.semester);
       setEditingAcademicProfile(false);
     } catch (error) {
@@ -454,6 +466,11 @@ export default function StudentHub({
       {activeTab === 'You' && (
         <YouTab
           user={user}
+          data={data}
+          updateGradeScale={updateGradeScale}
+          resetGradeScale={resetGradeScale}
+          onUserUpdated={onUserUpdated}
+          onLogout={onLogout}
           profileLine={academicProfileLine}
           schedule={visibleSchedule}
           scheduleLoading={scheduleLoading}

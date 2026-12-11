@@ -1,24 +1,14 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { formatRollInput, isValidRoll, normalizeRoll } from '../../shared/rollValidation';
 import { clearGuestData, hasGuestData, loadGuestData } from '@/hooks/useData';
 import TurnstileWidget from '@/components/TurnstileWidget';
+import type { AuthUser } from '@shared/types';
 
-export interface AuthUser {
-  id: string;
-  name: string;
-  roll: string;
-  email?: string | null;
-  program?: string | null;
-  semester?: number | null;
-  section?: string | null;
-}
+export type { AuthUser } from '@shared/types';
 
 interface Props {
   onAuthenticated: (user: AuthUser) => void;
 }
-
-const STUDENT_EMAIL_DOMAIN = '@isbstudent.comsats.edu.pk';
 
 function getAuthResponseError(response: Response, apiError: string | undefined, action: string) {
   if (response.status >= 500) {
@@ -36,14 +26,6 @@ function getAuthRequestError(error: unknown, fallback: string) {
     return 'Unable to reach StudentHub account services. Check your connection and try again.';
   }
   return error instanceof Error ? error.message : fallback;
-}
-
-function extractPreviewRoll(email: string): string | null {
-  const lower = email.trim().toLowerCase();
-  if (!lower.endsWith(STUDENT_EMAIL_DOMAIN)) return null;
-  const prefix = lower.slice(0, -STUDENT_EMAIL_DOMAIN.length);
-  const roll = normalizeRoll(prefix);
-  return isValidRoll(roll) ? roll : null;
 }
 
 function EyeIcon({ open }: { open: boolean }) {
@@ -81,7 +63,6 @@ export default function Auth({ onAuthenticated }: Props) {
   const [submitting, setSubmitting] = useState(false);
 
   const guestHasData = hasGuestData();
-  const detectedRoll = extractPreviewRoll(email);
   const hasSiteKey = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
 
   useEffect(() => {
@@ -118,11 +99,7 @@ export default function Auth({ onAuthenticated }: Props) {
   };
 
   const handleIdentifierChange = (val: string) => {
-    if (val.includes('@')) {
-      setIdentifier(val.trim());
-    } else {
-      setIdentifier((prev) => formatRollInput(val, prev));
-    }
+    setIdentifier(val);
   };
 
   const handleSendOtp = async () => {
@@ -131,11 +108,7 @@ export default function Auth({ onAuthenticated }: Props) {
 
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail) {
-      setError('Please enter your official CUI student email first.');
-      return;
-    }
-    if (!extractPreviewRoll(cleanEmail)) {
-      setError(`Please enter a valid student email ending with ${STUDENT_EMAIL_DOMAIN}`);
+      setError('Please enter your email address first.');
       return;
     }
     if (hasSiteKey && !turnstileToken) {
@@ -162,7 +135,7 @@ export default function Auth({ onAuthenticated }: Props) {
 
       setOtpSent(true);
       setCooldown(60);
-      setInfo(`Verification code sent to ${cleanEmail}. University servers may take 1–2 minutes to deliver — check Inbox & Junk/Spam.`);
+      setInfo(`Verification code sent to ${cleanEmail}. Check Inbox and Junk/Spam. In local development without Brevo, check the Worker terminal for the code.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send verification code');
     } finally {
@@ -179,7 +152,7 @@ export default function Auth({ onAuthenticated }: Props) {
     if (mode === 'login') {
       const cleanId = identifier.trim();
       if (!cleanId || !password) {
-        setError('Please enter your student email or roll number and password.');
+        setError('Please enter your email or roll number and password.');
         return;
       }
 
@@ -208,16 +181,16 @@ export default function Auth({ onAuthenticated }: Props) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!extractPreviewRoll(cleanEmail)) {
-      setError(`Please use your official CUI student email (${STUDENT_EMAIL_DOMAIN}).`);
+    if (!cleanEmail) {
+      setError('Please enter your email address.');
       return;
     }
     if (otp.trim().length !== 6) {
       setError('Please enter the 6-digit verification code sent to your email.');
       return;
     }
-    if (password.length < 4) {
-      setError('Password must be at least 4 characters.');
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
       return;
     }
     if (password !== confirmPassword) {
@@ -331,11 +304,33 @@ export default function Auth({ onAuthenticated }: Props) {
         </h1>
         <p className="mt-1 text-sm text-[#667085]">
           {mode === 'login'
-            ? 'Sign in with your student email or roll number'
+            ? 'Sign in with your email or roll number'
             : mode === 'register'
-              ? 'Verify your CUI student email to create an account'
-              : 'Verify your student email to set a new password'}
+              ? 'Verify your email to create an account'
+              : 'Verify your email to set a new password'}
         </p>
+
+        {mode !== 'reset' && (
+          <>
+            <a
+              href="/api/auth/google"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-[#d0d5dd] bg-white px-4 py-2.5 text-sm font-semibold text-[#344054] transition hover:bg-[#f9fafb]"
+            >
+              <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5">
+                <path fill="#4285F4" d="M48 24.5c0-1.6-.1-3.1-.4-4.5H24v9h13.5c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.9 37.8 48 31.7 48 24.5Z" />
+                <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-8 6.2C6.5 42.6 14.6 48 24 48Z" />
+                <path fill="#FBBC05" d="M10.5 28.6A14.4 14.4 0 0 1 9.8 24c0-1.6.3-3.1.8-4.6l-8-6.2A23.9 23.9 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.2Z" />
+                <path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2c1.9-5.7 7.2-9.9 13.4-9.9Z" />
+              </svg>
+              Continue with Google
+            </a>
+            <div className="my-4 flex items-center gap-3 text-xs text-[#667085]">
+              <span className="h-px flex-1 bg-[#e7e8e3]" />
+              <span>or continue with email</span>
+              <span className="h-px flex-1 bg-[#e7e8e3]" />
+            </div>
+          </>
+        )}
 
         {guestHasData && mode !== 'reset' && (
           <div className="mt-3 rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs text-[#1c2f54]">
@@ -394,11 +389,11 @@ export default function Auth({ onAuthenticated }: Props) {
           {mode === 'login' ? (
             <>
               <label className="block text-sm text-[#475467]">
-                <span>Student Email or Roll Number</span>
+                <span>Email or Roll Number</span>
                 <input
                   type="text"
                   value={identifier}
-                  placeholder="SP26-BCS-114 or sp26-bcs-114@isbstudent.comsats.edu.pk"
+                  placeholder="you@example.com or SP26-BCS-114"
                   onChange={(event) => handleIdentifierChange(event.target.value)}
                   className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                   autoComplete="username"
@@ -421,6 +416,9 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
+                    minLength={8}
+                    maxLength={128}
+                    required
                     className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="current-password"
                   />
@@ -452,21 +450,22 @@ export default function Auth({ onAuthenticated }: Props) {
 
               <div>
                 <label className="block text-sm text-[#475467]">
-                  <span>Official CUI Student Email</span>
+                  <span>Email Address</span>
                   <div className="mt-1 flex gap-2">
                     <input
                       type="email"
                       value={email}
-                      placeholder="sp26-bcs-114@isbstudent.comsats.edu.pk"
+                      placeholder="you@example.com"
                       onChange={(event) => setEmail(event.target.value)}
                       className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 text-sm focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                       autoComplete="email"
+                      required
                     />
                     <button
                       type="button"
                       onClick={handleSendOtp}
-                      disabled={sendingOtp || cooldown > 0 || !detectedRoll || (hasSiteKey && !turnstileToken)}
-                      className="shrink-0 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+                      disabled={sendingOtp || cooldown > 0 || !email.trim() || (hasSiteKey && !turnstileToken)}
+                      className="shrink-0 rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {sendingOtp
                         ? 'Sending...'
@@ -478,11 +477,6 @@ export default function Auth({ onAuthenticated }: Props) {
                     </button>
                   </div>
                 </label>
-                {detectedRoll && (
-                  <p className="mt-1 text-xs text-emerald-700">
-                    Detected Roll Number: <span className="font-semibold">{detectedRoll}</span>
-                  </p>
-                )}
               </div>
 
               <TurnstileWidget key={widgetKey} onVerify={handleVerify} onExpire={handleExpire} />
@@ -511,6 +505,9 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
+                    minLength={8}
+                    maxLength={128}
+                    required
                     className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="new-password"
                   />
@@ -535,6 +532,9 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(event) => setConfirmPassword(event.target.value)}
+                    minLength={8}
+                    maxLength={128}
+                    required
                     className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
                     autoComplete="new-password"
                   />
@@ -565,7 +565,7 @@ export default function Auth({ onAuthenticated }: Props) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-lg bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting
               ? 'Please wait...'

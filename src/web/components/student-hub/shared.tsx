@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
   const common = {
@@ -23,12 +24,16 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /></svg>;
     case 'user':
       return <svg {...common}><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg>;
+    case 'mail':
+      return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>;
     case 'users':
       return <svg {...common}><path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="10" cy="7" r="4" /><path d="M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></svg>;
     case 'book':
       return <svg {...common}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" /><path d="M4 5.5v16M8 7h8m-8 4h8" /></svg>;
     case 'sliders':
       return <svg {...common}><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4" /></svg>;
+    case 'settings':
+      return <svg {...common}><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" /></svg>;
     case 'bell':
       return <svg {...common}><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></svg>;
     case 'pin':
@@ -37,6 +42,8 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
       return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
     case 'back':
       return <svg {...common}><path d="m15 18-6-6 6-6" /></svg>;
+    case 'chevron':
+      return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'close':
       return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case 'download':
@@ -44,6 +51,30 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     default:
       return null;
   }
+}
+
+type BackButtonProps = { 'aria-label': string } & (
+  | { to: string; onClick?: never }
+  | { to?: never; onClick: () => void }
+);
+
+export function BackButton(props: BackButtonProps) {
+  const className = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
+  const icon = <Icon name="back" className="h-5 w-5" />;
+
+  if (props.to !== undefined) {
+    return (
+      <Link to={props.to} aria-label={props['aria-label']} className={className}>
+        {icon}
+      </Link>
+    );
+  }
+
+  return (
+    <button type="button" onClick={props.onClick} aria-label={props['aria-label']} className={className}>
+      {icon}
+    </button>
+  );
 }
 
 export function Card({

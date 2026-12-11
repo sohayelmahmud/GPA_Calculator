@@ -1,10 +1,9 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { normalizeRoll } from '../../shared/rollValidation';
 import type { AppContext, UserRow } from '../types';
 import {
-    STUDENT_EMAIL_DOMAIN,
     extractRollFromEmail,
     generateOtp,
     hashOtp,
@@ -15,9 +14,32 @@ import {
 
 export const authRoutes = new Hono<AppContext>();
 
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
+const PASSWORD_MIN_LENGTH = 8;
+
+function setSessionCookie(c: Context<AppContext>, sessionId: string) {
+    setCookie(c, 'session_id', sessionId, {
+        httpOnly: true,
+        secure: new URL(c.req.url).protocol === 'https:',
+        sameSite: 'Lax',
+        path: '/',
+        maxAge: SESSION_MAX_AGE_SECONDS,
+    });
+}
+
+async function getActiveSessionUserId(c: Context<AppContext>): Promise<string | null> {
+    const sessionId = getCookie(c, 'session_id');
+    if (!sessionId) return null;
+    const session = await c.env.gpa_db
+        .prepare('SELECT user_id FROM sessions WHERE id = ? AND expires_at > ?')
+        .bind(sessionId, Date.now())
+        .first<{ user_id: string }>();
+    return session?.user_id ?? null;
+}
+
 const sendOtpSchema = z.object({
     email: z.string().trim().toLowerCase().email(),
-    purpose: z.enum(['register', 'reset']).default('register'),
+    purpose: z.enum(['register', 'reset', 'change-email', 'email-change', 'set-password']).default('register'),
     turnstileToken: z.string().optional(),
     company_url: z.string().optional(),
 });
@@ -28,6 +50,18 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
     if (!parsed.success) return c.json({ error: 'Please enter a valid email address' }, 400);
     if (parsed.data.company_url?.trim()) return c.json({ ok: true });
 
+    const { email, purpose } = parsed.data;
+    let activeUser: { id: string; email: string | null; password_hash: string | null } | null = null;
+    if (purpose === 'change-email' || purpose === 'email-change' || purpose === 'set-password') {
+        const userId = await getActiveSessionUserId(c);
+        if (!userId) return c.json({ error: 'Please sign in to verify this account change.' }, 401);
+        activeUser = await c.env.gpa_db
+            .prepare('SELECT id, email, password_hash FROM users WHERE id = ?')
+            .bind(userId)
+            .first<{ id: string; email: string | null; password_hash: string | null }>();
+        if (!activeUser) return c.json({ error: 'Account not found.' }, 404);
+    }
+
     const isHuman = await verifyTurnstile(
         c.env.TURNSTILE_SECRET_KEY,
         parsed.data.turnstileToken,
@@ -37,22 +71,46 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
         return c.json({ error: 'Security verification failed. Please refresh and try again.' }, 400);
     }
 
-    const { email, purpose } = parsed.data;
     const roll = extractRollFromEmail(email);
-    if (!roll) {
-        return c.json({ error: `Please use your official CUI student email (${STUDENT_EMAIL_DOMAIN})` }, 400);
+
+    if (purpose === 'change-email' || purpose === 'email-change') {
+        if (email === activeUser?.email?.toLowerCase()) {
+            return c.json({ error: 'Enter a different email address.' }, 400);
+        }
+        const existingEmail = await c.env.gpa_db
+            .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+            .bind(email)
+            .first();
+        if (existingEmail) {
+            return c.json({ error: 'This email is already associated with another account' }, 409);
+        }
+    }
+    if (purpose === 'set-password') {
+        if (activeUser?.password_hash) {
+            return c.json({ error: 'A password is already set. Use your current password to change it.' }, 409);
+        }
+        if (!activeUser?.email || email !== activeUser.email.toLowerCase()) {
+            return c.json({ error: 'Use the email address currently linked to this account.' }, 400);
+        }
     }
 
-    const existing = await c.env.gpa_db
-        .prepare('SELECT id FROM users WHERE email = ? OR roll = ?')
-        .bind(email, roll)
-        .first();
+    const existing = purpose === 'register'
+        ? await c.env.gpa_db
+            .prepare('SELECT id FROM users WHERE LOWER(email) = ? OR (? IS NOT NULL AND roll = ?)')
+            .bind(email, roll, roll)
+            .first()
+        : purpose === 'reset'
+            ? await c.env.gpa_db
+                .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
+                .bind(email)
+                .first()
+            : null;
 
     if (purpose === 'register' && existing) {
         return c.json({ error: 'This student account is already registered. Please sign in.' }, 409);
     }
     if (purpose === 'reset' && !existing) {
-        return c.json({ error: 'No account found with this student email.' }, 404);
+        return c.json({ error: 'No account found with this email.' }, 404);
     }
 
     const existingOtp = await c.env.gpa_db
@@ -68,9 +126,18 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
     const otpHash = await hashOtp(email, otp);
     const expiresAt = now + 1000 * 60 * 15;
 
-    const sent = await sendBrevoOtpEmail(c.env, email, otp, purpose);
-    if (!sent) {
-        return c.json({ error: 'Failed to send verification email. Please try again.' }, 502);
+    const requestUrl = new URL(c.req.url);
+    const isLocalDevelopment = requestUrl.hostname === 'localhost'
+        || requestUrl.hostname === '127.0.0.1'
+        || requestUrl.hostname === '::1'
+        || requestUrl.hostname.endsWith('.localhost');
+    if (!c.env.BREVO_API_KEY && isLocalDevelopment) {
+        console.log(`[local dev] OTP for ${email}: ${otp}`);
+    } else {
+        const sent = await sendBrevoOtpEmail(c.env, email, otp, purpose);
+        if (!sent) {
+            return c.json({ error: 'Failed to send verification email. Please try again.' }, 502);
+        }
     }
 
     await c.env.gpa_db
@@ -78,14 +145,154 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
         .bind(email, otpHash, expiresAt)
         .run();
 
-    return c.json({ ok: true, roll });
+    return c.json({ ok: true });
+});
+
+authRoutes.get('/api/auth/google', (c) => {
+    if (!c.env.GOOGLE_CLIENT_ID) {
+        return c.text('Google sign-in is not configured.', 503);
+    }
+
+    const origin = new URL(c.req.url).origin;
+    const state = crypto.randomUUID();
+    setCookie(c, 'google_oauth_state', state, {
+        httpOnly: true,
+        secure: new URL(c.req.url).protocol === 'https:',
+        sameSite: 'Lax',
+        path: '/',
+        maxAge: 60 * 10,
+    });
+
+    const authorizationUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authorizationUrl.search = new URLSearchParams({
+        client_id: c.env.GOOGLE_CLIENT_ID,
+        redirect_uri: `${origin}/api/auth/google/callback`,
+        response_type: 'code',
+        scope: 'openid email profile',
+        state,
+    }).toString();
+
+    return c.redirect(authorizationUrl.toString(), 302);
+});
+
+authRoutes.get('/api/auth/google/callback', async (c) => {
+    const stateCookie = getCookie(c, 'google_oauth_state');
+    const state = c.req.query('state');
+    const code = c.req.query('code');
+    deleteCookie(c, 'google_oauth_state', { path: '/' });
+
+    if (!stateCookie || !state || state !== stateCookie) {
+        return c.text('Google sign-in state validation failed.', 400);
+    }
+    if (!code) return c.text('Google did not return an authorization code.', 400);
+    if (!c.env.GOOGLE_CLIENT_ID || !c.env.GOOGLE_CLIENT_SECRET) {
+        return c.text('Google sign-in is not configured.', 503);
+    }
+
+    const origin = new URL(c.req.url).origin;
+    const redirectUri = `${origin}/api/auth/google/callback`;
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            code,
+            client_id: c.env.GOOGLE_CLIENT_ID,
+            client_secret: c.env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: redirectUri,
+            grant_type: 'authorization_code',
+        }),
+    });
+    if (!tokenResponse.ok) return c.text('Unable to complete Google sign-in.', 502);
+
+    const tokenResult = await tokenResponse.json().catch(() => null) as { access_token?: unknown } | null;
+    if (typeof tokenResult?.access_token !== 'string') {
+        return c.text('Google returned an invalid token response.', 502);
+    }
+
+    const profileResponse = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { Authorization: `Bearer ${tokenResult.access_token}` },
+    });
+    if (!profileResponse.ok) return c.text('Unable to verify your Google account.', 502);
+
+    const profile = await profileResponse.json().catch(() => null) as {
+        sub?: unknown;
+        email?: unknown;
+        email_verified?: unknown;
+        name?: unknown;
+    } | null;
+    if (
+        typeof profile?.sub !== 'string'
+        || typeof profile.email !== 'string'
+        || profile.email_verified !== true
+    ) {
+        return c.text('Google did not provide a verified email address.', 400);
+    }
+
+    const email = profile.email.trim().toLowerCase();
+    const name = typeof profile.name === 'string' && profile.name.trim()
+        ? profile.name.trim().slice(0, 100)
+        : email;
+    const googleSub = profile.sub;
+    let user = await c.env.gpa_db
+        .prepare('SELECT id, name, roll, email, program, semester, section, google_sub FROM users WHERE google_sub = ?')
+        .bind(googleSub)
+        .first<UserRow & { google_sub: string | null }>();
+
+    if (!user) {
+        user = await c.env.gpa_db
+            .prepare('SELECT id, name, roll, email, program, semester, section, google_sub FROM users WHERE LOWER(email) = ?')
+            .bind(email)
+            .first<UserRow & { google_sub: string | null }>();
+    }
+
+    const now = Date.now();
+    const sessionId = crypto.randomUUID();
+    const expiresAt = now + SESSION_MAX_AGE_SECONDS * 1000;
+
+    if (!user) {
+        const userId = crypto.randomUUID();
+        await c.env.gpa_db.batch([
+            c.env.gpa_db
+                .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at, google_sub) VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?)')
+                .bind(userId, name, email, now, googleSub),
+            c.env.gpa_db
+                .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
+                .bind(sessionId, userId, expiresAt),
+        ]);
+    } else {
+        if (user.google_sub && user.google_sub !== googleSub) {
+            return c.text('This email is already linked to another Google account.', 409);
+        }
+        if (!user.google_sub) {
+            const linked = await c.env.gpa_db
+                .prepare('UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL')
+                .bind(googleSub, user.id)
+                .run();
+            if (!linked.meta.changes) {
+                const current = await c.env.gpa_db
+                    .prepare('SELECT google_sub FROM users WHERE id = ?')
+                    .bind(user.id)
+                    .first<{ google_sub: string | null }>();
+                if (current?.google_sub !== googleSub) {
+                    return c.text('This email is already linked to another Google account.', 409);
+                }
+            }
+        }
+        await c.env.gpa_db
+            .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
+            .bind(sessionId, user.id, expiresAt)
+            .run();
+    }
+
+    setSessionCookie(c, sessionId);
+    return c.redirect(new URL('/', origin).toString(), 302);
 });
 
 const registerSchema = z.object({
     name: z.string().trim().min(1).max(100),
     email: z.string().trim().toLowerCase().email(),
     otp: z.string().trim().length(6),
-    password: z.string().min(4).max(128),
+    password: z.string().min(PASSWORD_MIN_LENGTH).max(128),
 });
 
 const academicProfileSchema = z.object({
@@ -106,9 +313,6 @@ authRoutes.post('/api/auth/register', async (c) => {
 
     const { name, email, otp, password } = parsed.data;
     const roll = extractRollFromEmail(email);
-    if (!roll) {
-        return c.json({ error: `Invalid student email. Must end with ${STUDENT_EMAIL_DOMAIN}` }, 400);
-    }
 
     const otpRow = await c.env.gpa_db
         .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
@@ -126,8 +330,8 @@ authRoutes.post('/api/auth/register', async (c) => {
     }
 
     const existing = await c.env.gpa_db
-        .prepare('SELECT id FROM users WHERE roll = ? OR email = ?')
-        .bind(roll, email)
+        .prepare('SELECT id FROM users WHERE LOWER(email) = ? OR (? IS NOT NULL AND roll = ?)')
+        .bind(email, roll, roll)
         .first();
     if (existing) return c.json({ error: 'Account already registered' }, 409);
 
@@ -136,7 +340,7 @@ authRoutes.post('/api/auth/register', async (c) => {
     const { hash, salt } = await hashPassword(password);
     const expiresAt = now + 1000 * 60 * 60 * 24 * 30;
 
-    const rollProgram = roll.split('-')[1];
+    const rollProgram = roll?.split('-')[1];
     const program = ['BCS', 'BSE', 'BAI', 'BDS'].find((candidate) => candidate === rollProgram) ?? null;
 
     await c.env.gpa_db.batch([
@@ -150,16 +354,19 @@ authRoutes.post('/api/auth/register', async (c) => {
             .prepare('DELETE FROM otp_codes WHERE email = ?')
             .bind(email),
     ]);
-    setCookie(c, 'session_id', sessionId, {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'Lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 30,
-    });
+    setSessionCookie(c, sessionId);
 
     return c.json({
-        user: { id: userId, name, roll, email, program, semester: null, section: null },
+        user: {
+            id: userId,
+            name,
+            roll,
+            email,
+            program,
+            semester: null,
+            section: null,
+            hasPassword: Boolean(hash),
+        },
     }, 201);
 });
 
@@ -180,13 +387,15 @@ authRoutes.post('/api/auth/login', async (c) => {
         ? await c.env.gpa_db
             .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE LOWER(email) = ?')
             .bind(rawId.toLowerCase())
-            .first<UserRow & { password_hash: string; salt: string }>()
+            .first<UserRow & { password_hash: string | null; salt: string | null }>()
         : await c.env.gpa_db
             .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE roll = ?')
             .bind(normalizeRoll(rawId))
-            .first<UserRow & { password_hash: string; salt: string }>();
+            .first<UserRow & { password_hash: string | null; salt: string | null }>();
 
-    if (!user) return c.json({ error: 'Invalid email/roll number or password' }, 401);
+    if (!user || !user.password_hash || !user.salt) {
+        return c.json({ error: 'Invalid email/roll number or password' }, 401);
+    }
 
     const { hash } = await hashPassword(parsed.data.password, user.salt);
     if (hash !== user.password_hash) return c.json({ error: 'Invalid email/roll number or password' }, 401);
@@ -198,13 +407,7 @@ authRoutes.post('/api/auth/login', async (c) => {
         .bind(sessionId, user.id, expiresAt)
         .run();
 
-    setCookie(c, 'session_id', sessionId, {
-        httpOnly: true,
-        secure: true,
-        sameSite: 'Lax',
-        path: '/',
-        maxAge: 60 * 60 * 24 * 30,
-    });
+    setSessionCookie(c, sessionId);
 
     return c.json({
         user: {
@@ -215,6 +418,7 @@ authRoutes.post('/api/auth/login', async (c) => {
             program: user.program,
             semester: user.semester,
             section: user.section,
+            hasPassword: Boolean(user.password_hash),
         },
     });
 });
@@ -222,7 +426,7 @@ authRoutes.post('/api/auth/login', async (c) => {
 const resetPasswordSchema = z.object({
     email: z.string().trim().toLowerCase().email(),
     otp: z.string().trim().length(6),
-    newPassword: z.string().min(4).max(128),
+    newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
 });
 
 authRoutes.post('/api/auth/reset-password', async (c) => {
@@ -345,6 +549,145 @@ authRoutes.get('/api/auth/me', (c) => {
     return c.json({ user: c.get('user') });
 });
 
+authRoutes.get('/api/auth/security', async (c) => {
+    const user = await c.env.gpa_db
+        .prepare('SELECT password_hash FROM users WHERE id = ?')
+        .bind(c.get('user').id)
+        .first<{ password_hash: string | null }>();
+    if (!user) return c.json({ error: 'User not found.' }, 404);
+    return c.json({ hasPassword: Boolean(user.password_hash) });
+});
+
+const changeEmailSchema = z.object({
+    email: z.string().trim().toLowerCase().email(),
+    otp: z.string().trim().regex(/^\d{6}$/),
+});
+
+authRoutes.put('/api/auth/email', async (c) => {
+    const parsed = changeEmailSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Enter a valid email address and 6-digit code.' }, 400);
+
+    const user = c.get('user');
+    const { email, otp } = parsed.data;
+    if (email === user.email?.toLowerCase()) {
+        return c.json({ error: 'Enter a different email address.' }, 400);
+    }
+
+    const otpRow = await c.env.gpa_db
+        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
+        .bind(email)
+        .first<{ otp_hash: string; expires_at: number }>();
+    if (!otpRow || otpRow.expires_at < Date.now()) {
+        return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
+    }
+    if (await hashOtp(email, otp) !== otpRow.otp_hash) {
+        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        return c.json({ error: 'Invalid verification code.' }, 400);
+    }
+
+    const existing = await c.env.gpa_db
+        .prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?')
+        .bind(email, user.id)
+        .first();
+    if (existing) {
+        return c.json({ error: 'This email is already associated with another account' }, 409);
+    }
+
+    await c.env.gpa_db.batch([
+        c.env.gpa_db
+            .prepare('UPDATE users SET email = ? WHERE id = ?')
+            .bind(email, user.id),
+        c.env.gpa_db
+            .prepare('DELETE FROM otp_codes WHERE email = ?')
+            .bind(email),
+    ]);
+
+    const updatedUser = await c.env.gpa_db
+        .prepare('SELECT id, name, roll, email, program, semester, section FROM users WHERE id = ?')
+        .bind(user.id)
+        .first<UserRow>();
+    if (!updatedUser) return c.json({ error: 'User not found.' }, 404);
+    return c.json({
+        ok: true,
+        user: { ...updatedUser, hasPassword: user.hasPassword },
+    });
+});
+
+const setPasswordSchema = z.object({
+    otp: z.string().trim().length(6),
+    newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
+});
+
+authRoutes.put('/api/auth/password/set', async (c) => {
+    const parsed = setPasswordSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Enter the 6-digit code and a valid password.' }, 400);
+
+    const user = await c.env.gpa_db
+        .prepare('SELECT email, password_hash FROM users WHERE id = ?')
+        .bind(c.get('user').id)
+        .first<{ email: string | null; password_hash: string | null }>();
+    if (!user) return c.json({ error: 'User not found.' }, 404);
+    if (user.password_hash) {
+        return c.json({ error: 'A password is already set. Use your current password to change it.' }, 409);
+    }
+    if (!user.email) return c.json({ error: 'Add an email address before setting a password.' }, 400);
+
+    const email = user.email.toLowerCase();
+    const otpRow = await c.env.gpa_db
+        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
+        .bind(email)
+        .first<{ otp_hash: string; expires_at: number }>();
+    if (!otpRow || otpRow.expires_at < Date.now()) {
+        return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
+    }
+    if (await hashOtp(email, parsed.data.otp) !== otpRow.otp_hash) {
+        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        return c.json({ error: 'Invalid verification code.' }, 400);
+    }
+
+    const { hash, salt } = await hashPassword(parsed.data.newPassword);
+    await c.env.gpa_db.batch([
+        c.env.gpa_db
+            .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+            .bind(hash, salt, c.get('user').id),
+        c.env.gpa_db
+            .prepare('DELETE FROM otp_codes WHERE email = ?')
+            .bind(email),
+    ]);
+    return c.json({ ok: true });
+});
+
+const setOAuthPasswordSchema = z.object({
+    newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
+});
+
+authRoutes.post('/api/auth/set-password', async (c) => {
+    const parsed = setOAuthPasswordSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+        return c.json({ error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.` }, 400);
+    }
+
+    const userId = c.get('user').id;
+    const user = await c.env.gpa_db
+        .prepare('SELECT password_hash FROM users WHERE id = ?')
+        .bind(userId)
+        .first<{ password_hash: string | null }>();
+    if (!user) return c.json({ error: 'User not found.' }, 404);
+    if (user.password_hash) {
+        return c.json({ error: 'Password is already set. Use change password instead.' }, 400);
+    }
+
+    const { hash, salt } = await hashPassword(parsed.data.newPassword);
+    const updated = await c.env.gpa_db
+        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ? AND password_hash IS NULL')
+        .bind(hash, salt, userId)
+        .run();
+    if (!updated.meta.changes) {
+        return c.json({ error: 'Password is already set. Use change password instead.' }, 400);
+    }
+    return c.json({ ok: true });
+});
+
 authRoutes.patch('/api/user/academic-profile', async (c) => {
     const user = c.get('user');
     const body = await c.req.json().catch(() => null);
@@ -366,7 +709,9 @@ authRoutes.patch('/api/user/academic-profile', async (c) => {
         .first<UserRow>();
     if (!updatedUser) return c.json({ error: 'User not found' }, 404);
 
-    return c.json({ user: updatedUser });
+    return c.json({
+        user: { ...updatedUser, hasPassword: user.hasPassword },
+    });
 });
 
 authRoutes.put('/api/auth/profile', async (c) => {
@@ -388,7 +733,7 @@ authRoutes.put('/api/auth/password', async (c) => {
     const body = await c.req.json().catch(() => null);
     const schema = z.object({
         currentPassword: z.string().min(1),
-        newPassword: z.string().min(4).max(128),
+        newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
     });
     const parsed = schema.safeParse(body);
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
@@ -396,8 +741,11 @@ authRoutes.put('/api/auth/password', async (c) => {
     const dbUser = await c.env.gpa_db
         .prepare('SELECT password_hash, salt FROM users WHERE id = ?')
         .bind(user.id)
-        .first<{ password_hash: string; salt: string }>();
+        .first<{ password_hash: string | null; salt: string | null }>();
     if (!dbUser) return c.json({ error: 'User not found' }, 404);
+    if (!dbUser.password_hash || !dbUser.salt) {
+        return c.json({ error: 'This account has no password yet. Use Forgot password to set one.' }, 400);
+    }
 
     const { hash: currentHash } = await hashPassword(parsed.data.currentPassword, dbUser.salt);
     if (currentHash !== dbUser.password_hash) return c.json({ error: 'Current password is incorrect' }, 400);

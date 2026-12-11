@@ -1,5 +1,16 @@
 // ─── Core data types ───
 
+export interface AuthUser {
+  id: string;
+  name: string;
+  roll: string | null;
+  email?: string | null;
+  program?: string | null;
+  semester?: number | null;
+  section?: string | null;
+  hasPassword: boolean;
+}
+
 export interface Semester {
   id: string;
   user_id: string;
