@@ -251,3 +251,5 @@ html[data-theme="glass"] .sheet-dialog {
   -webkit-backdrop-filter: blur(24px) saturate(150%);
 }
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background: rgba(20, 27, 40, 0.94) !important; }
+
+button[class*="h-9"][class*="w-9"] { min-height: 0; min-width: 0; }
