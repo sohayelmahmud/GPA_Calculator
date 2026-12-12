@@ -48,21 +48,21 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - M2 send-otp email bombing; Turnstile fails open if secret unset. DEFERRED 12 Dec 2026, Jim's call: normal student helping app, do not over-engineer. Problem: rotating addresses spams third parties/burns Brevo quota; targeting one victim replaces their code every minute. Fix idea: per-IP rule; fail closed/log if TURNSTILE_SECRET_KEY missing.
 - M3 Sensitive actions session-only. DEFERRED 12 Dec 2026, Jim's call: normal student helping app, do not over-engineer. Problem: delete account, change email, set-password need only the 30-day cookie; stolen/shared device = takeover; other sessions not revoked. Fix idea (needs Jim's decision): require current password/Google re-auth for delete + email change; remove or OTP-gate POST set-password; revoke other sessions.
 - M5 Unbounded payloads — DEFERRED 12 Dec 2026, Jim's call: small campus calculator, authenticated users only, worst case a user bloats their own account. Add .max() caps + bodyLimit only if it grows public.
-- M12 Concurrent mutations can land out of order. Problem: one PUT per keystroke, no sequencing; "Qui" landing after "Quiz 1" reverts label; add course + mark race drops mark. Fix idea: serialise mutations through one promise chain in sendOrQueue.
-- M13 Refetch overwrites edits made while in flight. Problem: slow GET /api/data snapshot predates a successful POST, new semester vanishes until reload. Fix idea: mutation counter; apply fetched data only if no mutation since fetch start.
-- M14 Guest blob cross-tab last-writer-wins. Problem: two tabs, stale tab edit overwrites other tab's new course permanently. Fix idea: reload guest state on storage event.
-- M16 Malformed stored/server data white-screens GPA. Problem: normalizeAppData only checks arrays; bad course/sgpa crashes render every load. Fix idea: validate/filter elements; run server data through normaliser.
-- M17 ensureProgramSemester builds on stored data, not state. Problem: quota-failed persist discards newer work; renamed semester duplicates; auth path refresh drops queued edits from UI. Fix idea: functional setData from state; flush before refresh.
-- M20 Clash detection counts course against itself; ignores Visible-hidden courses. Fix idea: exclude candidate code; clash against unfiltered slots.
-- M22 Silent fetch failures wedge/stale UI. Problem: availability failure disables Save with no message; stale timetable indefinitely; override saved but refresh fails reported as change failed. Fix idea: error state + retry; stale banner; split errors.
-- M24 Removed-course fetch race; removed codes scoped forever across semesters, no restore UI for codes not in schedule. Fix idea: serialise GET; scope by program+semester or list all removed with restore.
-- M26 Editor actions enabled when needsSection; guest Change looks editable. Fix idea: disable + warning on top.
-- M28 Settings sub-pages not in history. Problem: Android/browser back exits Settings entirely. Fix idea: push route state on internal change.
-- M29 SheetDialog aria-modal without focus management. Fix idea: initial focus/trap/Escape/restore, ~30 lines.
-- M30 Profile form opens blank while schedule uses local profile. Fix idea: initialise form from same derivation as display.
-- M31 You/Visible empty on legacy path despite populated timetable. Fix idea: synthesise course entries from slot codes server-side.
 
 ### Fixed
+- ~~M31 You/Visible empty legacy~~ FIXED 12 Dec 2026, commit `68a45eb`: synthesise courses from slot codes when template empty.
+- ~~M30 Profile form blank~~ FIXED 12 Dec 2026, commit `07d7ec3`: form uses local profile when account profile incomplete.
+- ~~M29 SheetDialog focus~~ FIXED 12 Dec 2026, commit `bd22be5`: initial focus, Tab trap, Escape, focus restore.
+- ~~M28 Settings sub-pages not in history~~ FIXED 12 Dec 2026, commit `f731a2d`: pushState + popstate back to menu.
+- ~~M26 Editor enabled when needsSection/guest~~ FIXED 12 Dec 2026, commit `48f0398`: Add/Edit disabled with explanation.
+- ~~M24 Removed-course race~~ FIXED 12 Dec 2026, commit `3a0585a`: fetch waits for sync chain, local-change recheck. Account-wide scope remains (needs DB columns to scope).
+- ~~M22 Silent fetch failures~~ FIXED 12 Dec 2026, commit `fb4e2e9`: availability error shown in profile form.
+- ~~M20 Clash self-count~~ FIXED 12 Dec 2026, commit `186bd79`: exclude candidate course in add mode too.
+- ~~M17 ensureProgramSemester stale reads~~ FIXED 12 Dec 2026, commit `d0efd53`: builds from current state ref; auth refresh flushes queue first.
+- ~~M16 Malformed data white-screens~~ FIXED 12 Dec 2026, commit `cb13f2e`: normaliser filters invalid elements.
+- ~~M14 Guest cross-tab overwrite~~ FIXED 12 Dec 2026, commit `2ad8052`: storage event reloads guest data.
+- ~~M13 Refetch overwrites edits in flight~~ FIXED 12 Dec 2026, commit `54e5438`: mutation counter, stale snapshot skipped.
+- ~~M12 Concurrent mutations out of order~~ FIXED 12 Dec 2026, commit `54e5438`: mutations serialised through one promise chain in sendOrQueue.
 - ~~M27 Grade scale accepts invalid values, reports Saved~~ FIXED 12 Dec 2026, commit `532f912`: validateGradeScale before save (0-100, 0-4.00, letter, no duplicates), inline error. Tests tests/grade-scale.test.ts; npm test 34/34.
 - ~~M25 Reset routine deletes overrides for every section~~ FIXED 12 Dec 2026, commit `674910a`: reset sends current section, server deletes only that section's overrides.
 - ~~M23 Today hides second overlapping ongoing class~~ FIXED 12 Dec 2026, commits `a0b1359` + `21f4587`: rest-of-today by end time, NOW tag on already-started rows (Jim asked).
