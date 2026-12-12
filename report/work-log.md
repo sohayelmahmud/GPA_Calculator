@@ -1,0 +1,13 @@
+# Work log
+
+Muse's work on this repo. Newest first. Index: [README](./README.md).
+
+## 12 Dec 2026
+
+- Explored the live app as guest + test account (phone width); wrote the first five reports (overview, bugs, course-search, mobile-ux, database-code) in the Notes repo.
+- Annotated reports with Jim's known trade-offs: Explore tab hidden by design, catalogue incomplete on purpose.
+- Created branch `muse/studenthub-fixes` from `studenthub`; copied reports into `report/` here; removed them from the Notes repo after verifying the copy. (An earlier `claude/studenthub-fixes` branch at the same commit still exists; Muse's GitHub tools cannot delete branches.)
+- Moved `IDEA.md` into `docs/` at Jim's request. It is the original GPA-calculator spec — ignore for StudentHub decisions.
+- Read `docs/` blueprints, then the full `studenthub` source. Rewrote/expanded all reports against code reality; corrected the integer-hundredths suggestion (floats are by design) and the "timetable add is dead" finding (editor built, options data not imported live).
+- Added `README.md` (index), `codebase-map.md`, `alignment.md`, `fix-plan.md`, `work-log.md`.
+- No code changes yet. No deploy. `studenthub` and `main` untouched.
