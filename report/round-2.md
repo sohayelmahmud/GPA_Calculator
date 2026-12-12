@@ -36,9 +36,10 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - Fix: drop with no default option deletes the `added` override row; 404 only if neither default nor override exists. Default/edited drop unchanged (`dropped` override). `src/worker/routes/routines.ts`.
 - Commit: `9d84998`.
 
-### H7 Override saved under section key schedule GET never reads
-- Problem: template known, no routine sections imported -> POST stores `section_short = "BCS-2"`, GET reads `""`. Added course never appears, editor reports success.
-- Fix idea: derive sectionShort identically in GET and POST; reject supplied section when no choices exist.
+### H7 Override saved under section key schedule GET never reads — FIXED 12 Dec 2026
+- Problem: active term exists but student's program/semester has no sections imported -> POST stores override under `section_short = "BCS-2"` (canonical no-section key from formatSectionShort), GET bound `section_short = ''`. Added course in DB but never read back; editor reported success.
+- Fix: GET falls back to `formatSectionShort(program, semester, null)` instead of `''`; POST rejects a supplied section when no matching choice exists instead of accepting and ignoring it. `src/worker/routes/routines.ts`.
+- Commit: `a9f2ad7`.
 
 ## Medium (selected)
 - M1 No login throttling. M2 send-otp email bombing, Turnstile fails open if secret unset.
