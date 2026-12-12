@@ -195,9 +195,9 @@ export default function SettingsMenu({
               <span className="text-xs text-[#667085]">Dark</span>
               <button type="button" aria-label="Toggle dark mode"
                 onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
-                className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
+                className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition-all duration-300 active:scale-95 ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`dark-toggle-knob absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
+                <span className={`dark-toggle-knob absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all duration-300 ease-out ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </span>
           </div>
@@ -208,8 +208,8 @@ export default function SettingsMenu({
             ]).map((opt) => (
               <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
                 onClick={() => { saveTheme(opt.value); setTheme(opt.value); }}
-                className="text-center" style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`block h-11 w-11 rounded-[13px] border-2 transition ${theme === opt.value ? 'border-[#b45309] ring-2 ring-[#b45309]/30' : 'border-[#d7dce3]'}`}
+                className="text-center transition-transform duration-300 active:scale-90" style={{ minHeight: 0, minWidth: 0 }}>
+                <span className={`block h-11 w-11 rounded-[13px] border-2 transition-all duration-300 ${theme === opt.value ? 'scale-110 border-[#b45309] ring-2 ring-[#b45309]/30' : 'scale-100 border-[#d7dce3]'}`}
                   style={{ background: opt.bg }} />
                 <span className={`mt-1.5 block text-xs font-semibold ${theme === opt.value ? 'text-[#172235]' : 'text-[#667085]'}`}>{opt.title}</span>
               </button>
