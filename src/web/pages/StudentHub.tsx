@@ -372,8 +372,14 @@ export default function StudentHub({
           );
           return;
         }
+        const localCodesAtFetchStart = loadDroppedCourseCodes(droppedCoursesStorageKey);
+        await droppedCourseSyncRef.current;
         const serverCodes = await fetchRemovedCourseCodes();
-        if (cancelled || hasPendingDroppedCourseSync(droppedCoursesStorageKey)) return;
+        if (
+          cancelled
+          || hasPendingDroppedCourseSync(droppedCoursesStorageKey)
+          || JSON.stringify(loadDroppedCourseCodes(droppedCoursesStorageKey)) !== JSON.stringify(localCodesAtFetchStart)
+        ) return;
         saveDroppedCourseCodes(droppedCoursesStorageKey, serverCodes);
         setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: serverCodes });
       } catch (error) {
