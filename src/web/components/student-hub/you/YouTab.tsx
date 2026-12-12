@@ -123,16 +123,17 @@ export default function YouTab({
       : 'menu';
   const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'))];
   const courseCount = schedule.courses.length;
+  const creditCount = schedule.courses.reduce((sum, course) => sum + (course.credits || 0), 0);
+  const sectionLabel = academicProfile.section?.trim()
+    ? academicProfile.section.trim().replace(/^\d+/, '')
+    : '';
+  const profileDetailLine = academicProfile.program && academicProfile.semester
+    ? `${academicProfile.program} · Semester ${academicProfile.semester}${sectionLabel ? ` · Section ${sectionLabel}` : ''}`
+    : profileLine;
   const displayName = user?.name?.trim() ? titleCaseName(user.name.trim()) : 'Student';
 
   const shouldShowPhoneInstallCard =
     isMobilePhoneDevice() && !isStandaloneMode() && !appInstalled;
-
-  function openSubpage(page: 'teachers' | 'courses' | 'settings') {
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
-      state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
-    });
-  }
 
   async function handlePhoneInstallClick() {
     if (canPromptInstall && onInstallApp) {
@@ -140,6 +141,12 @@ export default function YouTab({
       if (triggered) return;
     }
     setShowInstallHint((prev) => !prev);
+  }
+
+  function openSubpage(page: 'teachers' | 'courses' | 'settings') {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
+    });
   }
 
   if (activeSubpage === 'teachers') {
@@ -237,7 +244,12 @@ export default function YouTab({
         </div>
 
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#eef0ec] pt-3">
-          <p className="text-xs font-medium text-[#5e6876]">{profileLine}</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-[#172235]">{profileDetailLine}</p>
+            <p className="mt-0.5 text-xs text-[#667085]">
+              {courseCount} {courseCount === 1 ? 'course' : 'courses'} · {creditCount} {creditCount === 1 ? 'credit' : 'credits'}
+            </p>
+          </div>
           <button
             type="button"
             onClick={onToggleEdit}
