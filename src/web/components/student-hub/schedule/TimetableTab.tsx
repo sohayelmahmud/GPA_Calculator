@@ -338,7 +338,7 @@ export default function TimetableTab({
               type="button"
               onClick={closeEditor}
               aria-label="Close timetable editor"
-              className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#667085]"
+              className="flex h-8 w-8 items-center justify-center rounded-full border border-[#e4e6e1] bg-white text-[#667085]"
             >
               <Icon name="close" className="h-4 w-4" />
             </button>
