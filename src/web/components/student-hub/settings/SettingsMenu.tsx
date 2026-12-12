@@ -195,9 +195,9 @@ export default function SettingsMenu({
               <span className="text-xs text-[#667085]">Dark</span>
               <button type="button" aria-label="Toggle dark mode"
                 onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
-                className={`relative h-7 w-12 shrink-0 rounded-full transition ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
+                className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
+                <span className={`dark-toggle-knob absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
               </button>
             </span>
           </div>

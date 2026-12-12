@@ -278,3 +278,8 @@ html[data-theme="glass"][data-mode="dark"] .sheet-dialog {
 }
 html[data-mode="dark"] [class*="text-[#1c2f54]"] { color: #e6ebf2 !important; }
 html[data-mode="dark"] [class*="text-[#475467]"] { color: #9aa6b8 !important; }
+
+html[data-mode="dark"] .dark-toggle { background-color: #2f5fd0 !important; }
+html[data-theme="glass"] .dark-toggle-knob, html[data-mode="dark"] .dark-toggle-knob {
+  background-color: #ffffff !important; backdrop-filter: none !important;
+}
