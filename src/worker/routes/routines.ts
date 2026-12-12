@@ -589,12 +589,6 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
             .bind(optionId, term, courseCode)
             .first<{ id: string }>();
         if (!selectedOption) return c.json({ error: 'That course option is no longer available.' }, 404);
-    } else {
-        const exists = await c.env.gpa_db
-            .prepare('SELECT id FROM routine_options WHERE term = ? AND program = ? AND semester_no = ? AND course_code = ? LIMIT 1')
-            .bind(term, program, semester, courseCode)
-            .first();
-        if (!exists) return c.json({ error: 'That course is not available in this timetable.' }, 404);
     }
 
     const hasDefaultOption = await c.env.gpa_db
@@ -604,6 +598,31 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
         )
         .bind(term, program, semester, sectionShort, courseCode)
         .first();
+
+    if (action === 'drop' && !hasDefaultOption) {
+        // Not a default course: it only exists via an 'added' override
+        // (possibly from another program/semester, which Add allows).
+        // Dropping it means deleting that override row.
+        const existingOverride = await c.env.gpa_db
+            .prepare(
+                `SELECT action FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .first<{ action: string }>();
+        if (!existingOverride) {
+            return c.json({ error: 'That course is not available in this timetable.' }, 404);
+        }
+        await c.env.gpa_db
+            .prepare(
+                `DELETE FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .run();
+        return c.json({ ok: true, action: 'dropped' });
+    }
+
     const overrideAction = action === 'drop' ? 'dropped' : hasDefaultOption ? 'edited' : 'added';
 
     await c.env.gpa_db
