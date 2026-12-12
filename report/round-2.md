@@ -47,7 +47,6 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - M1 No login throttling. Problem: roll numbers predictable, unlimited password guesses. Fix idea: Cloudflare rate-limit rule on /api/auth/login (Jim, in dashboard at deploy) or in-worker limiter.
 - M2 send-otp email bombing; Turnstile fails open if secret unset. Problem: rotating addresses spams third parties/burns Brevo quota; targeting one victim replaces their code every minute. Fix idea: per-IP rule; fail closed/log if TURNSTILE_SECRET_KEY missing.
 - M3 Sensitive actions session-only. Problem: delete account, change email, set-password need only the 30-day cookie; stolen/shared device = takeover; other sessions not revoked. Fix idea (needs Jim's decision): require current password/Google re-auth for delete + email change; remove or OTP-gate POST set-password; revoke other sessions.
-- M4 sync-guest validation gaps. Problem: obtained>max accepted; grade scale re-inserted every sync (duplicates); semester/course references unchecked, one bad reference 500s whole sync. Fix idea: obtained<=max refine; delete-or-skip existing scale; validate references are in payload.
 - M5 Unbounded payloads. Problem: grade-scale/previous/sync arrays and strings uncapped, no body limit; 200k entries bloats D1. Fix idea: .max() caps + Hono bodyLimit ~256KB.
 - M12 Concurrent mutations can land out of order. Problem: one PUT per keystroke, no sequencing; "Qui" landing after "Quiz 1" reverts label; add course + mark race drops mark. Fix idea: serialise mutations through one promise chain in sendOrQueue.
 - M13 Refetch overwrites edits made while in flight. Problem: slow GET /api/data snapshot predates a successful POST, new semester vanishes until reload. Fix idea: mutation counter; apply fetched data only if no mutation since fetch start.
@@ -70,6 +69,7 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - M31 You/Visible empty on legacy path despite populated timetable. Fix idea: synthesise course entries from slot codes server-side.
 
 ### Fixed
+- ~~M4 sync-guest validation gaps~~ FIXED 12 Dec 2026: validateGuestSyncPayload (obtained<=max, course->semester and mark->course references in payload, 400 on failure); custom grade scale replaces existing instead of appending duplicates. Tests tests/guest-sync.test.ts; npm test 30/30.
 - ~~M18 Profile section-less save~~ FIXED with H5, commit `73957ff`: profile save requires section.
 - ~~M7 Portal parser misfiles lab rows~~ FIXED 12 Dec 2026, commit `b2913c5`: added 'lab quizzes' + 'lab final marks' to SECTION_MAP; unknown heading-shaped lines reset section with a warning instead of inheriting previous section.
 - ~~M6 Portal mobile paste loses rows~~ FIXED 12 Dec 2026, commit `3e08fa9`: mobile row emits as soon as title+obtained+max complete (was: waited for a 4th line, consuming next title, losing last row); date lines skipped; dead waitingForMobileDate removed. Import confirms before replacing marks when parse warnings exist. Tests: `tests/portal.test.ts`, 6 cases.
