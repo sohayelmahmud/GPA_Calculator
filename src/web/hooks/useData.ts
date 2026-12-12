@@ -74,19 +74,60 @@ function createEmptyData(): AppData {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+// Drop malformed elements instead of white-screening the GPA tab on
+// every load: one bad stored record must not lock a student out.
 function normalizeAppData(raw: string | null): AppData | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<AppData>;
+    const semesters = (Array.isArray(parsed.semesters) ? parsed.semesters : []).filter(
+      (semester) => isRecord(semester) && typeof semester.id === 'string' && typeof semester.name === 'string',
+    );
+    const courses = (Array.isArray(parsed.courses) ? parsed.courses : []).filter(
+      (course) =>
+        isRecord(course)
+        && typeof course.id === 'string'
+        && typeof course.semester_id === 'string'
+        && typeof course.name === 'string'
+        && isFiniteNumber(course.credits)
+        && isRecord(course.scheme)
+        && isRecord(course.scheme.theory),
+    );
+    const marks = (Array.isArray(parsed.marks) ? parsed.marks : []).filter(
+      (mark) =>
+        isRecord(mark)
+        && typeof mark.id === 'string'
+        && typeof mark.course_id === 'string'
+        && isFiniteNumber(mark.max)
+        && (mark.obtained === null || isFiniteNumber(mark.obtained)),
+    );
+    const gradeScale = (Array.isArray(parsed.gradeScale) ? parsed.gradeScale : []).filter(
+      (entry) =>
+        isRecord(entry)
+        && isFiniteNumber(entry.min_percent)
+        && isFiniteNumber(entry.grade_point)
+        && typeof entry.letter === 'string',
+    );
+    const previousSemesters = (Array.isArray(parsed.previousSemesters) ? parsed.previousSemesters : []).filter(
+      (entry) =>
+        isRecord(entry)
+        && typeof entry.id === 'string'
+        && isFiniteNumber(entry.credits)
+        && isFiniteNumber(entry.sgpa),
+    );
     return {
-      semesters: Array.isArray(parsed.semesters) ? parsed.semesters : [],
-      courses: Array.isArray(parsed.courses) ? parsed.courses : [],
-      marks: Array.isArray(parsed.marks) ? parsed.marks : [],
-      gradeScale:
-        Array.isArray(parsed.gradeScale) && parsed.gradeScale.length > 0
-          ? parsed.gradeScale
-          : buildDefaultScale(),
-      previousSemesters: Array.isArray(parsed.previousSemesters) ? parsed.previousSemesters : [],
+      semesters,
+      courses,
+      marks,
+      gradeScale: gradeScale.length > 0 ? gradeScale : buildDefaultScale(),
+      previousSemesters,
     };
   } catch {
     return null;
