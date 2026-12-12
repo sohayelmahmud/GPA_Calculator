@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
-import { Card, Icon } from '../shared';
+import { Card, Icon, titleCaseName } from '../shared';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -110,7 +110,7 @@ export default function TodayTab({
       <header className="mb-2.5 flex items-center justify-between">
         <div>
           <p className="text-xs font-medium text-[#667085]">
-            {greeting}, {name?.trim().split(/\s+/)[0] || 'Student'}
+            {greeting}, {name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}
           </p>
           <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
             {today}

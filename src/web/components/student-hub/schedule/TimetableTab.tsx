@@ -448,7 +448,11 @@ export default function TimetableTab({
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="calendar" className="h-5 w-5" />
           </div>
-          <EmptyState>No timetable configured for {program ?? 'your program'} Semester {semester ?? ''}.</EmptyState>
+          <EmptyState>
+            {program && semester
+              ? `No timetable configured for ${program} Semester ${semester}.`
+              : 'No timetable configured yet. Set your programme and semester to see your classes.'}
+          </EmptyState>
         </Card>
       ) : selectedSlots.length ? (
         <div className="space-y-2">

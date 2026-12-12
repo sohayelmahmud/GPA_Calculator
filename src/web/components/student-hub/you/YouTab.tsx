@@ -8,7 +8,7 @@ import {
   type StudentHubSchedule,
   type StudentHubTab,
 } from '@/types/studentHub';
-import { Card, Icon } from '../shared';
+import { Card, Icon, titleCaseName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
@@ -102,7 +102,7 @@ export default function YouTab({
       : 'menu';
   const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter(Boolean))];
   const courseCount = schedule.courses.length;
-  const displayName = user?.name?.trim() || 'Student';
+  const displayName = user?.name?.trim() ? titleCaseName(user.name.trim()) : 'Student';
 
   function openSubpage(page: 'teachers' | 'courses' | 'settings') {
     navigate(`${location.pathname}${location.search}${location.hash}`, {

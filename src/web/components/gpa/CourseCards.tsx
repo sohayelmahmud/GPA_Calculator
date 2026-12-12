@@ -31,6 +31,12 @@ interface DetailedCourseCardProps {
 }
 
 const markKinds: MarkKind[] = ['assignment', 'quiz', 'mid', 'final'];
+const markKindPlurals: Record<MarkKind, string> = {
+  assignment: 'assignments',
+  quiz: 'quizzes',
+  mid: 'mids',
+  final: 'finals',
+};
 
 export function DetailedCourseCard({
   course,
@@ -286,7 +292,7 @@ export function DetailedCourseCard({
               )}
 
               {items.length === 0 ? (
-                <p className="text-xs text-gray-600">No {kind}s added yet.</p>
+                <p className="text-xs text-gray-600">No {markKindPlurals[kind]} added yet.</p>
               ) : (
                 <div
                   className={`space-y-1.5 ${addingMark?.part === part && addingMark.kind === kind ? 'mt-2' : ''
@@ -399,7 +405,7 @@ export function DetailedCourseCard({
           <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-base sm:text-lg break-words">{course.name}</h3>
             <p className="text-xs text-gray-600">
-              {course.credits} credits{course.has_lab && ` (${course.theory_credits}T + ${course.lab_credits}L)`}
+              {course.credits} credit{course.credits === 1 ? '' : 's'}{course.has_lab && ` (${course.theory_credits}T + ${course.lab_credits}L)`}
             </p>
           </div>
 

@@ -97,6 +97,17 @@ export function Card({
   return <section className={`${radius} border border-[#e7e8e3] bg-white ${padding} shadow-[0_3px_14px_rgba(27,39,58,0.035)] ${className}`}>{children}</section>;
 }
 
+export function titleCaseName(name: string): string {
+  return name
+    .split(/\s+/)
+    .map((word) =>
+      word === word.toLowerCase() || word === word.toUpperCase()
+        ? word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+        : word,
+    )
+    .join(' ');
+}
+
 export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
 }
