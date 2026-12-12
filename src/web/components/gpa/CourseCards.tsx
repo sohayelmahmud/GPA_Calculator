@@ -414,7 +414,7 @@ export function DetailedCourseCard({
             </p>
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-1">
+          <div className="shrink-0 self-start flex h-fit items-center justify-end gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-1 [&>button]:!min-h-0 [&>button]:h-7 [&>button]:w-7">
             {isExpanded && (
               <>
                 <button

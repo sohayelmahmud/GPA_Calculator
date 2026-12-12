@@ -228,7 +228,7 @@ export default function Dashboard({
                   WebkitMask: 'radial-gradient(circle 16px at calc(100% - 11px) 11px, transparent 14.5px, #000 15.5px)',
                   mask: 'radial-gradient(circle 16px at calc(100% - 11px) 11px, transparent 14.5px, #000 15.5px)',
                 }}
-                className={`pl-3 pr-9 py-1.5 rounded-xl text-sm font-medium transition ${selectedSemester?.id === sem.id
+                className={`pl-3 pr-10 py-1.5 rounded-xl text-sm font-medium transition ${selectedSemester?.id === sem.id
                   ? 'bg-indigo-600 text-white'
                   : 'bg-white text-gray-700 border border-gray-300 hover:border-indigo-400'
                   }`}
@@ -244,7 +244,8 @@ export default function Dashboard({
                 e.stopPropagation();
                 setConfirmDeleteSem({ id: sem.id, name: sem.name });
               }}
-              className="absolute top-0 right-0 inline-flex h-[22px] w-[22px] min-w-[22px] items-center justify-center rounded-full border border-gray-200 bg-white text-[13px] leading-none text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer"
+              style={{ width: 22, height: 22, minWidth: 22, minHeight: 22, maxHeight: 22, padding: 0 }}
+              className="absolute top-0 right-0 inline-flex items-center justify-center rounded-full border border-gray-200 bg-white text-[13px] leading-none text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer"
               title="Delete semester"
             >
               ×
