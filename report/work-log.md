@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #7 done: Teacher info header counts distinct course codes from slots (same source as the list; was `schedule.courses.length`, could show "0 courses" above entries), avatar initial strips Dr/Mr/Mrs/Ms/Miss/Prof title. Commit `4ed47360af11ed79591885082e4c9a5f52f653f4`. No build run locally (no `node_modules`).
 - Fix-plan #6 done: CourseForm validation now shows an inline error (empty name, invalid total credits, non-integer theory/lab credits, theory+lab ≠ total with the numbers) instead of silently returning. Commit `8ffae9aa8a2f1946789170e6ab2a70ff3d97fcdf`. No build run locally (no `node_modules`).
 - Fix-plan #5 done: `ensureProgramSchedule` cached per isolate (module-level promise, cleared on failure so next request retries). DDL runs once per worker instance instead of ~12 statements per request. Commit `d3762e585f52f6f97d6473559b335a7b62bbb39e`. No build run locally (no `node_modules`).
 - Fix-plan #4 done: removed dead duplicate `DELETE /api/account` from `academic.ts` (+ its now-unused `deleteCookie` import). Live handler in `auth.ts` unchanged, so account deletion behaviour is identical. Commit `2218d7c51f06affae50e86604da0c37a856585e3`. No build run locally (no `node_modules`).
