@@ -45,7 +45,7 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     case 'arrow':
       return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
     case 'back':
-      return <svg {...common}><path d="m15 18-6-6 6-6" /></svg>;
+      return <svg {...common} strokeWidth={3} className={`${className} text-green-600`}><path d="M19 12H5m6-7-7 7 7 7" /></svg>;
     case 'chevron':
       return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'close':
@@ -73,8 +73,8 @@ type BackButtonProps = { 'aria-label': string } & (
 );
 
 export function BackButton(props: BackButtonProps) {
-  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
-  const icon = <Icon name="back" className="h-[18px] w-[18px]" />;
+  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-green-600 transition hover:bg-green-50';
+  const icon = <Icon name="back" className="h-[22px] w-[22px]" />;
 
   if (props.to !== undefined) {
     return (

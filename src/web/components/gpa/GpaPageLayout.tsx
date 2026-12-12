@@ -1,14 +1,7 @@
 import type { ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
 import { BackButton } from '@/components/student-hub/shared';
 
 export default function GpaPageLayout({ children }: { children: ReactNode }) {
-  const navigate = useNavigate();
-
-  const selectTab = (tab: StudentHubTab) => {
-    navigate('/', { state: { activeTab: tab } });
-  };
 
   return (
     <div className="min-h-screen bg-[#f3f4f1] text-[#1d2939]">
@@ -21,9 +14,8 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
             </h1>
           </div>
         </header>
-        <main className="gpa-calculator px-4 pb-32 pt-5 sm:px-6">{children}</main>
+        <main className="gpa-calculator px-4 pb-10 pt-5 sm:px-6">{children}</main>
       </div>
-      <StudentHubNavigation activeTab={null} onTabSelect={selectTab} />
     </div>
   );
 }
