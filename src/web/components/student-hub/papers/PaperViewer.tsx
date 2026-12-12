@@ -92,7 +92,7 @@ export default function PaperViewer({
         {canBookmark && <button type="button" aria-label="Bookmark paper"
           onClick={() => { const on = toggleBookmark(paper.id); setBookmarked(on); showToast(on ? 'Saved to bookmarks' : 'Bookmark removed'); }}
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}>
-          <Icon name="star" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
+          <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
         </button>}
         <button type="button" aria-label="Report a problem" onClick={() => setReportOpen(true)}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm"><Icon name="flag" className="h-[18px] w-[18px]" /></button>

@@ -113,7 +113,7 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
       <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
       {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
         className={`absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/85 text-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
-        style={{ minHeight: 0 }}><Icon name="star" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} /></button>}
+        style={{ minHeight: 0 }}><Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} /></button>}
     </div>
   );
 }
@@ -324,7 +324,7 @@ export default function PapersPage({
           {canBookmark && (
             <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
               className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
-              <Icon name="star" className="h-[20px] w-[20px]" />
+              <Icon name="bookmark" className="h-[20px] w-[20px]" />
               {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
           )}
