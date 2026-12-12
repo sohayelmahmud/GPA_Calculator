@@ -56,6 +56,8 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
       return <svg {...common} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="m12 3 2.7 5.5 6 .9-4.4 4.2 1.1 6L12 16.8l-5.4 2.8 1.1-6L3.3 9.4l6-.9L12 3Z" /></svg>;
     case 'moon':
       return <svg {...common}><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z" /></svg>;
+    case 'clock':
+      return <svg {...common}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     default:

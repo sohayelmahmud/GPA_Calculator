@@ -291,6 +291,7 @@ export default function PapersPage({
     window.setTimeout(() => setToast(''), 1800);
   };
   const [showAll, setShowAll] = useState(false);
+  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
 
   const myCodes = myCourses.map((c) => c.code.toUpperCase());
@@ -319,47 +320,48 @@ export default function PapersPage({
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
           <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals · {allCourses.reduce((s, c) => s + c.count, 0)} papers</p>
         </div>
-        {isAdmin && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFiles(e.target.files)}
-            />
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60"
-            >
-              {uploading ? 'Uploading…' : 'Upload'}
+        <div className="flex shrink-0 items-center gap-2">
+          {canBookmark && (
+            <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="star" className="h-[20px] w-[20px]" />
+              {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
-          </>
-        )}
+          )}
+          {recent.length > 0 && (
+            <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
+              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="clock" className="h-[20px] w-[20px]" />
+            </button>
+          )}
+          {isAdmin && (
+            <>
+              <input ref={fileInputRef} type="file" accept="application/pdf" multiple className="hidden"
+                onChange={(e) => void handleFiles(e.target.files)} />
+              <button type="button" disabled={uploading} onClick={() => fileInputRef.current?.click()}
+                className="shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60">
+                {uploading ? 'Uploading…' : 'Upload'}
+              </button>
+            </>
+          )}
+        </div>
       </header>
       {toast && <p className="mb-3 rounded-md bg-[#172235] px-3 py-2 text-center text-xs font-semibold text-white">{toast}</p>}
-      {uploadMsg && (
-        <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>
-      )}
+      {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
 
-      {recent.length > 0 && (
+      {view !== 'courses' && (
         <section className="mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">RECENTLY OPENED · {recent.length}</h2>
-          <PaperRow papers={recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
+          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${papers.filter((p) => bookmarks.includes(p.id)).length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
+          {(view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent).length ? (
+            <PaperRow grid papers={view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
+          ) : (
+            <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the star on a paper.</p>
+          )}
         </section>
       )}
 
-      {canBookmark && bookmarks.length > 0 && papers.some((p) => bookmarks.includes(p.id)) && (
-        <section className="mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">BOOKMARKED · {papers.filter((p) => bookmarks.includes(p.id)).length}</h2>
-          <PaperRow papers={papers.filter((p) => bookmarks.includes(p.id))} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
-        </section>
-      )}
 
-      {myWithPapers.length > 0 && (
+      {view === 'courses' && myWithPapers.length > 0 && (
         <section className="mb-4">
           <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
           <div className="space-y-2">
@@ -383,7 +385,7 @@ export default function PapersPage({
         </section>
       )}
 
-      {otherCourses.length > 0 && (
+      {view === 'courses' && otherCourses.length > 0 && (
         <section>
           <button
             type="button"
