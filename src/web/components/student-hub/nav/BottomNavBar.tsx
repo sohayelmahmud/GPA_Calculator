@@ -34,7 +34,7 @@ export default function BottomNavBar({
             className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-2 py-1 text-[10px] font-medium transition ${selected ? 'bg-[#e7ebf2] text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
           >
             {name === 'You' && userName?.trim() ? (
-              <span className="flex h-[21px] w-[21px] items-center justify-center rounded-full bg-[#16336d] text-[11px] font-extrabold text-white">
+              <span className="flex h-[24px] w-[24px] items-center justify-center rounded-full bg-[#16336d] text-[12px] font-extrabold text-white">
                 {userName.trim().slice(0, 1).toUpperCase()}
               </span>
             ) : (
