@@ -172,3 +172,6 @@ html[data-mode="dark"] [class*="divide-[#eef0ec]"] > * { border-color: #2a3345 !
 html[data-mode="dark"] input,
 html[data-mode="dark"] select,
 html[data-mode="dark"] textarea { background-color: #1a2130; color: #e6ebf2; }
+html[data-mode="dark"] .paper-viewer { background: #10141c !important; }
+html[data-theme="glass"] .paper-viewer { background: linear-gradient(160deg, #dbe7fb, #f3f4f1 55%, #fde8d7) !important; }
+html[data-theme="glass"][data-mode="dark"] .paper-viewer { background: linear-gradient(160deg, #16233d, #10141c 55%, #2a1e16) !important; }
