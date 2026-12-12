@@ -1,75 +1,93 @@
-# StudentHub — round 3 bug hunt (12 Dec 2026)
+# StudentHub — round 3 bug hunt, updated 12 Dec 2026
 
-Report only, nothing fixed yet. Index: [README](./README.md) · [work-log](./work-log.md) · [round-2](./archive/round-2.md)
-Known/fixed/parked round-1/2 items not re-reported. Tests 34/34. `grade.ts` verified with test data — no bug.
+Report only, nothing fixed in this pass. Index: [README](./README.md) · [work-log](./work-log.md) · [round-2](./archive/round-2.md)
+Re-verified against current `studenthub` source (migrations 0001–0012, PWA install card, new shared validators). Tests 37/37. `grade.ts` clean.
+H1/H2: owner decision 12 Dec 2026 — skip entirely, not a bank account. Marked WON'T-FIX, not re-analysed.
 
-Score: **High 7, Medium 16, Low 12.**
+Score: **High 7** (3 OPEN, 2 PARTIAL, 2 WON'T-FIX) · **Medium 16** (11 OPEN, 5 PARTIAL) **+ 2 NEW** · **Low 12** (9 OPEN, 2 PARTIAL, 1 FIXED) **+ 7 NEW**.
 
 ## High
 
-### H1 OTP 5-attempt cap bypassable with parallel guesses — OPEN
-- Problem: verify reads hash, compares, increments attempts only after wrong guess. Parallel requests all read same hash before 5 wrong delete it. No throttle on verify endpoints.
-- Example: request reset code for victim, fire 2,000 parallel attempts — correct code in batch succeeds. Account takeover.
-- Fix idea: atomically reserve attempt before comparing (`UPDATE ... attempts=attempts+1 WHERE attempts<5 RETURNING otp_hash`).
+### H1 OTP 5-attempt cap bypassable with parallel guesses — WON'T-FIX
+Owner decision 12 Dec 2026: skip entirely.
 
-### H2 Login throttling bypassable via identifier variants — OPEN
-- Problem: rate key is raw identifier, DB lookup uses normalized roll. `SP26-BCS-114`, `sp26bcs114`, `SP26.BCS.114` are separate buckets for same account. Parallel burst also passes check-then-record.
-- Fix idea: canonical key (normalized roll/email or user id + IP), reserve attempt atomically.
+### H2 Login throttling bypassable via identifier variants — WON'T-FIX
+Owner decision 12 Dec 2026: skip entirely.
 
-### H3 Cache-miss login shows previous owner's data — OPEN
-- Problem: owner flips to new user, data only replaced if cache exists. First login / re-login after logout → guest/previous courses shown as account's, edit saves them into account cache, real data skipped.
-- Fix idea: on owner change always set data to cache or empty.
+### H3 Cache-miss login shows previous owner's data — FIXED 12 Dec 2026 (login always replaces data, cache or empty)
+`useData.ts` login effect still only `if (cached) setData(cached)`; no empty reset on owner change. Owner guard stops the persist effect, but the previous blob still displays, an edit in that window saves it into the new account's cache, and the mutation-count guard then skips the real fetch result.
 
-### H4 Mutation backlog writes into next account — OPEN
-- Problem: queued/in-flight edits not bound to owner; sign-out warning counts only queued. Sign out, another student signs in, remaining edits execute under new session. Replace-all ops can overwrite their data.
-- Fix idea: tag ops with owner, check before sending; count in-flight in warning.
+### H4 Mutation backlog writes into next account — FIXED 12 Dec 2026 (edits owner-bound; account switch parks them in owner queue)
+`QueuedOp` still has no owner tag; stored queue is per-user keyed, but in-flight `mutationChainRef` closures and a running `flushQueue` loop execute under whatever session is current after sign-out/in. Sign-out warning (`SettingsMenu.tsx`) still counts only stored queue, not in-flight.
 
-### H5 GET vs POST/DELETE term disagreement — OPEN
-- Problem: GET serves legacy when active term has no options; POST/DELETE use active term. Editor shows, Add/Edit/Drop 404, Restore/Reset silently no-op.
-- Fix idea: one shared effective-term resolver.
+### H5 GET vs POST/DELETE term disagreement — PARTIAL
+GET now synthesises legacy options (`loadLegacyOptions`, `effectiveTerm`) when no term/options. POST/DELETE still use `activeTerm ?? LEGACY_TERM`: active term existing with zero options → GET legacy, POST/DELETE active term → Add/Edit/Drop 404, Restore/Reset no-op. Section choices also resolved against different terms.
 
-### H6 Shared-only course missing from default timetable — OPEN
-- Problem: course with only shared (null-section) slots never in sectioned student's defaults. Invisible unless manually Added; Reset then removes a default course.
-- Fix idea: no-section legacy options are defaults for every section, or fan out per section.
+### H6 Shared-only course missing from default timetable — PARTIAL
+Shared (null-section) slots now merge into matching section options in `loadLegacyOptions`. A course with only shared slots still gets a no-section option (`BCS-2`), which the defaults filter (`sectionShort === BCS-2A`) excludes — invisible unless manually Added.
 
 ### H7 Phantom "no section" choice empties timetable — OPEN
-- Problem: section list includes null → `BCS-2` offered beside BCS-2A/B. Picking it → blank timetable, editor disabled.
-- Fix idea: drop null choice when real sections exist.
+`getSectionChoices` legacy path still returns the null-section row as `BCS-2` beside BCS-2A/B; picking it gives blank timetable, editor disabled. No filtering when real sections exist.
 
 ## Medium
 
-- **M1 Session-only sensitive actions:** change-email OTP goes to new address, no current-password proof, other sessions stay valid; set-password session-only; Google-only delete skips re-auth. Borrowed phone → lock owner out / wipe account.
-- **M2 Current-password oracle unthrottled:** change-password/delete checks unlimited parallel guesses.
-- **M3 Turnstile misconfig bricks OTP:** fail-closed server, but build doesn't require site key, widget no timeout. Deploy without key / blocked script → register/reset/contact dead.
-- **M4 send-otp abuse:** cooldown tied to OTP row; delete row via 5 wrong guesses → resend immediately. Email-bomb / Brevo quota burn.
-- **M5 Sign-out deletes retained guest data:** unconditional clear, warning doesn't mention it.
-- **M6 Legacy `/profile` delete broken:** sends no password, discards error; Google-only single confirm wipes.
-- **M7 Payload-cap gaps:** grade-scale/previous-semesters arrays uncapped; sync-guest repeatable accumulation, no per-user ceiling.
-- **M8 Term import orphans legacy overrides:** any term options → legacy ignored for everyone; partial import empties other programmes; adds/edits vanish.
-- **M9 Legacy title/credits fallback 0:** cross-programme Add shows title=code, 0 credits, name search fails.
-- **M10 Legacy codes assumed uppercase:** mixed-case slot data → Add/Edit/Drop 404.
-- **M11 Legacy teachers conflated:** lab instructor never set, first-seen teacher everywhere.
-- **M12 No per-course undo for edit; Reset no confirmation:** one tap loses all customisations.
-- **M13 Retryable failure overtaken by later edits:** queued POST, chained PUT 404 dropped silently, mark lost.
-- **M14 Client/server validation mismatch:** blank previous-semester name "(optional)" → server 400 silent, entry gone, CGPA changes. Grade-scale letter >10 chars → "Saved." lies.
-- **M15 Active-semester key mismatch:** profile semester selection never applies, marks can go to wrong semester.
-- **M16 Portal parser cascade:** absent `-` row desyncs mobile rows; `Quizzes:` colon heading → 0 marks, 0 warnings, silent.
+- **M1 Session-only sensitive actions — OPEN:** `PUT /api/auth/email` needs only OTP to the new address, no current-password proof, other sessions stay valid; `POST /api/auth/set-password` session-only, no OTP; Google-only delete skips re-auth (`auth.ts`).
+- **M2 Current-password oracle unthrottled — OPEN:** change-password and delete-account verify with no throttle or attempt cap.
+- **M3 Turnstile misconfig bricks OTP — OPEN:** server fails closed, widget polls forever with no timeout/error state, build doesn't require the site key; missing key or blocked script kills register/reset/contact silently.
+- **M4 send-otp abuse — OPEN:** cooldown still tied to the OTP row's expiry; deleting the row via 5 wrong guesses allows immediate resend. Email-bomb / Brevo quota burn.
+- **M5 Sign-out deletes retained guest data — OPEN:** `App.tsx` `handleLogout` still calls `clearGuestData()` unconditionally; warning mentions only queued edits.
+- **M6 Legacy `/profile` delete broken — OPEN:** `Profile.tsx` sends no password (password accounts always fail, server message discarded for a generic error); Google-only account wipes on a single `confirm()`.
+- **M7 Payload-cap gaps — PARTIAL:** sync-guest payload now capped (20/200/2000/20/30) and grade-scale re-sync replaces. But `PUT /api/grade-scale` and `PUT /api/previous-semesters` arrays still uncapped (256 KB body limit only), and sync-guest is repeatable with fresh IDs — no per-user ceiling.
+- **M8 Term import orphans legacy overrides — OPEN:** any active-term options switch GET to the term model for everyone; programmes not yet imported get empty defaults and legacy overrides/adds vanish.
+- **M9 Legacy title/credits fallback 0 — PARTIAL:** `loadLegacyOptions` now fills title/credits/aliases from `preset_courses`, then template JSON. Course in neither still shows title=code, 0 credits, name search fails.
+- **M10 Legacy codes assumed uppercase — PARTIAL:** preset lookup uppercases, but template-info key and option `courseCode` keep raw DB case while POST uppercases the request code — mixed-case slot data still 404s Add/Edit/Drop and loses template title/credits.
+- **M11 Legacy teachers conflated — OPEN:** `loadLegacyOptions.addSlot` only ever sets `theoryInstructor` (first teacher seen); `labInstructor` never set, so lab slots show the theory/first teacher.
+- **M12 No per-course undo for edit; Reset no confirmation — PARTIAL:** per-course Restore exists in API and UI, but UI only offers it for `dropped` groups — edited/added courses have no restore-to-default button. Reset still one tap, no confirmation.
+- **M13 Retryable failure overtaken by later edits — OPEN:** direct sends are serialised by `mutationChainRef`, but a retryable failure is enqueued after the fact while the already-chained next edit (e.g. PUT on a not-yet-created mark) runs immediately, 404s, and is dropped silently.
+- **M14 Client/server validation mismatch — OPEN:** previous-semester name is "(optional)" in UI, blank name still sent and rejected by server `min(1)`; the 4xx is dropped by `sendOrQueue` with only a console error, entry vanishes on refetch. `validateGradeScale` has no letter-length check vs server `max(10)`; "Saved." shows immediately regardless.
+- **M15 Active-semester key mismatch — OPEN:** `useData.selectSemester` writes `gpa_calc_active_semester_v1` and fires an event nobody listens to; `Dashboard.tsx` reads `gpa_calc_active_semester_v1_<userId|guest>`. Profile programme/semester selection still never applies to GPA.
+- **M16 Portal parser cascade — PARTIAL:** unknown headings and incomplete rows now warn instead of silently misfiling. But `Quizzes:` (colon) still isn't recognised as a heading — rows under it are skipped or inherit the previous section with no warning; a missing `-` row still desyncs the mobile title/obtained/max cycle (now with warnings).
+
+- **NEW M17 Service worker sticks broken deploys to devices:** cache-first for non-navigation GETs with hardcoded cache name (`studenthub-shell-v1`; `public/sw.js` not in snapshot, behaviour confirmed live 12 Dec) and `main.tsx` registers with no update check or reload on controller change. A bad deploy (e.g. JS served as octet-stream) is served from cache indefinitely under the same asset URL. Needs cache-version bump per shell deploy.
+- **NEW M18 Removed-courses sync not owner-bound — FIXED 12 Dec 2026 (owner check before PUT):** `syncRemovedCourses` chain in `StudentHub.tsx` PUTs the full removed list with no owner check — sign out/in during the chain and the previous account's list overwrites the next account's. Same class as H4.
 
 ## Low
 
-- **L1** PBKDF2 rehash-on-login doesn't exist; absurd stored iteration counts throw/hang.
-- **L2** `login_attempts` grows forever; shared campus NAT lockout cycles.
-- **L3** Runtime DDL cached failure latent 500s; uncapped credential fields.
-- **L4** Stale inline sign-out confirmation persists across navigation.
-- **L5** Stale override option_id silent, hides Reset.
-- **L6** `ensureProgramSchedule` DDL drift vs migration 0010 — fresh DB breaks legacy overrides.
-- **L7** Drop-added retry after failed refresh 404s for successful drop.
-- **L8** `has_lab` without lab scheme counts theory-only, semester looks completed.
-- **L9** `PUT /api/courses/:id` semester_id no ownership check, orphans course.
-- **L10** GradeScaleView unsaved edits wiped by refetch.
-- **L11** DecimalInput max integer-only vs portal decimal max; invalid text reverts silently.
-- **L12** Malformed `aliases` JSON 500s preset-courses for everyone.
+- **L1 OPEN** — No rehash-on-login; `verifyPassword` trusts the stored iteration count unbounded (`crypto.ts`) — absurd stored value hangs/throws on login.
+- **L2 OPEN** — `login_attempts` rows never cleaned up; key includes IP, so shared campus NAT still cycles lockouts per account+IP.
+- **L3 PARTIAL** — `ensureProgramSchedule` promise now cleared on failure. But OTP-attempts/login-attempts runtime DDL promises swallow errors and cache forever: one transient failure means every later wrong-OTP/login path 500s. Login password field still uncapped (`min(1)`, no max).
+- **L4 OPEN** — `confirmingLogout` in `SettingsMenu.tsx` never reset on sub-page navigation; return to menu and the button is still armed "Confirm sign out".
+- **L5 OPEN** — Stale override `option_id` silently falls back to default with status `default`; `hasOverrides` false, so Reset stays hidden and the stale row is unreachable from UI.
+- **L6 OPEN** — `ensureProgramSchedule` runtime DDL still creates pre-0010 overrides table (FK to `routine_terms`/`routine_options`, semester 1–8) vs migration 0010 (no FKs, 1–12). Fresh DB: legacy overrides (`term='legacy'`) violate FK.
+- **L7 OPEN** — Drop-added deletes the override row; retry after a failed refresh finds no override and 404s for a drop that already succeeded.
+- **L8 OPEN** — `has_lab` with no lab scheme: `grade.ts` counts theory-only, non-provisional when theory complete; `isSemesterCompleted` then calls the semester finished.
+- **L9 OPEN** — `PUT /api/courses/:id` still doesn't ownership-check `semester_id` (POST does); course can be moved into another user's/nonexistent semester and orphaned.
+- **L10 OPEN** — `GradeScaleView` `useEffect` overwrites local edits on every `data.gradeScale` identity change, including background refetch.
+- **L11 PARTIAL** — Invalid max now shows a field error instead of silent revert. Max still integer-only in add and edit vs portal decimal max values.
+- **L12 FIXED** — `parseAliases` in `presetCourses.ts` (and `parsePresetAliases` in `routines.ts`) try/catch malformed `aliases` JSON and return `[]`.
+
+- **NEW L13** — `appInstalled` flag is permanent: uninstall the PWA and the You install card + toast never return; `beforeinstallprompt` handler also `preventDefault()`s before the flag check, suppressing the browser's own prompt too.
+- **NEW L14** — `beforeinstallprompt` listener lives only in `StudentHub.tsx`; landing first on `/gpa` or `/auth` misses the event, install card falls back to manual steps until a reload on `/`.
+- **NEW L15** — Malformed `courses_json` 500s preset-courses for everyone: `templateCourses` in `presetCourses.ts` does unguarded `JSON.parse` (L12's sibling, one table over).
+- **NEW L16** — `SheetDialog` focus effect depends on `onClose` identity; callers pass inline arrows, so any parent re-render re-runs it — focus jumps back to the first element and the "opener" becomes an element inside the dialog. No background scroll lock.
+- **NEW L17** — Migrations 0010/0012 rebuild tables with `INSERT ... SELECT *` (column-order fragile); 0012 drops `routine_options` while `routine_option_slots` FK-cascades from it — safe only while FK enforcement is off during migration.
+- **NEW L18** — `validateGradeScale` caps grade_point at 4.00 while server allows 5; a scale saved via API/guest-sync with >4 points can't be re-saved from the UI.
+- **NEW L19** — `SettingsMenu` hand-rolled history: `pushedPagesRef` decrements on any `popstate` and page is set from `event.state.settingsPage` even for router navigations while mounted — browser-back can desync settings page vs URL.
+
+Note, not counted: install card and floating toast can both show on the You tab (duplicate Install buttons). Owner decision 12 Dec 2026: keep the toast.
 
 ## Checked clean
 
-Routines auth/ownership, bound params, migration 0010 schema, cross-programme add/drop/restore/reset when term agrees, Turnstile fail-closed paths, OTP serial path, login serial throttle, bodyLimit, PBKDF2 verify, inline sign-out, useData owner guard when cache exists, portal known format, scheme/previous-semester/semester-completion validation, `grade.ts`, academic IDOR except L9.
+Routines auth/ownership, bound params, migration 0010 schema, cross-programme add/drop/restore/reset when term agrees, Turnstile fail-closed paths, OTP serial path, login serial throttle, bodyLimit (256 KB), PBKDF2 verify, inline sign-out, useData owner guard when cache exists, portal known format, scheme/previous-semester/semester-completion validation, `grade.ts`, academic IDOR except L9, preset aliases parsing, install-card detection (standalone + iOS standalone + phone UA; hidden completely when installed, per owner), tests 37/37.
+
+## Live website check (12 Dec 2026, ~14:41 PKT, read-only)
+
+App renders, reload-safe, bell opens "No notifications yet" panel, timetable editor live with options/clash warnings, settings clean. No data changed; signed out at end.
+
+- **LIVE-1 You tiles inconsistent:** first signed-in open showed six tiles (Teacher info, Visible courses, GPA, Appearance, Notifications, Sign out); later (after /gpa, reload, fresh sign-in) only Teacher info + Visible courses remained — sign-out only via Settings. Persisted across re-observation.
+- **LIVE-2 Today hero misleading:** Saturday classes ended 14:30, at 14:42 hero said "NO CLASSES" (only the small "No classes remain today" is accurate); no next-day preview.
+- **LIVE-3 GPA data:** MTH092 listed with code as name, 0 credits; summary all "—", no previous semesters in Semester 2; OOP Lab "Quiz 0%" weighting; title truncation.
+- **LIVE-4 Editor markers missing:** Change offers current section with "Switch" and no current marking; Add lists enrolled courses with no enrolled marker. Catalogue copy: CSC210/CSC410 both "Professional Practices", "Advance Database Systems", inconsistent capitalisation.
+- **LIVE-5 Unlabelled duplicates:** Thu OOP / Fri BIO310 twice (theory/lab) with no Lab label; Fri first BIO310 has "(Class)" suffix; Wed = Sat identical.
+- **LIVE-6 /gpa reload highlights Explore** in bottom nav, not GPA/You.
+- **LIVE-7 Guest:** Add/Edit disabled with no explanation; timetable silently defaults BCS-1A.

@@ -124,6 +124,10 @@ export default function StudentHub({
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+  // Session owner right now, for owner-binding the removed-courses
+  // sync chain below (M18).
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
 
   useEffect(() => {
     if (editingAcademicProfile) return;
@@ -339,7 +343,13 @@ export default function StudentHub({
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
+    const ownerId = user?.id ?? null;
     const request = droppedCourseSyncRef.current.then(async () => {
+      // Account switched while this sync waited: skip the PUT so the
+      // previous account's list cannot overwrite the next account's.
+      // The pending flag stays set, so the owner's next sign-in
+      // re-syncs from local storage.
+      if (userIdRef.current !== ownerId) return;
       const savedCodes = await updateRemovedCourseCodes(codes);
       if (JSON.stringify(loadDroppedCourseCodes(storageKey)) === JSON.stringify(codes)) {
         saveDroppedCourseCodes(storageKey, savedCodes);

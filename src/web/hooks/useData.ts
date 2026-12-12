@@ -238,6 +238,12 @@ export function useData(userId: string | null) {
   const mutationCountRef = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
+  // Session owner right now. Queued/in-flight edits belong to the user
+  // who made them; if the account switches before they send, they must
+  // wait in that user's queue instead of executing under the new
+  // session (H4).
+  const currentUserRef = useRef<string | null>(userId);
+  currentUserRef.current = userId;
 
   const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
     const current = loadQueue(uid);
@@ -256,6 +262,8 @@ export function useData(userId: string | null) {
         const current = loadQueue(uid);
         if (current.length === 0) break;
         const next = current[0];
+        // Account switched mid-flush: stop, ops stay in owner's queue.
+        if (currentUserRef.current !== uid) break;
         try {
           await apiRequest(next.path, {
             method: next.method,
@@ -300,6 +308,12 @@ export function useData(userId: string | null) {
       }
 
       mutationChainRef.current = mutationChainRef.current.then(async () => {
+        // Account switched while this edit waited its turn: park it in
+        // the owner's queue instead of sending under the new session.
+        if (currentUserRef.current !== uid) {
+          enqueueOp(uid, { path, method, body });
+          return;
+        }
         await apiRequest(path, {
           method,
           ...(body !== undefined ? { body } : {}),
@@ -359,7 +373,9 @@ export function useData(userId: string | null) {
     dataOwnerRef.current = userId;
     canPersistGuest.current = false;
     const cached = loadUserCache(userId);
-    if (cached) setData(cached);
+    // Always replace: on cache miss the previous owner's data must not
+    // stay on screen or get persisted into this user's cache (H3).
+    setData(cached ?? createEmptyData());
 
     let cancelled = false;
     const syncAndFetch = async () => {
