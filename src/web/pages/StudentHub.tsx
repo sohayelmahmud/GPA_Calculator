@@ -126,7 +126,10 @@ export default function StudentHub({
 
   useEffect(() => {
     if (editingAcademicProfile) return;
-    const currentProfile = user ?? localAcademicProfile;
+    // Same source the schedule uses: saved user profile if complete,
+    // otherwise the local profile. A signed-in user with no saved
+    // programme used to see a blank form over a working timetable.
+    const currentProfile = user?.program && user.semester ? user : localAcademicProfile;
     setAcademicProfile({
       program: currentProfile?.program ?? '',
       semester: currentProfile?.semester ? String(currentProfile.semester) : '',
