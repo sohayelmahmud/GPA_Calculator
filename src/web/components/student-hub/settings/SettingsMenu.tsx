@@ -209,7 +209,7 @@ export default function SettingsMenu({
               <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
                 onClick={() => { saveTheme(opt.value); setTheme(opt.value); }}
                 className="text-center" style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`block h-14 w-14 rounded-[16px] border-2 transition ${theme === opt.value ? 'border-[#b45309] ring-2 ring-[#b45309]/30' : 'border-[#d7dce3]'}`}
+                <span className={`block h-11 w-11 rounded-[13px] border-2 transition ${theme === opt.value ? 'border-[#b45309] ring-2 ring-[#b45309]/30' : 'border-[#d7dce3]'}`}
                   style={{ background: opt.bg }} />
                 <span className={`mt-1.5 block text-xs font-semibold ${theme === opt.value ? 'text-[#172235]' : 'text-[#667085]'}`}>{opt.title}</span>
               </button>
