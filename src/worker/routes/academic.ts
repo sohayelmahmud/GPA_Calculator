@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { DEFAULT_GRADE_SCALE } from '../../shared/types';
+import { validateGuestSyncPayload } from '../../shared/guestSyncValidation';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
 
@@ -554,6 +555,9 @@ academicRoutes.post('/api/sync-guest', async (c) => {
     if (!parsed.success) return c.json({ error: 'Invalid guest payload' }, 400);
 
     const g = parsed.data;
+    const payloadError = validateGuestSyncPayload(g);
+    if (payloadError) return c.json({ error: payloadError }, 400);
+
     const stmts: D1PreparedStatement[] = [];
 
     for (const s of g.semesters) {
@@ -612,6 +616,12 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                     entry.letter !== DEFAULT_GRADE_SCALE[i].letter,
             );
         if (isCustom) {
+            // Replace, not append: re-syncing used to duplicate the scale.
+            stmts.push(
+                c.env.gpa_db
+                    .prepare('DELETE FROM grade_scale WHERE user_id = ?')
+                    .bind(user.id),
+            );
             for (const entry of g.gradeScale) {
                 stmts.push(
                     c.env.gpa_db
