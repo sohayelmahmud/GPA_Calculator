@@ -17,7 +17,7 @@ interface Props {
   program?: string | null;
   userId?: string;
   data: AppData;
-  addSemester: (name: string) => void;
+  addSemester: (name: string) => string;
   updateSemester: (id: string, name: string) => void;
   deleteSemester: (id: string) => void;
   addCourse: (
@@ -65,7 +65,7 @@ export default function Dashboard({
   deleteMark,
   updatePreviousSemesters,
 }: Props) {
-  const activeSemesterKey = 'gpa_calc_active_semester_v1';
+  const activeSemesterKey = `gpa_calc_active_semester_v1_${userId ?? 'guest'}`;
   const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(
     () => {
       try {
@@ -137,7 +137,7 @@ export default function Dashboard({
 
   const handleAddSemester = () => {
     if (!newSemName.trim()) return;
-    addSemester(newSemName.trim());
+    selectSemester(addSemester(newSemName.trim()));
     setNewSemName('');
     setShowSemForm(false);
   };
@@ -240,7 +240,7 @@ export default function Dashboard({
                 e.stopPropagation();
                 setConfirmDeleteSem({ id: sem.id, name: sem.name });
               }}
-              className="absolute -top-5 -right-5 inline-flex h-11 w-11 min-w-11 items-center justify-center rounded-md bg-red-600 text-xs leading-none text-white opacity-0 transition hover:bg-red-700 focus-visible:opacity-100 cursor-pointer"
+              className="absolute -top-5 -right-5 inline-flex h-11 w-11 min-w-11 items-center justify-center rounded-md bg-red-600 text-xs leading-none text-white opacity-80 transition hover:bg-red-700 hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
               title="Delete semester"
             >
               ×

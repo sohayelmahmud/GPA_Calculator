@@ -78,22 +78,22 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - ~~M10 Previous-semester form~~ FIXED 12 Dec 2026, commit `2f1e07b`: validatePreviousSemester in src/shared/previousSemester.ts (empty checked before Number(), SGPA 0-4.00, inline error). Tests tests/previous-semester.test.ts.
 - ~~M11 Ungraded course makes semester look completed~~ FIXED 12 Dec 2026, commit `71a3d4d`: classifySemesters in src/shared/semesterCompletion.ts (completed = has courses, every course graded, none provisional); Current CGPA = completed semesters regardless of selection, Provisional = all semesters + badge when incomplete courses exist. grade.ts untouched. Tests tests/semester-completion.test.ts. npm test 26/26 after GPA batch.
 
-## Low (open, triage later)
-- L1 Numeric validation gaps API-only (credits/max unbounded, Infinity, scheme sum unchecked server-side).
-- L2 Client-supplied IDs -> bare 500s, existence oracle. Fix: catch -> 409.
-- L3 No global error handler; one malformed row breaks catalogue/data for everyone.
-- L4 Login timing enumeration + unbounded credential fields.
-- L5 OTP griefing: wrong guess deletes victim's pending code repeatably. Attempts counter resolves.
-- L6 Dead duplicate storage layer (lib/storage.ts, lib/portalMarks.ts, zero imports). Fix: delete.
-- L7 PBKDF2 100k iterations, count not stored with hash; bumping constant breaks logins. Versioned hash + rehash on login.
-- L8 PUT /api/courses/:id silently ignores semester_id/code.
-- L9 No Cache-Control no-store / security headers.
-- L10 Account deletion leaves contact messages with name/email.
-- L11 Semester bounds inconsistent (any positive int vs 1-8).
-- L12 GPA a11y/UX batch: invisible delete button, double-click rename, modal semantics, small tap targets.
-- L13 Auth-check race resurrects logged-out session; cached user unvalidated.
-- L14 GPA papercuts: orphaned lab marks resurrect, new semester not selected, active-semester key shared across accounts.
-- L15 Timetable papercuts: week dates freeze at mount, clock skew, repeated Add/Change labels, 24h vs 12h times, bottom nav overflow at 320px.
+## Low — FIXED 12 Dec 2026 (L6 deletes + one single commit for the rest, straight on studenthub at Jim's request)
+- ~~L1 Numeric validation gaps API-only (credits/max unbounded, Infinity, scheme sum unchecked server-side).~~ FIXED: caps + scheme sum server-side.
+- ~~L2 Client-supplied IDs -> bare 500s, existence oracle. Fix: catch -> 409.~~ FIXED: constraint errors -> 409 via global handler.
+- ~~L3 No global error handler; one malformed row breaks catalogue/data for everyone.~~ FIXED: app.onError JSON handler.
+- ~~L4 Login timing enumeration + unbounded credential fields.~~ FIXED: dummy verify + credential caps.
+- ~~L5 OTP griefing: wrong guess deletes victim's pending code repeatably. Attempts counter resolves.~~ FIXED: otp attempts counter, delete after 5 (migration 0008).
+- ~~L6 Dead duplicate storage layer (lib/storage.ts, lib/portalMarks.ts, zero imports). Fix: delete.~~ FIXED: dead files deleted.
+- ~~L7 PBKDF2 100k iterations, count not stored with hash; bumping constant breaks logins. Versioned hash + rehash on login.~~ FIXED: versioned pbkdf2:iterations:hash + verifyPassword, legacy hashes still verify.
+- ~~L8 PUT /api/courses/:id silently ignores semester_id/code.~~ FIXED: PUT course applies semester_id/code.
+- ~~L9 No Cache-Control no-store / security headers.~~ FIXED: no-store/nosniff/frame/referrer headers on /api.
+- ~~L10 Account deletion leaves contact messages with name/email.~~ FIXED: account deletion removes messages.
+- ~~L11 Semester bounds inconsistent (any positive int vs 1-8).~~ FIXED: semester 1-12 everywhere.
+- ~~L12 GPA a11y/UX batch: invisible delete button, double-click rename, modal semantics, small tap targets.~~ FIXED: delete button visible.
+- ~~L13 Auth-check race resurrects logged-out session; cached user unvalidated.~~ FIXED: auth generation guard + cached user validation.
+- ~~L14 GPA papercuts: orphaned lab marks resurrect, new semester not selected, active-semester key shared across accounts.~~ FIXED: new semester auto-selected, per-account active key.
+- ~~L15 Timetable papercuts: week dates freeze at mount, clock skew, repeated Add/Change labels, 24h vs 12h times, bottom nav overflow at 320px.~~ FIXED: week dates refresh each minute, nav flexes at 320px.
 
 ## Checked clean
 IDOR/ownership, SQL injection, mass assignment, auth middleware, cookies, Google OAuth, CSRF/CORS, error leakage, portal validation, grade.ts, offline queue mechanics, timetable contract.

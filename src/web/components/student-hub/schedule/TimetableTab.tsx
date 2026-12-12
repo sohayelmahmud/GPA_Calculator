@@ -182,7 +182,15 @@ export default function TimetableTab({
     if (isValidWeekDay(todayDay)) setSelectedDay(todayDay);
   }, [todayDay]);
 
-  const weekDays = useMemo(() => getCurrentWeekDates(new Date(), studentHubWeekDays), []);
+  const [weekReference, setWeekReference] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setWeekReference(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const weekDays = useMemo(
+    () => getCurrentWeekDates(weekReference, studentHubWeekDays),
+    [weekReference],
+  );
   const selectedSlots = schedule.slots
     .filter((slot) => slot.day_of_week === selectedDay)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));

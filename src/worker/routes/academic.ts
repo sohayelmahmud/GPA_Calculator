@@ -20,16 +20,19 @@ const schemePartSchema = z.object({
     quiz: z.number().min(0).max(100),
     mid: z.number().min(0).max(100),
     final: z.number().min(0).max(100),
-});
+}).refine(
+    (part) => Math.abs(part.assignment + part.quiz + part.mid + part.final - 100) < 0.001,
+    'Scheme weights must add up to 100',
+);
 
 const courseCreateSchema = z.object({
     id: z.string().optional(),
     semester_id: z.string().min(1),
     name: z.string().trim().min(1).max(120),
-    credits: z.number().min(0),
+    credits: z.number().min(0).max(30),
     has_lab: z.boolean(),
-    theory_credits: z.number().min(0).nullable(),
-    lab_credits: z.number().min(0).nullable(),
+    theory_credits: z.number().min(0).max(30).nullable(),
+    lab_credits: z.number().min(0).max(30).nullable(),
     scheme: z.object({
         theory: schemePartSchema,
         lab: schemePartSchema.optional(),
@@ -42,8 +45,8 @@ const markCreateSchema = z.object({
     part: z.enum(['theory', 'lab']),
     kind: z.enum(['assignment', 'quiz', 'mid', 'final']),
     label: z.string().nullable(),
-    obtained: z.number().min(0).nullable().optional(),
-    max: z.number().positive(),
+    obtained: z.number().min(0).max(10000).nullable().optional(),
+    max: z.number().positive().max(10000),
 });
 
 const removedCoursesSchema = z.object({
@@ -118,7 +121,7 @@ academicRoutes.post('/api/semesters/ensure-program', async (c) => {
     await ensureProgramSchedule(c.env.gpa_db);
     const parsed = z.object({
         program: programCodeSchema,
-        semester: z.number().int().positive(),
+        semester: z.number().int().min(1).max(12),
     }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Choose a valid program and semester' }, 400);
 
@@ -299,7 +302,7 @@ academicRoutes.post('/api/courses', async (c) => {
 academicRoutes.put('/api/courses/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const parsed = courseCreateSchema.partial().safeParse(await c.req.json().catch(() => null));
+    const parsed = courseCreateSchema.extend({ code: z.string().trim().max(30).nullable().optional() }).partial().safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 
     const existing = await c.env.gpa_db
@@ -312,10 +315,12 @@ academicRoutes.put('/api/courses/:id', async (c) => {
     await c.env.gpa_db
         .prepare(
             `UPDATE courses
-       SET name = ?, credits = ?, has_lab = ?, theory_credits = ?, lab_credits = ?, scheme = ?
+       SET semester_id = ?, code = ?, name = ?, credits = ?, has_lab = ?, theory_credits = ?, lab_credits = ?, scheme = ?
        WHERE id = ? AND user_id = ?`,
         )
         .bind(
+            d.semester_id ?? existing.semester_id,
+            d.code !== undefined ? d.code : existing.code,
             d.name ?? existing.name,
             d.credits ?? existing.credits,
             d.has_lab !== undefined ? (d.has_lab ? 1 : 0) : existing.has_lab,

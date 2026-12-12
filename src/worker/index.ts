@@ -8,6 +8,23 @@ import { routineRoutes } from './routes/routines';
 
 const app = new Hono<AppContext>();
 
+app.onError((error, c) => {
+    console.error('Unhandled error:', error);
+    const message = error instanceof Error ? error.message : '';
+    if (/constraint|unique/i.test(message)) {
+        return c.json({ error: 'That record already exists.' }, 409);
+    }
+    return c.json({ error: 'Something went wrong. Please try again.' }, 500);
+});
+
+app.use('/api/*', async (c, next) => {
+    await next();
+    c.header('Cache-Control', 'no-store');
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'same-origin');
+});
+
 // Auth middleware for protected /api/* routes
 app.use('/api/*', requireAuth);
 

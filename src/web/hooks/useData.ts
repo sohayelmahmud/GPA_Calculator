@@ -405,6 +405,7 @@ export function useData(userId: string | null) {
       if (userId) {
         sendOrQueue(userId, '/api/semesters', 'POST', { id, name });
       }
+      return id;
     },
     [userId, sendOrQueue],
   );

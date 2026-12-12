@@ -28,7 +28,7 @@ export default function BottomNavBar({
             type="button"
             onClick={() => onTabSelect(name)}
             aria-current={selected ? 'page' : undefined}
-            className={`flex min-w-[70px] flex-col items-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-medium transition ${selected ? 'bg-[#e7ebf2] text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-medium transition ${selected ? 'bg-[#e7ebf2] text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
           >
             <Icon name={icon} className="h-[19px] w-[19px]" />
             {name}

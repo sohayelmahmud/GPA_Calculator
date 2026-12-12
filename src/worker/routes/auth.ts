@@ -8,6 +8,7 @@ import {
     generateOtp,
     hashOtp,
     hashPassword,
+    verifyPassword,
     sendBrevoOtpEmail,
     verifyTurnstile,
 } from '../utils/crypto';
@@ -73,6 +74,27 @@ const sendOtpSchema = z.object({
     turnstileToken: z.string().optional(),
     company_url: z.string().optional(),
 });
+
+
+let otpAttemptsColumnReady: Promise<void> | null = null;
+async function recordWrongOtp(db: D1Database, email: string): Promise<void> {
+    // Attempts counter: one wrong guess no longer deletes the victim's
+    // code (griefing), but 5 wrong guesses invalidate it (brute force).
+    otpAttemptsColumnReady ??= db
+        .prepare('ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
+        .run()
+        .then(() => undefined)
+        .catch(() => undefined);
+    await otpAttemptsColumnReady;
+    await db
+        .prepare('UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?')
+        .bind(email)
+        .run();
+    await db
+        .prepare('DELETE FROM otp_codes WHERE email = ? AND attempts >= 5')
+        .bind(email)
+        .run();
+}
 
 authRoutes.post('/api/auth/send-otp', async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -365,9 +387,7 @@ authRoutes.post('/api/auth/register', async (c) => {
 
     const expectedHash = await hashOtp(email, otp);
     if (expectedHash !== otpRow.otp_hash) {
-        // Delete on wrong guess, like reset/change-email: otherwise register
-        // is a free guessing oracle for a reset code sent to the victim.
-        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        await recordWrongOtp(c.env.gpa_db, email);
         return c.json({ error: 'Invalid verification code.' }, 400);
     }
 
@@ -415,7 +435,7 @@ authRoutes.post('/api/auth/register', async (c) => {
 });
 
 const loginSchema = z.object({
-    identifier: z.string().trim().min(1),
+    identifier: z.string().trim().min(1).max(150),
     password: z.string().min(1),
 });
 
@@ -438,11 +458,14 @@ authRoutes.post('/api/auth/login', async (c) => {
             .first<UserRow & { password_hash: string | null; salt: string | null }>();
 
     if (!user || !hasStoredPassword(user.password_hash) || !user.salt) {
+        // Dummy verify so unknown accounts take the same time as wrong passwords.
+        await verifyPassword(parsed.data.password, '00'.repeat(16), 'pbkdf2:100000:' + '00'.repeat(32));
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
 
-    const { hash } = await hashPassword(parsed.data.password, user.salt);
-    if (hash !== user.password_hash) return c.json({ error: 'Invalid email/roll number or password' }, 401);
+    if (!(await verifyPassword(parsed.data.password, user.salt, user.password_hash))) {
+        return c.json({ error: 'Invalid email/roll number or password' }, 401);
+    }
 
     const sessionId = crypto.randomUUID();
     const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
@@ -490,7 +513,7 @@ authRoutes.post('/api/auth/reset-password', async (c) => {
 
     const expectedHash = await hashOtp(email, otp);
     if (expectedHash !== otpRow.otp_hash) {
-        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        await recordWrongOtp(c.env.gpa_db, email);
         return c.json({ error: 'Invalid verification code.' }, 400);
     }
 
@@ -537,6 +560,7 @@ authRoutes.delete('/api/account', async (c) => {
         c.env.gpa_db.prepare('DELETE FROM previous_semesters WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM semesters WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(user.email ?? ''),
+        c.env.gpa_db.prepare('DELETE FROM messages WHERE user_id = ? OR LOWER(email) = ?').bind(user.id, (user.email ?? '').toLowerCase()),
         c.env.gpa_db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
     ]);
     deleteCookie(c, 'session_id', { path: '/' });
@@ -643,7 +667,7 @@ authRoutes.put('/api/auth/email', async (c) => {
         return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
     }
     if (await hashOtp(email, otp) !== otpRow.otp_hash) {
-        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        await recordWrongOtp(c.env.gpa_db, email);
         return c.json({ error: 'Invalid verification code.' }, 400);
     }
 
@@ -703,7 +727,7 @@ authRoutes.put('/api/auth/password/set', async (c) => {
         return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
     }
     if (await hashOtp(email, parsed.data.otp) !== otpRow.otp_hash) {
-        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
+        await recordWrongOtp(c.env.gpa_db, email);
         return c.json({ error: 'Invalid verification code.' }, 400);
     }
 
@@ -814,8 +838,8 @@ authRoutes.put('/api/auth/password', async (c) => {
         return c.json({ error: 'This account has no password yet. Use Set password first.' }, 400);
     }
 
-    const { hash: currentHash } = await hashPassword(parsed.data.currentPassword, dbUser.salt);
-    if (currentHash !== dbUser.password_hash) return c.json({ error: 'Current password is incorrect' }, 400);
+    const currentHashMatches = await verifyPassword(parsed.data.currentPassword, dbUser.salt, dbUser.password_hash);
+    if (!currentHashMatches) return c.json({ error: 'Current password is incorrect' }, 400);
 
     const { hash: newHash, salt: newSalt } = await hashPassword(parsed.data.newPassword);
     const currentSessionId = getCookie(c, 'session_id');

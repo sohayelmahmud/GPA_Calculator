@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useData, clearGuestData, clearUserOfflineData } from '@/hooks/useData';
 import Layout from '@/components/Layout';
@@ -16,6 +16,7 @@ function loadCachedUser(): AuthUser | null {
     const raw = localStorage.getItem(CACHED_USER_KEY);
     if (!raw) return null;
     const cached = JSON.parse(raw) as Omit<AuthUser, 'hasPassword'> & { hasPassword?: boolean };
+    if (!cached || typeof cached.id !== 'string' || typeof cached.name !== 'string') return null;
     return { ...cached, hasPassword: cached.hasPassword ?? true };
   } catch {
     return null;
@@ -27,9 +28,11 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(() => !loadCachedUser());
   const dataHook = useData(user?.id ?? null);
   const navigate = useNavigate();
+  const authGenerationRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
+    const generationAtStart = authGenerationRef.current;
     fetch('/api/auth/me', { credentials: 'include' })
       .then(async (response) => {
         if (response.status === 401) return null;
@@ -38,7 +41,8 @@ export default function App() {
         return result.user;
       })
       .then((authenticatedUser) => {
-        if (cancelled) return;
+        // A logout/login during the check wins over this stale result.
+        if (cancelled || authGenerationRef.current !== generationAtStart) return;
         setUser(authenticatedUser);
         if (authenticatedUser) {
           localStorage.setItem(CACHED_USER_KEY, JSON.stringify(authenticatedUser));
@@ -62,6 +66,7 @@ export default function App() {
   }, []);
 
   const handleAuthenticated = (authenticatedUser: AuthUser) => {
+    authGenerationRef.current += 1;
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(authenticatedUser));
     setUser(authenticatedUser);
     navigate('/', { replace: true });
@@ -73,6 +78,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    authGenerationRef.current += 1;
     if (user?.id) clearUserOfflineData(user.id);
     localStorage.removeItem(CACHED_USER_KEY);
     clearGuestData();

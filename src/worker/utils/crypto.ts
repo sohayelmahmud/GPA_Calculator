@@ -18,7 +18,13 @@ function fromHex(hex: string): Uint8Array {
     return bytes;
 }
 
-export async function hashPassword(password: string, saltHex?: string): Promise<{ hash: string; salt: string }> {
+export const PBKDF2_ITERATIONS = 100_000;
+
+export async function hashPassword(
+    password: string,
+    saltHex?: string,
+    iterations: number = PBKDF2_ITERATIONS,
+): Promise<{ hash: string; salt: string }> {
     const saltBytes = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
     const keyMaterial = await crypto.subtle.importKey(
         'raw',
@@ -28,11 +34,12 @@ export async function hashPassword(password: string, saltHex?: string): Promise<
         ['deriveBits'],
     );
     const derived = await crypto.subtle.deriveBits(
-        { name: 'PBKDF2', salt: saltBytes as BufferSource, iterations: 100_000, hash: 'SHA-256' },
+        { name: 'PBKDF2', salt: saltBytes as BufferSource, iterations, hash: 'SHA-256' },
         keyMaterial,
         256,
     );
-    return { hash: toHex(derived), salt: toHex(saltBytes) };
+    // Versioned format so iteration count can rise without breaking logins.
+    return { hash: `pbkdf2:${iterations}:${toHex(derived)}`, salt: toHex(saltBytes) };
 }
 
 export async function hashOtp(email: string, otp: string): Promise<string> {
@@ -126,4 +133,14 @@ export async function verifyTurnstile(secret: string | undefined, token: string 
     if (!res || !res.ok) return false;
     const data = (await res.json().catch(() => null)) as { success?: boolean } | null;
     return Boolean(data?.success);
+}
+export async function verifyPassword(password: string, salt: string, storedHash: string): Promise<boolean> {
+    const versioned = /^pbkdf2:(\d+):([0-9a-f]+)$/i.exec(storedHash);
+    if (versioned) {
+        const { hash } = await hashPassword(password, salt, Number(versioned[1]));
+        return hash === storedHash;
+    }
+    // Legacy unversioned hash: 100k iterations, plain hex.
+    const { hash } = await hashPassword(password, salt, 100_000);
+    return hash === `pbkdf2:100000:${storedHash}`;
 }
