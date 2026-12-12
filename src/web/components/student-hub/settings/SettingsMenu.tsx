@@ -243,7 +243,7 @@ export default function SettingsMenu({
                   {user.email || 'Email not provided'}
                 </span>
               </span>
-              <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+              <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
                 Active
               </span>
             </div>
@@ -294,7 +294,7 @@ export default function SettingsMenu({
           type="button"
           onClick={() => void handleLogout()}
           disabled={loggingOut}
-          className="w-full rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full rounded-full border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loggingOut ? 'Signing out…' : confirmingLogout ? 'Confirm sign out' : 'Sign out'}
         </button>
@@ -303,7 +303,7 @@ export default function SettingsMenu({
         <button
           type="button"
           onClick={() => setConfirmingLogout(false)}
-          className="w-full rounded-lg border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+          className="w-full rounded-full border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
         >
           Cancel
         </button>

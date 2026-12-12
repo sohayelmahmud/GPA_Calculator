@@ -141,7 +141,7 @@ export default function ContactView({
           <button
             type="submit"
             disabled={submitting || (hasSiteKey && !turnstileToken)}
-            className="rounded-lg bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+            className="rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting ? 'Sending…' : 'Send message'}
           </button>

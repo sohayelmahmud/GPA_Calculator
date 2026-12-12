@@ -62,7 +62,7 @@ export default function TabBarCustomizerSheet({
           onSave([...selectedTabs]);
           onClose();
         }}
-        className="mt-4 w-full rounded-lg bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#102958]"
+        className="mt-4 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#102958]"
       >
         Save tabs
       </button>

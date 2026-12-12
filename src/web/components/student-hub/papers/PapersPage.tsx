@@ -346,7 +346,7 @@ export default function PapersPage({
           )}
         </div>
       </header>
-      {toast && <p className="mb-3 rounded-md bg-[#172235] px-3 py-2 text-center text-xs font-semibold text-white">{toast}</p>}
+      {toast && <p className="mb-3 rounded-full bg-[#172235] px-3 py-2 text-center text-xs font-semibold text-white">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
 
       {view !== 'courses' && (

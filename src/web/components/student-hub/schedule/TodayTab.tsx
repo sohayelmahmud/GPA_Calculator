@@ -199,7 +199,7 @@ export default function TodayTab({
               </p>
               {heroSlot.room && (
                 <div className="mt-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
                     <Icon name="pin" className="h-3.5 w-3.5 text-[#103274]" />
                     {heroSlot.room}
                     {heroSlot.slot_type
@@ -248,7 +248,7 @@ export default function TodayTab({
             <button
               type="button"
               onClick={onOpenTimetable}
-              className="inline-flex items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#16336d]"
+              className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-semibold text-[#16336d]"
             >
               Full week <Icon name="arrow" className="h-3.5 w-3.5" />
             </button>
@@ -296,7 +296,7 @@ export default function TodayTab({
                       {slot.teacher_name ? ` · ${slot.teacher_name}` : ''}
                     </p>
                     {slot.room && (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
+                      <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
                         <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
                         {slot.room}
                       </span>
@@ -314,7 +314,7 @@ export default function TodayTab({
         className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-3 py-2.5 transition hover:bg-[#e6ecf7]"
       >
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-xs font-bold text-[#16336d]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-bold text-[#16336d]">
             GPA
           </div>
           <div>

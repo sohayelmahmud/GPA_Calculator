@@ -321,7 +321,7 @@ export default function Auth({ onAuthenticated }: Props) {
           <>
             <a
               href="/api/auth/google"
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border border-[#d0d5dd] bg-white px-4 py-2.5 text-sm font-semibold text-[#344054] transition hover:bg-[#f9fafb]"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-full border border-[#d0d5dd] bg-white px-4 py-2.5 text-sm font-semibold text-[#344054] transition hover:bg-[#f9fafb]"
             >
               <svg aria-hidden="true" viewBox="0 0 48 48" className="h-5 w-5">
                 <path fill="#4285F4" d="M48 24.5c0-1.6-.1-3.1-.4-4.5H24v9h13.5c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.9 37.8 48 31.7 48 24.5Z" />
@@ -471,7 +471,7 @@ export default function Auth({ onAuthenticated }: Props) {
                       type="button"
                       onClick={handleSendOtp}
                       disabled={sendingOtp || cooldown > 0 || !email.trim() || (hasSiteKey && !turnstileToken)}
-                      className="shrink-0 rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="shrink-0 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {sendingOtp
                         ? 'Sending...'
@@ -571,7 +571,7 @@ export default function Auth({ onAuthenticated }: Props) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-full bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {submitting
               ? 'Please wait...'

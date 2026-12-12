@@ -234,7 +234,7 @@ export default function YouTab({
 
       <Card compact primary>
         <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-[#e8edf7] text-base font-bold text-[#16336d]">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-base font-bold text-[#16336d]">
             {displayName.slice(0, 1).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
@@ -257,7 +257,7 @@ export default function YouTab({
           <button
             type="button"
             onClick={onToggleEdit}
-            className="shrink-0 rounded-md border border-[#dce4f2] px-3 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
+            className="shrink-0 rounded-full border border-[#dce4f2] px-3 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
           >
             {editing ? 'Close' : 'Change'}
           </button>
@@ -367,7 +367,7 @@ export default function YouTab({
                 !semesterOptions.includes(Number(academicProfile.semester)) ||
                 (sectionChoices.length > 0 && !academicProfile.section)
               }
-              className="w-full rounded-md bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? 'Saving…' : 'Save changes'}
             </button>
@@ -377,7 +377,7 @@ export default function YouTab({
         {!user && (
           <Link
             to="/auth"
-            className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-md text-xs font-semibold text-[#16336d]"
+            className="mt-4 inline-flex min-h-11 items-center gap-1 rounded-full text-xs font-semibold text-[#16336d]"
           >
             Sign in or create account <Icon name="arrow" className="h-4 w-4" />
           </Link>
@@ -396,7 +396,7 @@ export default function YouTab({
             <button
               type="button"
               onClick={handlePhoneInstallClick}
-              className="shrink-0 rounded-lg bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958]"
+              className="shrink-0 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958]"
             >
               {canPromptInstall ? 'Install' : showInstallHint ? 'Hide steps' : 'Install'}
             </button>

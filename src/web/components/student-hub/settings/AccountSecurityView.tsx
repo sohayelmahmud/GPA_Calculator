@@ -318,7 +318,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
           <button
             type="submit"
             disabled={savingName || !nameChanged || !name.trim()}
-            className="rounded-lg bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {savingName ? 'Saving…' : 'Save Name'}
           </button>
@@ -331,7 +331,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             {user.email || 'No email address associated'}
           </p>
           {user.email && (
-            <span className="rounded-md bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">
+            <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold text-emerald-800">
               Verified
             </span>
           )}
@@ -382,7 +382,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                   setEmailMessage('');
                   setEmailError('');
                 }}
-                className="rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f7f8f5]"
+                className="rounded-full border border-[#e5e7eb] bg-white px-3.5 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f7f8f5]"
               >
                 Edit email
               </button>
@@ -390,14 +390,14 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 type="button"
                 onClick={() => void sendEmailOtp()}
                 disabled={emailBusy || (hasSiteKey && !turnstileToken)}
-                className="rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Resend OTP
               </button>
               <button
                 type="submit"
                 disabled={emailBusy || emailOtp.length !== 6}
-                className="rounded-lg bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {emailBusy ? 'Please wait…' : 'Verify & Update Email'}
               </button>
@@ -406,7 +406,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             <button
               type="submit"
               disabled={emailBusy || !newEmail.trim() || (hasSiteKey && !turnstileToken)}
-              className="rounded-lg bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {emailBusy ? 'Sending…' : 'Send OTP'}
             </button>
@@ -446,7 +446,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
           <button
             type="submit"
             disabled={passwordBusy || !newPassword || !confirmPassword || (user.hasPassword && !currentPassword)}
-            className="rounded-lg bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {passwordBusy ? 'Saving…' : user.hasPassword ? 'Change Password' : 'Set Password'}
           </button>
@@ -462,7 +462,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
           <button
             type="button"
             onClick={() => setConfirmingDeletion(true)}
-            className="mt-3 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50"
+            className="mt-3 rounded-full border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50"
           >
             Delete account
           </button>
@@ -500,14 +500,14 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                   setDeleteError('');
                 }}
                 disabled={deletingAccount}
-                className="rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f7f8f5] disabled:opacity-50"
+                className="rounded-full border border-[#e5e7eb] bg-white px-3.5 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f7f8f5] disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={deletingAccount || deleteConfirmation !== 'DELETE' || (user.hasPassword && !currentPassword)}
-                className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-full bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {deletingAccount ? 'Deleting…' : 'Permanently delete account'}
               </button>

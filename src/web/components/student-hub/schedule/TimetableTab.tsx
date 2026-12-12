@@ -157,7 +157,7 @@ function OptionCard({
           type="button"
           onClick={onChoose}
           disabled={disabled || isCurrent}
-          className="shrink-0 rounded-md bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isCurrent ? 'Current' : actionLabel}
         </button>
@@ -293,7 +293,7 @@ export default function TimetableTab({
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
+              className="rounded-full border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
             >
               Add
             </button>
@@ -306,7 +306,7 @@ export default function TimetableTab({
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
+              className="rounded-full border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
             >
               Edit
             </button>
@@ -331,7 +331,7 @@ export default function TimetableTab({
               type="button"
               onClick={closeEditor}
               aria-label="Close timetable editor"
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#667085]"
+              className="flex h-8 w-8 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#667085]"
             >
               <Icon name="close" className="h-4 w-4" />
             </button>

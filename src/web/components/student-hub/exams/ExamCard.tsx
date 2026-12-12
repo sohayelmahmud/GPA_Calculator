@@ -33,7 +33,7 @@ export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
         <button
           type="button"
           onClick={() => setShowAllExams((prev) => !prev)}
-          className="inline-flex items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#16336d]"
+          className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-semibold text-[#16336d]"
         >
           {showAllExams ? 'Hide' : `All ${exams.length} exams`}
         </button>
@@ -60,7 +60,7 @@ export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
                 {exam.teacher ? ` · ${exam.teacher}` : ''}
               </p>
               {exam.rooms.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
+                <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
                   <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
                   {exam.rooms.join(' / ')}
                 </span>

@@ -50,14 +50,14 @@ export default function PrivacyView({
             <button
               type="button"
               onClick={onProfile}
-              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#16336d] hover:bg-[#eef2fa]"
+              className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-[#16336d] hover:bg-[#eef2fa]"
             >
               Open profile
             </button>
             <button
               type="button"
               onClick={onContact}
-              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#16336d] hover:bg-[#eef2fa]"
+              className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-[#16336d] hover:bg-[#eef2fa]"
             >
               Contact StudentHub
             </button>
