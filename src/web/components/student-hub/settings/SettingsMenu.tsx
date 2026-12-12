@@ -201,18 +201,17 @@ export default function SettingsMenu({
               </button>
             </span>
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+          <div className="mt-3 flex gap-3">
             {([
-              { value: 'primary' as AppTheme, title: 'Primary', detail: 'Clean look' },
-              { value: 'glass' as AppTheme, title: 'Glass', detail: 'A little frosted' },
+              { value: 'primary' as AppTheme, title: 'Primary', bg: 'linear-gradient(135deg,#f7f8f6 50%,#16336d 50%)' },
+              { value: 'glass' as AppTheme, title: 'Glass', bg: 'linear-gradient(135deg,#dbe7fb 50%,#f3c48b 50%)' },
             ]).map((opt) => (
-              <button key={opt.value} type="button"
+              <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
                 onClick={() => { saveTheme(opt.value); setTheme(opt.value); }}
-                className={`rounded-xl border p-3 text-left transition ${theme === opt.value ? 'border-[#16336d] bg-[#eef2fa]' : 'border-[#e7e8e3] bg-white hover:bg-[#f7f8f5]'}`}
-                style={{ minHeight: 0 }}>
-                <span className={`mb-2 block h-9 rounded-lg ${opt.value === 'glass' ? 'bg-gradient-to-br from-[#dbe7fb] via-white/60 to-[#fde8d7] backdrop-blur' : 'bg-[#f3f4f1]'}`} />
-                <span className="block text-sm font-semibold text-[#172235]">{opt.title}{theme === opt.value ? ' ✓' : ''}</span>
-                <span className="mt-0.5 block text-xs text-[#667085]">{opt.detail}</span>
+                className="text-center" style={{ minHeight: 0, minWidth: 0 }}>
+                <span className={`block h-14 w-14 rounded-[16px] border-2 transition ${theme === opt.value ? 'border-[#b45309] ring-2 ring-[#b45309]/30' : 'border-[#d7dce3]'}`}
+                  style={{ background: opt.bg }} />
+                <span className={`mt-1.5 block text-xs font-semibold ${theme === opt.value ? 'text-[#172235]' : 'text-[#667085]'}`}>{opt.title}</span>
               </button>
             ))}
           </div>

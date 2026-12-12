@@ -131,7 +131,7 @@ button:disabled {
 
 /* Theme: Glass (frosted) — applies app-wide */
 html[data-theme="glass"] body {
-  background: linear-gradient(160deg, #dbe7fb 0%, #f3f4f1 55%, #fde8d7 100%) fixed;
+  background: linear-gradient(160deg, #c7dbfb 0%, #eef1ea 50%, #fadfc2 100%) fixed;
 }
 html[data-theme="glass"] section[class*="bg-white"],
 html[data-theme="glass"] .app-bottom-nav {
