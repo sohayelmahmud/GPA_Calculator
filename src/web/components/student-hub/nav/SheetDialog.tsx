@@ -77,7 +77,7 @@ export default function SheetDialog({
             <h2 id="studenthub-sheet-title" className="text-lg font-semibold text-[#172235]">{title}</h2>
             <p id="studenthub-sheet-description" className="mt-1 text-sm text-[#667085]">{description}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dbe4f5]" style={{ minHeight: 0, minWidth: 0 }}>
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-red-600 transition hover:bg-red-50" style={{ minHeight: 0, minWidth: 0 }}>
             <Icon name="close" className="h-[18px] w-[18px]" />
           </button>
         </header>

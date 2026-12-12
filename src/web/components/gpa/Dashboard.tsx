@@ -248,7 +248,7 @@ export default function Dashboard({
               className="absolute top-0 right-0 inline-flex items-center justify-center rounded-full border border-gray-200 bg-white text-[13px] leading-none text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer"
               title="Delete semester"
             >
-              ×
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
             </button>
           </div>
         ))}

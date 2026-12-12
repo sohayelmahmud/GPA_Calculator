@@ -49,7 +49,7 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     case 'chevron':
       return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'close':
-      return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
+      return <svg {...common} strokeWidth={3} className={`${className} text-red-600`}><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case 'download':
       return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
     case 'star':

@@ -370,7 +370,7 @@ export function DetailedCourseCard({
                             deleteMark(mark.id);
                           }}
                         >
-                          ✕
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
                         </button>
                       </div>
                       {markErrors[mark.id] && (
@@ -559,7 +559,7 @@ export function DetailedCourseCard({
                     setImportWarnings([]);
                   }}
                 >
-                  ✕
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
                 </button>
               </div>
               <textarea
