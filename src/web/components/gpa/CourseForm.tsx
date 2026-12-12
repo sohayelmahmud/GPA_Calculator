@@ -96,6 +96,7 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
     () => cachedCoursesByProgram.get(courseCacheKey) ?? fallbackCourses(courseProgram),
   );
   const [presetError, setPresetError] = useState('');
+  const [formError, setFormError] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -180,12 +181,27 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
     courseLabCredits: number,
   ) => {
     const trimmedName = courseName.trim();
-    if (!trimmedName) return;
-    if (!Number.isInteger(courseCredits) || courseCredits < 0) return;
-    if (courseHasLab) {
-      if (!Number.isInteger(courseTheoryCredits) || !Number.isInteger(courseLabCredits)) return;
-      if (courseTheoryCredits + courseLabCredits !== courseCredits) return;
+    if (!trimmedName) {
+      setFormError('Enter a course name.');
+      return;
     }
+    if (!Number.isInteger(courseCredits) || courseCredits < 0) {
+      setFormError('Total credits must be a whole number, 0 or more.');
+      return;
+    }
+    if (courseHasLab) {
+      if (!Number.isInteger(courseTheoryCredits) || !Number.isInteger(courseLabCredits)) {
+        setFormError('Theory and lab credits must be whole numbers.');
+        return;
+      }
+      if (courseTheoryCredits + courseLabCredits !== courseCredits) {
+        setFormError(
+          `Theory + lab credits must add up to the total credits (${courseTheoryCredits} + ${courseLabCredits} ≠ ${courseCredits}).`,
+        );
+        return;
+      }
+    }
+    setFormError('');
     const scheme: GradingScheme = {
       theory: theoryScheme,
       ...(courseHasLab ? { lab: labScheme } : {}),
@@ -403,6 +419,12 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
           onChange={setLabScheme}
           presets={[{ label: 'Standard Lab', value: { ...SCHEME_PRESETS.standardLab } }]}
         />
+      )}
+
+      {formError && (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+          {formError}
+        </p>
       )}
 
       <div className="flex gap-2 pt-2">
