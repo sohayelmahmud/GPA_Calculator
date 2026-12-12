@@ -6,7 +6,7 @@ Live exploration 12 Dec 2026, then full source read of the `studenthub` branch. 
 
 - Vite + React 19 + TypeScript + Tailwind 4, React Router 7. Single Cloudflare Worker (Hono 4) serving SPA assets + `/api/*`. D1 (`gpa-db`) with hand-written SQL — no ORM, despite IDEA.md mentioning Drizzle. Hand-rolled auth (PBKDF2 + sessions table) — no Better Auth. Dependencies are minimal: hono, react, react-dom, react-router-dom, uuid, zod.
 - Zod validates API input. `parseJsonResponse` pattern in `src/web/lib/studentHubApi.ts` standardises safe JSON handling; non-2xx is never treated as success there. Other fetch sites (App.tsx session check, CourseForm catalogue) hand-roll equivalents.
-- Numbers are plain floats (REAL), rounded only for display — deliberate design decision in `docs/IDEA.md`. Grade-scale float artefacts (3.660000085830689) are a display/input rounding fix, not a storage change. (An earlier draft of this report suggested integer hundredths; withdrawn — it conflicts with the design.)
+- Numbers are plain floats (REAL), rounded only for display — deliberate design decision in `docs/IDEA.md`. Grade-scale float artefacts were checked with test data 12 Dec 2026 and are not user-facing (float64 round-trips clean, displays already `toFixed(2)`); no fix needed. (An earlier draft of this report suggested integer hundredths; withdrawn — it conflicts with the design.)
 
 ## Data model
 

@@ -45,7 +45,7 @@ Found live 12 Dec 2026 (guest + test account), then located in the `studenthub` 
 - Duplicate course in one GPA semester is allowed with no warning (live-verified). No unique check in UI, API (`POST /api/courses`), or schema.
 - Edit-course suggestion dropdown auto-opens and overlaps fields; bottom nav overlaps form fields while scrolling.
 - Nested buttons inside expandable course rows (invalid HTML / accessibility).
-- Grade Scale values show float artefacts (3.660000085830689) in underlying data. By design numbers are plain floats (IDEA.md) — fix is rounding at display/input boundaries, not storage change.
+- ~~Grade Scale values show float artefacts (3.660000085830689)~~ — checked with test data 12 Dec 2026 at Jim's request: NOT a user-facing problem, no fix made. JS/SQLite-REAL/JSON round-trips of 3.66 all stay `3.66`; every display path already uses `toFixed(2)`/`round2`; GradeScaleView input value renders `3.66`. The artefact value matches float32 (`Math.fround(3.66)`), which nothing in this stack uses.
 
 ## Auth
 

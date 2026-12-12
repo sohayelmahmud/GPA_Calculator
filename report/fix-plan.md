@@ -11,7 +11,7 @@ Small pieces, one commit each, on `muse/studenthub-fixes`. Jim reviews and merge
 5. ~~Cache `ensureProgramSchedule`~~ Done 12 Dec 2026, commit `d3762e5`. Cache `ensureProgramSchedule` per isolate after first success.
 6. ~~CourseForm:~~ Done 12 Dec 2026, commit `8ffae9a`. CourseForm: inline error message instead of silent validation return.
 7. ~~Teacher info:~~ Done 12 Dec 2026, commit `4ed4736`. Teacher info: count from slots-derived courses so header matches entries; strip Dr/Mr/Ms from avatar initial.
-8. Grade-scale display rounding (float artefacts) at input/display boundary.
+8. ~~Grade-scale display rounding (float artefacts) at input/display boundary.~~ Checked 12 Dec 2026 with test data: not a real problem, no code change. See bugs.md.
 9. Sign-out confirmation.
 10. Grade-calc unit tests from the IDEA.md test case + provisional/pass-separately cases; add `test` script.
 
