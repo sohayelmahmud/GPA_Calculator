@@ -1,5 +1,6 @@
 export type Env = {
     gpa_db: D1Database;
+    PAPERS?: KVNamespace;
     ASSETS: Fetcher;
     BREVO_API_KEY?: string;
     BREVO_SENDER_EMAIL: string;

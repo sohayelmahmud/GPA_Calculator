@@ -20,7 +20,7 @@
 	],
 	"kv_namespaces": [
 		{
-			"binding": "studenthub_papers",
+			"binding": "PAPERS",
 			"id": "4f14daab50284ad4a37c85ba864c75b5",
 			"remote": true
 		}

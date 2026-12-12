@@ -15,6 +15,7 @@ const PUBLIC_API_PREFIXES = [
     '/api/studenthub/schedule',
     '/api/studenthub/availability',
     '/api/studenthub/exams',
+    '/api/studenthub/papers',
 ];
 
 export const requireAuth = createMiddleware<AppContext>(async (c, next) => {

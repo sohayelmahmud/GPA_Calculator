@@ -15,6 +15,9 @@ import {
   cacheStudentHubSchedule,
   fetchRemovedCourseCodes,
   fetchStudentHubExams,
+  fetchStudentHubPapers,
+  type StudentHubPaper,
+  type StudentHubPaperCourse,
   fetchStudentHubSchedule,
   getDroppedCoursesStorageKey,
   getStoredFlag,
@@ -126,6 +129,8 @@ export default function StudentHub({
   const [availabilityError, setAvailabilityError] = useState('');
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
+  const [papers, setPapers] = useState<StudentHubPaper[]>([]);
+  const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -309,6 +314,27 @@ export default function StudentHub({
       .catch(() => { if (!cancelled) setExams([]); });
     return () => { cancelled = true; };
   }, [currentProgram, currentSemester, currentSection]);
+
+  const myCourseCodes = schedule.courses
+    .map((course) => course.code.toUpperCase())
+    .filter((code) => !droppedCourseSet.has(code));
+  const myCourseCodesKey = myCourseCodes.join(',');
+  useEffect(() => {
+    if (!myCourseCodesKey) return;
+    let cancelled = false;
+    void fetchStudentHubPapers(myCourseCodesKey.split(','))
+      .then((result) => {
+        if (cancelled) return;
+        setPapers(result.papers);
+        setPaperCourses(result.allCourses);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPapers([]);
+        setPaperCourses([]);
+      });
+    return () => { cancelled = true; };
+  }, [myCourseCodesKey]);
 
   const removedCourses = schedule.courses.filter((course) => droppedCourseSet.has(course.code.toUpperCase()));
 
@@ -706,6 +732,9 @@ export default function StudentHub({
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
+          papers={papers}
+          paperCourses={paperCourses}
+          myCourseCodes={myCourseCodes}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />
       )}
