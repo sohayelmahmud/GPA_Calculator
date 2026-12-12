@@ -148,7 +148,7 @@ export default function TodayTab({
         <button type="button" aria-label="Toggle dark mode" title="Dark mode"
           onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
           className="flex h-9 w-9 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-sm text-[#344054] shadow-2xs">
-          {mode === 'dark' ? '☀' : '☾'}
+          <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[18px] w-[18px]" />
         </button>
         <button
           type="button"
