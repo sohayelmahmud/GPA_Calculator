@@ -33,7 +33,9 @@ export default function TeacherInfoPage({
     slotsByTeacher.set(teacher, [...(slotsByTeacher.get(teacher) ?? []), slot]);
   }
   const teacherNames = [...slotsByTeacher.keys()];
-  const courseCount = schedule.courses.length;
+  // Count from slots, same source as the teacher list below —
+  // schedule.courses can be empty on the legacy path while slots exist.
+  const courseCount = new Set(schedule.slots.map((slot) => slot.course_code)).size;
 
   return (
     <main className="min-h-[calc(100vh-48px)]">
@@ -70,7 +72,7 @@ export default function TeacherInfoPage({
                   className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition hover:bg-[#fafbf9]"
                 >
                   <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-sm font-semibold ${badgeStyles[index % badgeStyles.length]}`}>
-                    {teacher.slice(0, 1).toUpperCase()}
+                    {teacher.replace(/^(dr|mr|mrs|ms|miss|prof)\.?\s+/i, '').slice(0, 1).toUpperCase()}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-[#172235]">{teacher}</span>
