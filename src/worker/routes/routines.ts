@@ -486,7 +486,12 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         if (addedOption) groups.push({ option: addedOption, status: 'added' });
     }
 
-    const visibleGroups = needsSection ? options : groups.map((group) => group.option);
+    // No section chosen yet: no courses are "yours" yet. Returning every
+    // option here made You/Visible list the whole catalogue. Dropped
+    // courses are excluded too, matching slots.
+    const visibleGroups = needsSection
+        ? []
+        : groups.filter((group) => group.status !== 'dropped').map((group) => group.option);
     const courses = new Map<string, ReturnType<typeof makeCourse>>();
     for (const option of visibleGroups) courses.set(option.courseCode, makeCourse(option));
 
