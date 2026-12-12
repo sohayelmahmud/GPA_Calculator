@@ -14,18 +14,6 @@ import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import VisibleCoursesPage from './VisibleCoursesPage';
 
-function isStandaloneMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  const standaloneDisplay = window.matchMedia('(display-mode: standalone)').matches;
-  const iosStandalone = Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-  return standaloneDisplay || iosStandalone;
-}
-
-function isMobilePhoneDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  return /Android|iPhone|iPod/i.test(navigator.userAgent);
-}
-
 export default function YouTab({
   user,
   data,
@@ -56,9 +44,6 @@ export default function YouTab({
   sectionChoices,
   availabilityLoading,
   availabilityError,
-  canPromptInstall = false,
-  appInstalled = false,
-  onInstallApp,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -95,12 +80,8 @@ export default function YouTab({
   sectionChoices: RoutineSectionChoice[];
   availabilityLoading: boolean;
   availabilityError: string;
-  canPromptInstall?: boolean;
-  appInstalled?: boolean;
-  onInstallApp?: () => Promise<boolean>;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
-  const [showInstallHint, setShowInstallHint] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const routeState =
@@ -135,18 +116,18 @@ export default function YouTab({
   const shouldShowPhoneInstallCard =
     isMobilePhoneDevice() && !isStandaloneMode() && !appInstalled;
 
+  function openSubpage(page: 'teachers' | 'courses' | 'settings') {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
+    });
+  }
+
   async function handlePhoneInstallClick() {
     if (canPromptInstall && onInstallApp) {
       const triggered = await onInstallApp();
       if (triggered) return;
     }
     setShowInstallHint((prev) => !prev);
-  }
-
-  function openSubpage(page: 'teachers' | 'courses' | 'settings') {
-    navigate(`${location.pathname}${location.search}${location.hash}`, {
-      state: { ...routeState, activeTab: 'You', studentHubYouPage: page },
-    });
   }
 
   if (activeSubpage === 'teachers') {
@@ -368,31 +349,6 @@ export default function YouTab({
           </Link>
         )}
       </Card>
-
-      {shouldShowPhoneInstallCard && (
-        <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#172235]">Install app on phone</p>
-              <p className="mt-0.5 text-xs text-[#667085]">
-                Add to home screen for faster access and offline timetable.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handlePhoneInstallClick}
-              className="shrink-0 rounded-lg bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958]"
-            >
-              {canPromptInstall ? 'Install' : showInstallHint ? 'Hide steps' : 'Install'}
-            </button>
-          </div>
-          {showInstallHint && (
-            <p className="mt-2.5 border-t border-[#eef0ec] pt-2.5 text-xs leading-relaxed text-[#5e6876]">
-              Open browser menu (⋮ or Share) and tap <strong>Add to Home screen</strong> / <strong>Install app</strong>.
-            </p>
-          )}
-        </div>
-      )}
 
       <div className="mt-2.5 grid grid-cols-2 gap-2.5">
         <button
