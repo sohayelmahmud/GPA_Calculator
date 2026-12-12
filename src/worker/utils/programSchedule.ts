@@ -1,4 +1,19 @@
-export async function ensureProgramSchedule(db: D1Database): Promise<void> {
+// Cached per isolate: the DDL below only needs to run once per worker
+// instance, not on every request. Cleared on failure so the next
+// request retries instead of caching a broken state.
+let ensurePromise: Promise<void> | null = null;
+
+export function ensureProgramSchedule(db: D1Database): Promise<void> {
+    if (!ensurePromise) {
+        ensurePromise = runEnsureProgramSchedule(db).catch((error) => {
+            ensurePromise = null;
+            throw error;
+        });
+    }
+    return ensurePromise;
+}
+
+async function runEnsureProgramSchedule(db: D1Database): Promise<void> {
     await db.prepare(`CREATE TABLE IF NOT EXISTS course_templates (
         id TEXT PRIMARY KEY,
         program TEXT NOT NULL,

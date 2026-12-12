@@ -416,7 +416,6 @@ export default function Auth({ onAuthenticated }: Props) {
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
-                    minLength={8}
                     maxLength={128}
                     required
                     className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"

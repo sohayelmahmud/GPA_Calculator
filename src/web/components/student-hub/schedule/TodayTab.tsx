@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
-import { Card, Icon } from '../shared';
+import { Card, Icon, titleCaseName } from '../shared';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -68,6 +68,7 @@ export default function TodayTab({
   scheduleError: string;
   onOpenTimetable: () => void;
 }) {
+  const [showNotifications, setShowNotifications] = useState(false);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -110,7 +111,7 @@ export default function TodayTab({
       <header className="mb-2.5 flex items-center justify-between">
         <div>
           <p className="text-xs font-medium text-[#667085]">
-            {greeting}, {name?.trim().split(/\s+/)[0] || 'Student'}
+            {greeting}, {name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}
           </p>
           <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
             {today}
@@ -119,12 +120,20 @@ export default function TodayTab({
         <button
           type="button"
           aria-label="Notifications"
+          aria-expanded={showNotifications}
           title="No new notifications"
+          onClick={() => setShowNotifications((prev) => !prev)}
           className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#e4e6e1] bg-white text-[#344054] shadow-2xs"
         >
           <Icon name="bell" />
         </button>
       </header>
+
+      {showNotifications && (
+        <p className="mb-2.5 rounded-lg border border-[#e6e8e3] bg-white px-3 py-2.5 text-center text-sm text-[#667085]">
+          No notifications yet.
+        </p>
+      )}
 
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
         <div className="relative">

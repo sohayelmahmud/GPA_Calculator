@@ -109,7 +109,7 @@ export function PreviousSemesterCard({
         </div>
       ) : (
         <button type="button" className="mt-3 text-sm text-indigo-600" onClick={() => setShowForm(true)}>
-          + Add previous SGPA
+          + Add previous semester
         </button>
       )}
     </div>
@@ -161,7 +161,7 @@ export function GpaSummaryCard({
             </p>
             <p className="mt-0.5 text-lg font-bold leading-tight sm:text-xl">{stat.value}</p>
             <p className="mt-0.5 min-h-4 whitespace-nowrap text-xs leading-4 text-gray-600">
-              {stat.credits !== null ? `${stat.credits} cr` : '—'}
+              {stat.credits !== null ? `${stat.credits} cr` : ''}
             </p>
             {stat.provisional ? (
               <span className="mt-1 whitespace-nowrap rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] leading-3 text-amber-800">

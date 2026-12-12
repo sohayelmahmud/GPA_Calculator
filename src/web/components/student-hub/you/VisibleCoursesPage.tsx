@@ -56,7 +56,7 @@ export default function VisibleCoursesPage({
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#172235]">{course.code} - {course.name}</p>
-                      <p className="mt-1 text-xs text-[#667085]">{course.credits} credits · {course.has_lab ? 'Lecture + Lab' : 'Lecture'}</p>
+                      <p className="mt-1 text-xs text-[#667085]">{course.credits} credit{course.credits === 1 ? '' : 's'} · {course.has_lab ? 'Lecture + Lab' : 'Lecture'}</p>
                     </div>
                     <button
                       type="button"

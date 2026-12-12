@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { DEFAULT_GRADE_SCALE } from '../../shared/types';
 import type { AppContext } from '../types';
@@ -653,9 +652,3 @@ academicRoutes.get('/api/export', async (c) => {
     });
 });
 
-academicRoutes.delete('/api/account', async (c) => {
-    const user = c.get('user');
-    await c.env.gpa_db.prepare('DELETE FROM users WHERE id = ?').bind(user.id).run();
-    deleteCookie(c, 'session_id', { path: '/' });
-    return c.json({ ok: true });
-});
