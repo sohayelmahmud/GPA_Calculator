@@ -70,16 +70,17 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
     });
 });
 
-const ADMIN_EMAILS = ['sohayelmahmud612@gmail.com', 'sohayel7461@gmail.com'];
+function isAdmin(c: { env: { ADMIN_EMAILS?: string }; get: (k: 'user') => { email: string | null } }): boolean {
+    const allowed = (c.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const email = c.get('user')?.email?.toLowerCase();
+    return Boolean(email && allowed.includes(email));
+}
 const uploadPattern = /^([A-Z]{2,4}\d{3}[A-Z]?)-([A-Z]{2}\d{2})-([A-Za-z]+\d?)(?:-([A-Za-z]+\d?))?\.pdf$/i;
 
 // POST /api/admin/papers/upload (multipart, field "files") — owner only.
 // Filename carries the metadata: CODE-TERM-TYPE[-Suffix].pdf
 paperRoutes.post('/api/admin/papers/upload', async (c) => {
-    const user = c.get('user');
-    if (!user?.email || !ADMIN_EMAILS.includes(user.email.toLowerCase())) {
-        return c.json({ error: 'Forbidden' }, 403);
-    }
+    if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
     if (!c.env.PAPERS) return c.json({ error: 'Papers storage not configured' }, 503);
     const form = await c.req.formData();
     const files = form.getAll('files').filter((f): f is File => f instanceof File);
@@ -118,12 +119,13 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
 
 // GET /api/admin/papers/usage — owner only, total stored size
 paperRoutes.get('/api/admin/papers/usage', async (c) => {
-    const user = c.get('user');
-    if (!user?.email || !ADMIN_EMAILS.includes(user.email.toLowerCase())) {
-        return c.json({ error: 'Forbidden' }, 403);
-    }
+    if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
     const row = await c.env.gpa_db
         .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes FROM papers')
         .first<{ n: number; bytes: number }>();
     return c.json({ count: row?.n ?? 0, bytes: row?.bytes ?? 0 });
 });
+
+
+// GET /api/admin/whoami — tells the client whether to show admin UI
+paperRoutes.get('/api/admin/whoami', async (c) => c.json({ isAdmin: isAdmin(c) }));
