@@ -85,27 +85,20 @@ export default function TodayTab({
 
   const heroSlot = activeSlot ?? nextSlot;
 
-  // No class left today: preview the next class this week instead of
-  // a bare "NO CLASSES" (which read as if today had none at all).
-  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  // No class left today: at night (8pm onwards) preview tomorrow's
+  // first class. Otherwise keep the plain "NO CLASSES" hero, and if
+  // tomorrow has no class it stays "NO CLASSES" all night.
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const todayIndex = (new Date().getDay() + 6) % 7; // Mon=0 … Sun=6
-  const upcomingSlot = heroSlot
+  const tomorrowName = weekDays[(todayIndex + 1) % 7];
+  const isNight = nowMinutes >= 20 * 60;
+  const upcomingSlot = heroSlot || !isNight
     ? undefined
     : schedule.slots
-        .map((slot) => {
-          const dayIndex = weekDays.indexOf(slot.day_of_week);
-          const startMins = parseMinutes(slot.start_time) ?? 0;
-          let dayOffset = (dayIndex - todayIndex + 7) % 7;
-          if (dayOffset === 0 && startMins <= nowMinutes) dayOffset = 7;
-          return { slot, dayOffset, startMins };
-        })
-        .filter((item) => item.dayOffset > 0)
-        .sort((a, b) => a.dayOffset - b.dayOffset || a.startMins - b.startMins)[0];
-  const upcomingLabel = upcomingSlot
-    ? upcomingSlot.dayOffset === 1
-      ? 'Tomorrow'
-      : upcomingSlot.slot.day_of_week
-    : '';
+        .filter((slot) => slot.day_of_week === tomorrowName)
+        .map((slot) => ({ slot, startMins: parseMinutes(slot.start_time) ?? 0 }))
+        .sort((a, b) => a.startMins - b.startMins)[0];
+  const upcomingLabel = upcomingSlot ? 'Tomorrow' : '';
   const heroMetaTypography = 'text-xs font-bold';
 
   const restSlots = remainingSlots.filter(
