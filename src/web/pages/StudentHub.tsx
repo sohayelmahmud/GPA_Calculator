@@ -122,6 +122,7 @@ export default function StudentHub({
   }>({ key: '', semesters: [], sectionChoices: [] });
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -241,7 +242,6 @@ export default function StudentHub({
         if (!cancelled) {
           console.error('Unable to load timetable sections:', error);
           setAvailabilityError('Could not load semesters/sections. Check your connection and try again.');
-          setProfileAvailability({ key, semesters: [], sectionChoices: [] });
         }
       })
       .finally(() => {
@@ -250,7 +250,7 @@ export default function StudentHub({
     return () => {
       cancelled = true;
     };
-  }, [academicProfile.program, academicProfile.semester]);
+  }, [academicProfile.program, academicProfile.semester, availabilityRetry]);
 
   const hour = new Date().getHours();
   const greeting =
@@ -747,6 +747,7 @@ export default function StudentHub({
           }
           availabilityLoading={availabilityLoading}
           availabilityError={availabilityError}
+          onRetryAvailability={() => setAvailabilityRetry((n) => n + 1)}
           editing={editingAcademicProfile}
           academicProfile={academicProfile}
           saving={savingAcademicProfile}
