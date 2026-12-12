@@ -468,7 +468,11 @@ export default function StudentHub({
   const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
   const todaySlots = visibleSchedule.slots
     .filter((slot) => slot.day_of_week === todayDay)
-    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    .sort((a, b) => {
+      const [ah, am] = a.start_time.split(':').map(Number);
+      const [bh, bm] = b.start_time.split(':').map(Number);
+      return ah * 60 + am - (bh * 60 + bm);
+    });
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const activeSlot = todaySlots.find((slot) => {
     const [startHour, startMinute] = slot.start_time.split(':').map(Number);

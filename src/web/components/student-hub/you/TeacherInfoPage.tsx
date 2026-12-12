@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon } from '../shared';
+import { formatStudentHubTime } from '@/lib/studentHubApi';
 
 const badgeStyles = [
   'bg-[#e8edf7] text-[#16336d]',
@@ -29,13 +30,16 @@ export default function TeacherInfoPage({
   const slotsByTeacher = new Map<string, RoutineSlot[]>();
   for (const slot of schedule.slots) {
     const teacher = slot.teacher_name;
-    if (!teacher) continue;
+    // Hybrid courses carry teacher_name "HYBRID" — a mode, not a person.
+    if (!teacher || teacher.trim().toUpperCase() === 'HYBRID') continue;
     slotsByTeacher.set(teacher, [...(slotsByTeacher.get(teacher) ?? []), slot]);
   }
   const teacherNames = [...slotsByTeacher.keys()];
-  // Count from slots, same source as the teacher list below —
-  // schedule.courses can be empty on the legacy path while slots exist.
-  const courseCount = new Set(schedule.slots.map((slot) => slot.course_code)).size;
+  const hybridCourses = [...new Set(
+    schedule.slots
+      .filter((slot) => slot.teacher_name?.trim().toUpperCase() === 'HYBRID')
+      .map((slot) => getCourseTitle(slot, schedule)),
+  )];
 
   return (
     <main className="min-h-[calc(100vh-48px)]">
@@ -45,7 +49,7 @@ export default function TeacherInfoPage({
         </button>
         <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Teacher info</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">{courseCount} {courseCount === 1 ? 'course' : 'courses'}</p>
+          <p className="mt-0.5 text-sm text-[#667085]">{teacherNames.length} {teacherNames.length === 1 ? 'teacher' : 'teachers'}{hybridCourses.length ? ` · ${hybridCourses.join(', ')} (hybrid)` : ''}</p>
         </div>
       </header>
 
@@ -76,7 +80,11 @@ export default function TeacherInfoPage({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-[#172235]">{teacher}</span>
-                    <span className="mt-1 block truncate text-xs text-[#667085]">{courseTitles.join(', ') || 'No course listed'}</span>
+                    <span className="mt-1 block text-xs text-[#667085]">
+                      {courseTitles.length ? courseTitles.map((title) => (
+                        <span key={title} className="block truncate">{title}</span>
+                      )) : 'No course listed'}
+                    </span>
                   </span>
                   <Icon name="arrow" className={`h-4 w-4 shrink-0 text-[#667085] transition-transform duration-150 ease-out ${expanded ? 'rotate-90' : ''}`} />
                 </button>
@@ -99,8 +107,12 @@ export default function TeacherInfoPage({
                               <span className="font-medium text-[#344054]">{day}</span>
                               <span className="text-right text-[#667085]">
                                 {(classesByDay.get(day) ?? [])
-                                  .sort((a, b) => a.start_time.localeCompare(b.start_time))
-                                  .map((slot) => `${slot.start_time}–${slot.end_time}`)
+                                  .sort((a, b) => {
+                                    const [ah, am] = a.start_time.split(':').map(Number);
+                                    const [bh, bm] = b.start_time.split(':').map(Number);
+                                    return ah * 60 + am - (bh * 60 + bm);
+                                  })
+                                  .map((slot) => `${formatStudentHubTime(slot.start_time)}–${formatStudentHubTime(slot.end_time)}`)
                                   .join(', ')}
                               </span>
                             </li>

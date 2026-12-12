@@ -23,7 +23,7 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
         </header>
         <main className="gpa-calculator px-4 pb-32 pt-5 sm:px-6">{children}</main>
       </div>
-      <StudentHubNavigation activeTab="Explore" onTabSelect={selectTab} />
+      <StudentHubNavigation activeTab={null} onTabSelect={selectTab} />
     </div>
   );
 }

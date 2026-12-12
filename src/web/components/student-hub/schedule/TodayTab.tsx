@@ -84,13 +84,35 @@ export default function TodayTab({
   }, []);
 
   const heroSlot = activeSlot ?? nextSlot;
+
+  // No class left today: preview the next class this week instead of
+  // a bare "NO CLASSES" (which read as if today had none at all).
+  const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const todayIndex = (new Date().getDay() + 6) % 7; // Mon=0 … Sun=6
+  const upcomingSlot = heroSlot
+    ? undefined
+    : schedule.slots
+        .map((slot) => {
+          const dayIndex = weekDays.indexOf(slot.day_of_week);
+          const startMins = parseMinutes(slot.start_time) ?? 0;
+          let dayOffset = (dayIndex - todayIndex + 7) % 7;
+          if (dayOffset === 0 && startMins <= nowMinutes) dayOffset = 7;
+          return { slot, dayOffset, startMins };
+        })
+        .filter((item) => item.dayOffset > 0)
+        .sort((a, b) => a.dayOffset - b.dayOffset || a.startMins - b.startMins)[0];
+  const upcomingLabel = upcomingSlot
+    ? upcomingSlot.dayOffset === 1
+      ? 'Tomorrow'
+      : upcomingSlot.slot.day_of_week
+    : '';
   const heroMetaTypography = 'text-xs font-bold';
 
   const restSlots = remainingSlots.filter(
     (slot) => slot.id !== nextSlot?.id && slot.id !== activeSlot?.id
   );
 
-  let heroStatusBadge = 'NO CLASSES';
+  let heroStatusBadge = upcomingSlot ? `NEXT CLASS · ${upcomingLabel.toUpperCase()}` : 'NO CLASSES';
   if (heroSlot) {
     const startMins = parseMinutes(heroSlot.start_time);
     const endMins = parseMinutes(heroSlot.end_time);
@@ -142,7 +164,11 @@ export default function TodayTab({
               {heroStatusBadge}
             </span>
             <span className={`${heroMetaTypography} text-white`}>
-              {heroSlot ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time) : 'Today'}
+              {heroSlot
+                ? formatHeroTimeRange(heroSlot.start_time, heroSlot.end_time)
+                : upcomingSlot
+                  ? formatHeroTimeRange(upcomingSlot.slot.start_time, upcomingSlot.slot.end_time)
+                  : 'Today'}
             </span>
           </div>
 
@@ -172,11 +198,25 @@ export default function TodayTab({
           ) : (
             <div className="mt-2">
               <h2 className="text-base font-semibold">
-                {scheduleLoading ? 'Loading your schedule…' : 'You’re all caught up'}
+                {scheduleLoading
+                  ? 'Loading your schedule…'
+                  : upcomingSlot
+                    ? `${upcomingSlot.slot.course_code} - ${
+                        upcomingSlot.slot.course?.name ??
+                        schedule.courses.find((course) => course.code === upcomingSlot.slot.course_code)?.name ??
+                        'Class'
+                      }`
+                    : 'You’re all caught up'}
               </h2>
               <p className="mt-1 text-xs text-white/75">
                 {scheduleError ||
-                  (todaySlots.length ? 'No classes remain today.' : 'No classes scheduled for today.')}
+                  (upcomingSlot
+                    ? `${todaySlots.length ? 'No classes remain today. ' : ''}Next: ${upcomingLabel}${
+                        upcomingSlot.slot.room ? ` · ${upcomingSlot.slot.room}` : ''
+                      }${upcomingSlot.slot.teacher_name ? ` · ${upcomingSlot.slot.teacher_name}` : ''}`
+                    : todaySlots.length
+                      ? 'No classes remain today.'
+                      : 'No classes scheduled for today.')}
               </p>
             </div>
           )}
