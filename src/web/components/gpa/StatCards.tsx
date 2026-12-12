@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { PreviousSemester } from '@shared/types';
+import { validatePreviousSemester } from '@shared/previousSemester';
 
 export function PreviousSemesterCard({
   previousSemesters,
@@ -13,24 +14,22 @@ export function PreviousSemesterCard({
   const [name, setName] = useState('');
   const [credits, setCredits] = useState('');
   const [sgpa, setSgpa] = useState('');
+  const [formError, setFormError] = useState('');
 
   const addPreviousSemester = () => {
-    const creditValue = Number(credits);
-    const sgpaValue = Number(sgpa);
-    if (
-      !Number.isInteger(creditValue) ||
-      creditValue <= 0 ||
-      !Number.isFinite(sgpaValue) ||
-      sgpaValue < 0
-    ) return;
-
+    const validation = validatePreviousSemester(credits, sgpa);
+    if (!validation.ok) {
+      setFormError(validation.error);
+      return;
+    }
+    setFormError('');
     updatePreviousSemesters([
       ...previousSemesters,
       {
         id: uuidv4(),
         name: name.trim(),
-        credits: creditValue,
-        sgpa: sgpaValue,
+        credits: validation.credits,
+        sgpa: validation.sgpa,
       },
     ]);
     setName('');
@@ -98,6 +97,9 @@ export function PreviousSemesterCard({
               className="min-w-0 rounded-md border px-2 py-1 text-sm"
             />
           </div>
+          {formError && (
+            <p role="alert" className="text-xs text-red-600">{formError}</p>
+          )}
           <div className="flex gap-2">
             <button type="button" className="text-sm text-indigo-600" onClick={addPreviousSemester}>
               Add

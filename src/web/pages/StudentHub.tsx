@@ -120,13 +120,17 @@ export default function StudentHub({
     sectionChoices: RoutineSectionChoice[];
   }>({ key: '', semesters: [], sectionChoices: [] });
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     if (editingAcademicProfile) return;
-    const currentProfile = user ?? localAcademicProfile;
+    // Same source the schedule uses: saved user profile if complete,
+    // otherwise the local profile. A signed-in user with no saved
+    // programme used to see a blank form over a working timetable.
+    const currentProfile = user?.program && user.semester ? user : localAcademicProfile;
     setAcademicProfile({
       program: currentProfile?.program ?? '',
       semester: currentProfile?.semester ? String(currentProfile.semester) : '',
@@ -163,7 +167,10 @@ export default function StudentHub({
         setHasConfiguredAvailability(programs.length > 0);
       })
       .catch((error: unknown) => {
-        if (!cancelled) console.error('Unable to load timetable program availability:', error);
+        if (!cancelled) {
+          console.error('Unable to load timetable program availability:', error);
+          setAvailabilityError('Could not load programmes. Check your connection and reopen this tab.');
+        }
       });
     return () => {
       cancelled = true;
@@ -182,6 +189,7 @@ export default function StudentHub({
     const key = `${academicProfile.program}-${validSemester ?? ''}`;
     let cancelled = false;
     setAvailabilityLoading(true);
+    setAvailabilityError('');
     void fetchStudentHubAvailability(academicProfile.program, validSemester)
       .then((availability) => {
         if (cancelled) return;
@@ -201,7 +209,7 @@ export default function StudentHub({
               || current.semester !== academicProfile.semester
             ) return current;
             if (availability.sectionChoices.length === 1) {
-              return { ...current, section: availability.sectionChoices[0].section ?? '' };
+              return { ...current, section: availability.sectionChoices[0].section ?? NULL_SECTION_SELECTION };
             }
             if (
               !availability.sectionChoices.some(
@@ -221,6 +229,7 @@ export default function StudentHub({
       .catch((error: unknown) => {
         if (!cancelled) {
           console.error('Unable to load timetable sections:', error);
+          setAvailabilityError('Could not load semesters/sections. Check your connection and try again.');
           setProfileAvailability({ key, semesters: [], sectionChoices: [] });
         }
       })
@@ -363,8 +372,14 @@ export default function StudentHub({
           );
           return;
         }
+        const localCodesAtFetchStart = loadDroppedCourseCodes(droppedCoursesStorageKey);
+        await droppedCourseSyncRef.current;
         const serverCodes = await fetchRemovedCourseCodes();
-        if (cancelled || hasPendingDroppedCourseSync(droppedCoursesStorageKey)) return;
+        if (
+          cancelled
+          || hasPendingDroppedCourseSync(droppedCoursesStorageKey)
+          || JSON.stringify(loadDroppedCourseCodes(droppedCoursesStorageKey)) !== JSON.stringify(localCodesAtFetchStart)
+        ) return;
         saveDroppedCourseCodes(droppedCoursesStorageKey, serverCodes);
         setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: serverCodes });
       } catch (error) {
@@ -447,8 +462,10 @@ export default function StudentHub({
     const [hour, minute] = slot.start_time.split(':').map(Number);
     return hour * 60 + minute > nowMinutes;
   });
+  // End time, not start: a second class already running alongside the
+  // hero class must still appear in "Rest of today".
   const remainingSlots = todaySlots.filter((slot) => {
-    const [hour, minute] = slot.start_time.split(':').map(Number);
+    const [hour, minute] = slot.end_time.split(':').map(Number);
     return hour * 60 + minute > nowMinutes;
   });
 
@@ -504,6 +521,11 @@ export default function StudentHub({
 
   const saveAcademicProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (activeSectionChoices.length > 0 && !academicProfile.section) {
+      setAcademicProfileError('Please select your section.');
+      return;
+    }
 
     setSavingAcademicProfile(true);
     setAcademicProfileError('');
@@ -601,7 +623,7 @@ export default function StudentHub({
   };
 
   const applyRoutineOption = async (
-    action: 'add' | 'edit' | 'drop',
+    action: 'add' | 'edit' | 'drop' | 'restore',
     courseCode: string,
     optionId?: string,
   ) => {
@@ -625,7 +647,7 @@ export default function StudentHub({
     if (!currentProgram || !currentSemester) {
       throw new Error('Choose a program and semester before resetting the timetable.');
     }
-    await resetRoutineOverrides(currentProgram, currentSemester);
+    await resetRoutineOverrides(currentProgram, currentSemester, currentSection ?? null);
     await refreshScheduleAfterRoutineChange();
   };
 
@@ -660,6 +682,7 @@ export default function StudentHub({
           canEdit={Boolean(user)}
           onApplyRoutineOption={applyRoutineOption}
           onDropRoutineGroup={(courseCode) => applyRoutineOption('drop', courseCode)}
+          onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
         />
       )}
@@ -699,6 +722,7 @@ export default function StudentHub({
               : []
           }
           availabilityLoading={availabilityLoading}
+          availabilityError={availabilityError}
           editing={editingAcademicProfile}
           academicProfile={academicProfile}
           saving={savingAcademicProfile}

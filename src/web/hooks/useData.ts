@@ -74,19 +74,60 @@ function createEmptyData(): AppData {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+// Drop malformed elements instead of white-screening the GPA tab on
+// every load: one bad stored record must not lock a student out.
 function normalizeAppData(raw: string | null): AppData | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as Partial<AppData>;
+    const semesters = (Array.isArray(parsed.semesters) ? parsed.semesters : []).filter(
+      (semester) => isRecord(semester) && typeof semester.id === 'string' && typeof semester.name === 'string',
+    );
+    const courses = (Array.isArray(parsed.courses) ? parsed.courses : []).filter(
+      (course) =>
+        isRecord(course)
+        && typeof course.id === 'string'
+        && typeof course.semester_id === 'string'
+        && typeof course.name === 'string'
+        && isFiniteNumber(course.credits)
+        && isRecord(course.scheme)
+        && isRecord(course.scheme.theory),
+    );
+    const marks = (Array.isArray(parsed.marks) ? parsed.marks : []).filter(
+      (mark) =>
+        isRecord(mark)
+        && typeof mark.id === 'string'
+        && typeof mark.course_id === 'string'
+        && isFiniteNumber(mark.max)
+        && (mark.obtained === null || isFiniteNumber(mark.obtained)),
+    );
+    const gradeScale = (Array.isArray(parsed.gradeScale) ? parsed.gradeScale : []).filter(
+      (entry) =>
+        isRecord(entry)
+        && isFiniteNumber(entry.min_percent)
+        && isFiniteNumber(entry.grade_point)
+        && typeof entry.letter === 'string',
+    );
+    const previousSemesters = (Array.isArray(parsed.previousSemesters) ? parsed.previousSemesters : []).filter(
+      (entry) =>
+        isRecord(entry)
+        && typeof entry.id === 'string'
+        && isFiniteNumber(entry.credits)
+        && isFiniteNumber(entry.sgpa),
+    );
     return {
-      semesters: Array.isArray(parsed.semesters) ? parsed.semesters : [],
-      courses: Array.isArray(parsed.courses) ? parsed.courses : [],
-      marks: Array.isArray(parsed.marks) ? parsed.marks : [],
-      gradeScale:
-        Array.isArray(parsed.gradeScale) && parsed.gradeScale.length > 0
-          ? parsed.gradeScale
-          : buildDefaultScale(),
-      previousSemesters: Array.isArray(parsed.previousSemesters) ? parsed.previousSemesters : [],
+      semesters,
+      courses,
+      marks,
+      gradeScale: gradeScale.length > 0 ? gradeScale : buildDefaultScale(),
+      previousSemesters,
     };
   } catch {
     return null;
@@ -186,6 +227,17 @@ export function useData(userId: string | null) {
   );
   const canPersistGuest = useRef(!isAuthenticated);
   const syncingRef = useRef(false);
+  // Which owner the current `data` belongs to ('guest' or a userId).
+  // On login/logout/account-switch, `data` still holds the previous
+  // owner's blob for one render; without this guard the persist effect
+  // would save it into the new owner's cache.
+  const dataOwnerRef = useRef<string>(userId ?? 'guest');
+  // Serialise mutations so they reach the server in edit order (M12),
+  // and count them so a stale refetch cannot overwrite newer edits (M13).
+  const mutationChainRef = useRef<Promise<void>>(Promise.resolve());
+  const mutationCountRef = useRef(0);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
     const current = loadQueue(uid);
@@ -214,8 +266,10 @@ export function useData(userId: string | null) {
           saveQueue(uid, updated);
         } catch (err: unknown) {
           const status = (err as { status?: number })?.status;
-          if (status && status >= 400 && status < 500 && status !== 401) {
-            // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked
+          if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+            // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked.
+            // 401 (session expired), 408 and 429 are retryable: keep them queued
+            // so edits survive until the user signs in again / limit clears.
             const updated = loadQueue(uid).filter((item) => item.id !== next.id);
             saveQueue(uid, updated);
           } else {
@@ -231,6 +285,7 @@ export function useData(userId: string | null) {
 
   const sendOrQueue = useCallback(
     (uid: string, path: string, method: string, bodyObj?: unknown) => {
+      mutationCountRef.current += 1;
       const body = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         enqueueOp(uid, { path, method, body });
@@ -244,21 +299,29 @@ export function useData(userId: string | null) {
         return;
       }
 
-      void apiRequest(path, {
-        method,
-        ...(body !== undefined ? { body } : {}),
-      }).catch((err: unknown) => {
+      mutationChainRef.current = mutationChainRef.current.then(() =>
+        apiRequest(path, {
+          method,
+          ...(body !== undefined ? { body } : {}),
+        }).catch((err: unknown) => {
         const status = (err as { status?: number })?.status;
-        if (!status || status >= 500) {
+        // Queue retryable failures instead of silently dropping the edit:
+        // offline/network, 5xx, 401 (session expired — retry after sign-in),
+        // 408 timeout, 429 rate-limited.
+        if (!status || status >= 500 || status === 401 || status === 408 || status === 429) {
           enqueueOp(uid, { path, method, body });
+        } else {
+          console.error('Edit rejected by server and not queued:', status, method, path);
         }
-      });
+        }),
+      );
     },
     [enqueueOp, flushQueue],
   );
 
   // Sync guest changes or cache logged-in user changes to localStorage
   useEffect(() => {
+    if (dataOwnerRef.current !== (userId ?? 'guest')) return;
     if (!userId) {
       if (!canPersistGuest.current) return;
       try {
@@ -271,14 +334,29 @@ export function useData(userId: string | null) {
     saveUserCache(userId, data);
   }, [data, userId]);
 
+  // Guest data in another tab: adopt its changes instead of letting
+  // this tab's stale blob overwrite them on the next edit.
+  useEffect(() => {
+    if (userId) return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== GUEST_STORAGE_KEY) return;
+      dataOwnerRef.current = 'guest';
+      setData(loadGuestData());
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [userId]);
+
   // Load cloud data on login (after flushing pending offline ops), or guest data on logout
   useEffect(() => {
     if (!userId) {
+      dataOwnerRef.current = 'guest';
       setData(loadGuestData());
       canPersistGuest.current = true;
       return;
     }
 
+    dataOwnerRef.current = userId;
     canPersistGuest.current = false;
     const cached = loadUserCache(userId);
     if (cached) setData(cached);
@@ -286,11 +364,13 @@ export function useData(userId: string | null) {
     let cancelled = false;
     const syncAndFetch = async () => {
       await flushQueue(userId);
+      const mutationsAtFetchStart = mutationCountRef.current;
       try {
         const response = await fetch('/api/data', { credentials: 'include' });
         if (!response.ok) throw new Error('Unable to load data');
         const appData = (await response.json()) as AppData;
-        if (!cancelled && loadQueue(userId).length === 0) {
+        // Skip a snapshot that predates edits made while it was in flight.
+        if (!cancelled && loadQueue(userId).length === 0 && mutationCountRef.current === mutationsAtFetchStart) {
           setData(appData);
           saveUserCache(userId, appData);
         }
@@ -557,9 +637,13 @@ export function useData(userId: string | null) {
       }) as { semesterId: string | null };
       if (!response.semesterId) return;
       selectSemester(response.semesterId);
+      await mutationChainRef.current;
+      await flushQueue(userId);
       const refreshed = await apiRequest('/api/data') as AppData;
-      setData(refreshed);
-      saveUserCache(userId, refreshed);
+      if (loadQueue(userId).length === 0) {
+        setData(refreshed);
+        saveUserCache(userId, refreshed);
+      }
       return;
     }
 
@@ -568,7 +652,9 @@ export function useData(userId: string | null) {
     );
     if (!response.ok) throw new Error('Unable to load program course template');
     const result = await response.json() as { courses: ProgramCourse[] };
-    const currentData = loadGuestData();
+    // Current state, not storage: a quota-failed persist would
+    // otherwise discard newer work.
+    const currentData = dataRef.current;
     const existingId = chooseSemester(currentData, result.courses, semesterNumber);
     if (existingId) {
       selectSemester(existingId);
@@ -602,7 +688,7 @@ export function useData(userId: string | null) {
     };
     setData(nextData);
     selectSemester(semesterId);
-  }, [userId]);
+  }, [userId, flushQueue]);
 
   const updatePreviousSemesters = useCallback(
     (previousSemesters: PreviousSemester[]) => {

@@ -43,6 +43,7 @@ export default function YouTab({
   semesterOptions,
   sectionChoices,
   availabilityLoading,
+  availabilityError,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -78,6 +79,7 @@ export default function YouTab({
   semesterOptions: number[];
   sectionChoices: RoutineSectionChoice[];
   availabilityLoading: boolean;
+  availabilityError: string;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
   const location = useLocation();
@@ -263,13 +265,11 @@ export default function YouTab({
               <label className="block text-xs font-medium text-[#5e6876]">
                 Section
                 <select
+                  required
                   value={academicProfile.section}
                   onChange={(event) => {
                     const selected = event.target.value;
-                    onProfileChange((current) => ({
-                      ...current,
-                      section: selected === NULL_SECTION_SELECTION ? '' : selected,
-                    }));
+                    onProfileChange((current) => ({ ...current, section: selected }));
                   }}
                   className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
                 >
@@ -294,6 +294,9 @@ export default function YouTab({
             {availabilityLoading && (
               <p className="text-[11px] text-[#667085]">Loading available semesters and sections…</p>
             )}
+            {availabilityError && (
+              <p role="alert" className="text-xs text-red-600">{availabilityError}</p>
+            )}
             {error && (
               <p role="alert" className="text-xs text-red-600">
                 {error}
@@ -304,7 +307,8 @@ export default function YouTab({
               disabled={
                 saving ||
                 availabilityLoading ||
-                !semesterOptions.includes(Number(academicProfile.semester))
+                !semesterOptions.includes(Number(academicProfile.semester)) ||
+                (sectionChoices.length > 0 && !academicProfile.section)
               }
               className="w-full rounded-md bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
             >

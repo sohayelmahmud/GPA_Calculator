@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { AppData, Course, CourseResult, MarkKind, MarkPart } from '@shared/types';
 import { round2, calcSgpaGradeStepImpact } from '@shared/grade';
 import CourseForm from './CourseForm';
+import DecimalInput from './DecimalInput';
 import { parsePortalMarks, type ParsedPortalMark } from '../../../utils/portalMarksParser';
 
 interface DetailedCourseCardProps {
@@ -145,6 +146,14 @@ export function DetailedCourseCard({
     setImportErrors(parsed.errors);
     setImportWarnings(parsed.warnings);
     if (parsed.errors.length > 0 || parsed.marks.length === 0) return;
+    if (
+      parsed.warnings.length > 0 &&
+      !confirm(
+        `Some rows could not be read:\n${parsed.warnings.join('\n')}\n\nImporting replaces existing marks in those sections. Import anyway?`,
+      )
+    ) {
+      return;
+    }
 
     const sections = new Set(
       parsed.marks.map((mark: ParsedPortalMark) => `${mark.part}:${mark.kind}`),
@@ -309,51 +318,47 @@ export function DetailedCourseCard({
                           placeholder={kind}
                           className="h-8 min-w-0 flex-1 rounded-md border px-2 text-xs"
                         />
-                        <input
-                          type="number"
-                          min={0}
-                          max={mark.max}
-                          step={0.25}
-                          value={mark.obtained ?? ''}
-                          onChange={(event) => {
-                            const value = event.target.value === '' ? null : Number(event.target.value);
+                        <DecimalInput
+                          value={mark.obtained}
+                          allowEmpty
+                          placeholder="—"
+                          ariaLabel="Obtained marks"
+                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          onCommit={(value) => {
                             if (value === null) {
                               clearFieldError(mark.id);
                               updateMark(mark.id, { obtained: null });
-                              return;
+                              return true;
                             }
-                            if (!Number.isFinite(value) || value < 0) {
+                            if (value < 0) {
                               setFieldError(mark.id, 'Obtained marks cannot be negative.');
-                              return;
+                              return false;
                             }
                             if (value > mark.max) {
                               setFieldError(mark.id, `Obtained marks cannot exceed maximum marks (${mark.max}).`);
-                              return;
+                              return false;
                             }
                             clearFieldError(mark.id);
                             updateMark(mark.id, { obtained: value });
+                            return true;
                           }}
-                          placeholder="—"
-                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <span className="shrink-0 text-xs text-gray-500">/</span>
-                        <input
-                          type="number"
-                          min={1}
-                          step={1}
+                        <DecimalInput
                           value={mark.max}
-                          onChange={(event) => {
-                            const value = Number(event.target.value);
-                            if (!Number.isInteger(value) || value <= 0) {
+                          ariaLabel="Maximum marks"
+                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          onCommit={(value) => {
+                            if (value === null || !Number.isInteger(value) || value <= 0) {
                               setFieldError(mark.id, 'Maximum marks must be a positive whole number.');
-                              return;
+                              return false;
                             }
                             clearFieldError(mark.id);
                             const clampedObtained =
                               mark.obtained !== null && mark.obtained > value ? value : mark.obtained;
                             updateMark(mark.id, { max: value, obtained: clampedObtained });
+                            return true;
                           }}
-                          className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                         />
                         <button
                           type="button"

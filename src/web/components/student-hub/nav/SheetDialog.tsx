@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Icon } from '../shared';
 
 export default function SheetDialog({
@@ -12,6 +12,46 @@ export default function SheetDialog({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+
+  // Focus management: move focus in on open, Escape closes, Tab cycles
+  // inside, focus returns to the opener on close.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    const section = sectionRef.current;
+    const focusables = () =>
+      section
+        ? [...section.querySelectorAll<HTMLElement>(
+            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+          )].filter((element) => !element.hasAttribute('disabled'))
+        : [];
+    focusables()[0]?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      opener?.focus?.();
+    };
+  }, [onClose]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-[#172235]/45 p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:items-center"
@@ -20,6 +60,7 @@ export default function SheetDialog({
       }}
     >
       <section
+        ref={sectionRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="studenthub-sheet-title"

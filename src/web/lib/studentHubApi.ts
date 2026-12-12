@@ -376,7 +376,7 @@ export async function saveRoutineOverride(input: {
   program: string;
   semester: number;
   section: string | null;
-  action: 'add' | 'edit' | 'drop';
+  action: 'add' | 'edit' | 'drop' | 'restore';
   courseCode: string;
   optionId?: string;
 }): Promise<void> {
@@ -393,8 +393,13 @@ export async function saveRoutineOverride(input: {
   if (result.ok !== true) throw new Error('Unable to update your timetable.');
 }
 
-export async function resetRoutineOverrides(program: string, semester: number): Promise<void> {
+export async function resetRoutineOverrides(
+  program: string,
+  semester: number,
+  section?: string | null,
+): Promise<void> {
   const query = new URLSearchParams({ program, semester: String(semester) });
+  if (section) query.set('section', section);
   const response = await fetch(`/api/studenthub/routine-overrides?${query.toString()}`, {
     method: 'DELETE',
     credentials: 'include',

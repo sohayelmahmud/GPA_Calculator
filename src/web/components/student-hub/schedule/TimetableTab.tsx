@@ -152,6 +152,7 @@ export default function TimetableTab({
   canEdit,
   onApplyRoutineOption,
   onDropRoutineGroup,
+  onRestoreRoutineGroup,
   onResetRoutine,
 }: {
   today: string;
@@ -165,6 +166,7 @@ export default function TimetableTab({
   canEdit: boolean;
   onApplyRoutineOption: (action: 'add' | 'edit', courseCode: string, optionId: string) => Promise<void>;
   onDropRoutineGroup: (courseCode: string) => Promise<void>;
+  onRestoreRoutineGroup: (courseCode: string) => Promise<void>;
   onResetRoutine: () => Promise<void>;
 }) {
   const [selectedDay, setSelectedDay] = useState<string>(() =>
@@ -194,11 +196,9 @@ export default function TimetableTab({
   const rankedOptions = (currentCourse?.options ?? [])
     .map((option) => ({
       option,
-      clashes: getClashCount(
-        option,
-        schedule.slots,
-        editorMode === 'edit' ? currentCourse?.code : '',
-      ),
+      // Always exclude the course itself: in add mode too, a course
+      // already in the timetable must not clash with its own slots.
+      clashes: getClashCount(option, schedule.slots, currentCourse?.code ?? ''),
     }))
     .sort((a, b) => a.clashes - b.clashes || a.option.weeklySlotCount - b.option.weeklySlotCount)
     .map((item, index) => ({ ...item, rank: index + 1 }));
@@ -236,30 +236,39 @@ export default function TimetableTab({
           <div className="flex shrink-0 gap-1.5 pt-1">
             <button
               type="button"
+              disabled={!canEdit || schedule.needsSection === true}
               onClick={() => {
                 setEditorMode('add');
                 setSelectedCourse('');
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
+              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
             >
               Add
             </button>
             <button
               type="button"
+              disabled={!canEdit || schedule.needsSection === true}
               onClick={() => {
                 setEditorMode('edit');
                 setSelectedCourse('');
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5]"
+              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
             >
               Edit
             </button>
           </div>
         </div>
+        {(!canEdit || schedule.needsSection) && (
+          <p className="mt-2 text-[11px] text-[#667085]">
+            {!canEdit
+              ? 'Sign in to add or change timetable options.'
+              : 'Choose your section in the You tab before editing this timetable.'}
+          </p>
+        )}
       </header>
 
       {editorMode && (
@@ -290,22 +299,35 @@ export default function TimetableTab({
                       {option.sectionShort} · {status === 'default' ? 'Default routine' : status}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busyAction || status === 'dropped'}
-                    onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
-                    className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
-                  >
-                    Change
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction || status === 'dropped' || !canEdit}
-                    onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
-                    className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
-                  >
-                    Drop
-                  </button>
+                  {status === 'dropped' ? (
+                    <button
+                      type="button"
+                      disabled={busyAction || !canEdit}
+                      onClick={() => void performAction(() => onRestoreRoutineGroup(option.courseCode))}
+                      className="rounded-md border border-emerald-200 px-2 py-1 text-[10px] font-semibold text-emerald-700 disabled:opacity-50"
+                    >
+                      Restore
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
+                        className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction || !canEdit}
+                        onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
+                        className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
+                      >
+                        Drop
+                      </button>
+                    </>
+                  )}
                 </div>
               )) : (
                 <EmptyState>No course groups are configured for this timetable yet.</EmptyState>

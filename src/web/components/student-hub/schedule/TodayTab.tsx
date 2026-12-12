@@ -227,6 +227,11 @@ export default function TodayTab({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-[#172235]">
                       {slot.course_code} · {courseTitle}
+                      {(parseMinutes(slot.start_time) ?? Infinity) <= nowMinutes && (
+                        <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-800">
+                          NOW
+                        </span>
+                      )}
                     </p>
                     <p className="mt-0.5 truncate text-[11px] text-[#667085]">
                       {slot.slot_type}

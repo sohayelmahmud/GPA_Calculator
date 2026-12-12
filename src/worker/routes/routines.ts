@@ -311,7 +311,9 @@ async function getLegacySchedule(
     const hasExactSection = selectedSection !== null &&
         slotRows.results.some((slot) => slot.section === selectedSection);
     const slots = (splitNeedsSection ? [] : slotRows.results)
-        .filter((slot) => !hasExactSection || slot.section === selectedSection)
+        // Keep shared (null-section) slots alongside the section's own:
+        // a shared lecture + section lab must both show.
+        .filter((slot) => !hasExactSection || slot.section === selectedSection || slot.section === null)
         .map((slot) => {
             const shortDay = normalizeShortDay(slot.day_of_week);
             return {
@@ -328,15 +330,24 @@ async function getLegacySchedule(
         );
 
     const visibleCourses = splitNeedsSection
-        ? courses
+        ? []
         : courses.filter((course) => slots.some((slot) => slot.course_code === String(course.code).toUpperCase()));
+    // No template courses but slots exist: synthesise entries from slot
+    // codes so You/Visible Courses are not empty over a full timetable.
+    const slotCourseCodes = [...new Set(slots.map((slot) => slot.course_code))];
+    const synthesisedCourses = visibleCourses.length === 0 && !splitNeedsSection
+        ? slotCourseCodes.map((code) => ({ code, name: code, credits: 0, has_lab: false }))
+        : [];
     return {
-        courses: visibleCourses.map((course) => ({
-            code: String(course.code ?? ''),
-            name: String(course.name ?? course.title ?? ''),
-            credits: Number(course.credits ?? 0),
-            has_lab: Boolean(course.has_lab),
-        })),
+        courses: [
+            ...visibleCourses.map((course) => ({
+                code: String(course.code ?? ''),
+                name: String(course.name ?? course.title ?? ''),
+                credits: Number(course.credits ?? 0),
+                has_lab: Boolean(course.has_lab),
+            })),
+            ...synthesisedCourses,
+        ],
         slots,
         term,
         options: [],
@@ -448,7 +459,10 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                  FROM user_routine_overrides
                  WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ?`,
             )
-            .bind(userId, term, program, semester, sectionShort ?? '')
+            // No section imported for this program/semester: overrides are
+            // stored under the canonical no-section key (e.g. "BCS-2"),
+            // same as POST writes. Binding '' here made them unreadable.
+            .bind(userId, term, program, semester, sectionShort ?? formatSectionShort(program, semester, null))
             .all<{ course_code: string; action: 'added' | 'edited' | 'dropped'; option_id: string | null }>()
         : { results: [] };
     const optionsById = new Map(options.map((option) => [option.id, option]));
@@ -486,7 +500,12 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         if (addedOption) groups.push({ option: addedOption, status: 'added' });
     }
 
-    const visibleGroups = needsSection ? options : groups.map((group) => group.option);
+    // No section chosen yet: no courses are "yours" yet. Returning every
+    // option here made You/Visible list the whole catalogue. Dropped
+    // courses are excluded too, matching slots.
+    const visibleGroups = needsSection
+        ? []
+        : groups.filter((group) => group.status !== 'dropped').map((group) => group.option);
     const courses = new Map<string, ReturnType<typeof makeCourse>>();
     for (const option of visibleGroups) courses.set(option.courseCode, makeCourse(option));
 
@@ -536,7 +555,7 @@ const routineOverrideSchema = z.object({
     program: dayCodeSchema,
     semester: z.number().int().positive(),
     section: dayCodeSchema.nullable(),
-    action: z.enum(['add', 'edit', 'drop']),
+    action: z.enum(['add', 'edit', 'drop', 'restore']),
     courseCode: z.string().trim().min(1).max(30).transform((value) => value.toUpperCase()),
     optionId: z.string().trim().min(1).optional(),
 });
@@ -567,12 +586,24 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
     const selectedSection = section
         ? sectionChoices.find((choice) => choice.section_code === section)
         : sectionChoices[0];
-    if (section && sectionChoices.length && !selectedSection) {
+    if (section && !selectedSection) {
         return c.json({ error: 'That section is not available for this program and semester.' }, 400);
     }
 
     let selectedOption: { id: string } | null = null;
     const sectionShort = selectedSection?.section_short ?? `${program}-${semester}`;
+    if (action === 'restore') {
+        // Per-course restore: delete just this course's override row,
+        // back to the default routine for it.
+        await c.env.gpa_db
+            .prepare(
+                `DELETE FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .run();
+        return c.json({ ok: true, action: 'restored' });
+    }
     if (action !== 'drop') {
         if (!optionId) return c.json({ error: 'Choose a course option.' }, 400);
         // Allow adding or editing options from any program or semester within the active term.
@@ -584,12 +615,6 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
             .bind(optionId, term, courseCode)
             .first<{ id: string }>();
         if (!selectedOption) return c.json({ error: 'That course option is no longer available.' }, 404);
-    } else {
-        const exists = await c.env.gpa_db
-            .prepare('SELECT id FROM routine_options WHERE term = ? AND program = ? AND semester_no = ? AND course_code = ? LIMIT 1')
-            .bind(term, program, semester, courseCode)
-            .first();
-        if (!exists) return c.json({ error: 'That course is not available in this timetable.' }, 404);
     }
 
     const hasDefaultOption = await c.env.gpa_db
@@ -599,6 +624,31 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
         )
         .bind(term, program, semester, sectionShort, courseCode)
         .first();
+
+    if (action === 'drop' && !hasDefaultOption) {
+        // Not a default course: it only exists via an 'added' override
+        // (possibly from another program/semester, which Add allows).
+        // Dropping it means deleting that override row.
+        const existingOverride = await c.env.gpa_db
+            .prepare(
+                `SELECT action FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .first<{ action: string }>();
+        if (!existingOverride) {
+            return c.json({ error: 'That course is not available in this timetable.' }, 404);
+        }
+        await c.env.gpa_db
+            .prepare(
+                `DELETE FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .run();
+        return c.json({ ok: true, action: 'dropped' });
+    }
+
     const overrideAction = action === 'drop' ? 'dropped' : hasDefaultOption ? 'edited' : 'added';
 
     await c.env.gpa_db
@@ -635,9 +685,24 @@ routineRoutes.delete('/api/studenthub/routine-overrides', async (c) => {
     }
     const term = await getActiveTerm(c.env.gpa_db);
     if (term) {
+        // Reset only the current section's overrides, not every section's.
+        const rawSection = c.req.query('section');
+        const parsedSection = rawSection ? dayCodeSchema.safeParse(rawSection) : null;
+        const section = parsedSection?.success ? parsedSection.data : null;
+        const sectionChoices = await getSectionChoices(c.env.gpa_db, term, program, semester);
+        if (sectionChoices.length > 1 && !section) {
+            return c.json({ error: 'Select your section before resetting the timetable.' }, 400);
+        }
+        const selectedSection = section
+            ? sectionChoices.find((choice) => choice.section_code === section)
+            : sectionChoices[0];
+        if (section && !selectedSection) {
+            return c.json({ error: 'That section is not available for this program and semester.' }, 400);
+        }
+        const sectionShort = selectedSection?.section_short ?? formatSectionShort(program, semester, null);
         await c.env.gpa_db
-            .prepare('DELETE FROM user_routine_overrides WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ?')
-            .bind(c.get('user').id, term, program, semester)
+            .prepare('DELETE FROM user_routine_overrides WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ?')
+            .bind(c.get('user').id, term, program, semester, sectionShort)
             .run();
     }
     return c.json({ ok: true });

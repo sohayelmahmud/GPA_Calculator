@@ -8,6 +8,7 @@ import type {
   PreviousSemester,
 } from '@shared/types';
 import { computeSemester, computeCGPA, round2 } from '@shared/grade';
+import { classifySemesters } from '@shared/semesterCompletion';
 import CourseForm from '@/components/gpa/CourseForm';
 import { DetailedCourseCard } from '@/components/gpa/CourseCards';
 import { GpaSummaryCard, PreviousSemesterCard } from '@/components/gpa/StatCards';
@@ -106,25 +107,29 @@ export default function Dashboard({
     }
   };
 
-  const completedPriorSemesters = data.semesters.filter((semester) => {
-    if (semester.id === selectedSemester?.id) return false;
-    const result = computeSemester(semester, data.courses, data.marks, data.gradeScale);
-    return result.sgpa !== null && !result.provisional;
-  });
+  // Current CGPA depends on which semesters are actually completed
+  // (every course graded), not on which semester is selected.
+  const { completed: completedSemesters, incomplete: incompleteSemesters } =
+    classifySemesters(data.semesters, data.courses, data.marks, data.gradeScale);
   const currentCgpaResult = computeCGPA(
-    completedPriorSemesters,
+    completedSemesters,
     data.courses,
     data.marks,
     data.gradeScale,
     data.previousSemesters ?? [],
   );
   const provisionalCgpaResult = computeCGPA(
-    selectedSemester ? [...completedPriorSemesters, selectedSemester] : completedPriorSemesters,
+    data.semesters,
     data.courses,
     data.marks,
     data.gradeScale,
     data.previousSemesters ?? [],
   );
+  const cgpaIsProvisional =
+    provisionalCgpaResult.provisional ||
+    incompleteSemesters.some((semester) =>
+      data.courses.some((course) => course.semester_id === semester.id),
+    );
 
   const semResult = selectedSemester
     ? computeSemester(selectedSemester, data.courses, data.marks, data.gradeScale)
@@ -178,7 +183,7 @@ export default function Dashboard({
             provisionalCgpaResult.totalCredits > 0 ? provisionalCgpaResult.totalCredits : null
           }
           sgpaIsProvisional={semResult?.provisional ?? false}
-          cgpaIsProvisional={provisionalCgpaResult.provisional}
+          cgpaIsProvisional={cgpaIsProvisional}
         />
         <PreviousSemesterCard
           previousSemesters={data.previousSemesters ?? []}

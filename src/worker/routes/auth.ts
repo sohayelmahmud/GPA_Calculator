@@ -365,6 +365,9 @@ authRoutes.post('/api/auth/register', async (c) => {
 
     const expectedHash = await hashOtp(email, otp);
     if (expectedHash !== otpRow.otp_hash) {
+        // Delete on wrong guess, like reset/change-email: otherwise register
+        // is a free guessing oracle for a reset code sent to the victim.
+        await c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(email).run();
         return c.json({ error: 'Invalid verification code.' }, 400);
     }
 
