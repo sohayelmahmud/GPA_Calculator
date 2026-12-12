@@ -96,7 +96,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
   let mobileTitle: string | null = null;
   let mobileObtained: string | null = null;
   let mobileMax: string | null = null;
-  let waitingForMobileDate = false;
 
   for (const rawLine of text.replace(/\r/g, '').split('\n')) {
     const line = rawLine.trim();
@@ -110,7 +109,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       mobileTitle = null;
       mobileObtained = null;
       mobileMax = null;
-      waitingForMobileDate = false;
       continue;
     }
     if (SECTION_MAP[normalized]) {
@@ -119,7 +117,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       mobileTitle = null;
       mobileObtained = null;
       mobileMax = null;
-      waitingForMobileDate = false;
       continue;
     }
 
@@ -137,7 +134,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       mobileTitle = null;
       mobileObtained = null;
       mobileMax = null;
-      waitingForMobileDate = false;
       continue;
     }
 
@@ -152,7 +148,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       mobileTitle = null;
       mobileObtained = null;
       mobileMax = null;
-      waitingForMobileDate = false;
       addMark(
         marks,
         errors,
@@ -167,15 +162,12 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       continue;
     }
 
-    if (waitingForMobileDate) {
-      waitingForMobileDate = false;
-      mobileTitle = null;
-      mobileObtained = null;
-      mobileMax = null;
-      continue;
-    }
-
     if (mobileTitle === null) {
+      // Mobile paste may include a date line after each row; skip it
+      // instead of treating it as the next row's title.
+      if (/^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/.test(line) || /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b.*\d{4}/i.test(line)) {
+        continue;
+      }
       mobileTitle = line;
       continue;
     }
@@ -190,7 +182,22 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
     }
     if (mobileMax === null) {
       if (/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(line)) {
-        mobileMax = line;
+        // Row complete: emit now. Waiting for a following line used to
+        // consume the next row's title and lose the last row entirely.
+        addMark(
+          marks,
+          errors,
+          section,
+          sectionName,
+          mobileTitle,
+          mobileObtained,
+          line,
+          hasLab,
+          warnings,
+        );
+        mobileTitle = null;
+        mobileObtained = null;
+        mobileMax = null;
         continue;
       }
       warnings.push(`Expected total marks after "${mobileTitle}" in ${sectionName}.`);
@@ -198,22 +205,6 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
       mobileObtained = null;
       continue;
     }
-
-    addMark(
-      marks,
-      errors,
-      section,
-      sectionName,
-      mobileTitle,
-      mobileObtained,
-      mobileMax,
-      hasLab,
-      warnings,
-    );
-    mobileTitle = null;
-    mobileObtained = null;
-    mobileMax = null;
-    continue;
   }
 
   if (mobileTitle !== null) {

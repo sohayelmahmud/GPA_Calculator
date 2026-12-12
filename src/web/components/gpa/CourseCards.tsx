@@ -145,6 +145,14 @@ export function DetailedCourseCard({
     setImportErrors(parsed.errors);
     setImportWarnings(parsed.warnings);
     if (parsed.errors.length > 0 || parsed.marks.length === 0) return;
+    if (
+      parsed.warnings.length > 0 &&
+      !confirm(
+        `Some rows could not be read:\n${parsed.warnings.join('\n')}\n\nImporting replaces existing marks in those sections. Import anyway?`,
+      )
+    ) {
+      return;
+    }
 
     const sections = new Set(
       parsed.marks.map((mark: ParsedPortalMark) => `${mark.part}:${mark.kind}`),
