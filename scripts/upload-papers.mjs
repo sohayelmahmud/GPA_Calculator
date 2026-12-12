@@ -1,4 +1,4 @@
-// Upload past papers to R2 + index them in D1.
+// Upload past papers to Workers KV + index them in D1.
 // Name files: CODE-TERM-TYPE.pdf   e.g. CSC241-FA25-Terminal.pdf, BIO310-SP26-Mid.pdf
 // Usage: node scripts/upload-papers.mjs <folder> [--local]
 //   default = remote (production). --local for wrangler dev testing.
@@ -28,11 +28,11 @@ for (const file of files) {
   const size = statSync(path.join(folder, file)).size;
   console.log(`Uploading ${file} -> ${key}`);
   execSync(
-    `npx wrangler r2 object put studenthub-papers/${key} --file="${path.join(folder, file)}" --content-type=application/pdf ${local ? '--local' : '--remote'}`,
+    `npx wrangler kv key put "${key}" --path="${path.join(folder, file)}" --binding=PAPERS ${local ? '--local' : '--remote'}`,
     { stdio: 'inherit' },
   );
   rows.push(
-    `INSERT INTO papers (course_code, term, type, r2_key, size_bytes) VALUES ('${code}', '${term}', '${type}', '${key}', ${size}) ON CONFLICT(r2_key) DO UPDATE SET size_bytes = excluded.size_bytes;`,
+    `INSERT INTO papers (course_code, term, type, file_key, size_bytes) VALUES ('${code}', '${term}', '${type}', '${key}', ${size}) ON CONFLICT(file_key) DO UPDATE SET size_bytes = excluded.size_bytes;`,
   );
 }
 if (rows.length === 0) {

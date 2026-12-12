@@ -54,14 +54,14 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
     if (!c.env.PAPERS) return c.json({ error: 'Papers storage not configured' }, 503);
     const row = await c.env.gpa_db
-        .prepare('SELECT course_code, term, type, r2_key FROM papers WHERE id = ?')
+        .prepare('SELECT course_code, term, type, file_key FROM papers WHERE id = ?')
         .bind(id)
-        .first<{ course_code: string; term: string; type: string; r2_key: string }>();
+        .first<{ course_code: string; term: string; type: string; file_key: string }>();
     if (!row) return c.json({ error: 'Not found' }, 404);
-    const object = await c.env.PAPERS.get(row.r2_key);
-    if (!object) return c.json({ error: 'File missing' }, 404);
+    const bytes = await c.env.PAPERS.get(row.file_key, 'arrayBuffer');
+    if (!bytes) return c.json({ error: 'File missing' }, 404);
     const filename = `${row.course_code}-${row.term}-${row.type}.pdf`;
-    return new Response(object.body, {
+    return new Response(bytes, {
         headers: {
             'Content-Type': 'application/pdf',
             'Content-Disposition': `inline; filename="${filename}"`,
