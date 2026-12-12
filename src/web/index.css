@@ -205,3 +205,20 @@ html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f7f8f5]"],
 html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f2f6fd]"] {
   background-color: rgba(26, 33, 48, 0.68) !important;
 }
+/* Dark nav: readable labels, selected pill distinct */
+html[data-mode="dark"] .app-bottom-nav {
+  background: rgba(26, 33, 48, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #c3ccd9;
+}
+html[data-mode="dark"] .app-bottom-nav button { color: #9aa6b8 !important; }
+html[data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
+  background: rgba(147, 178, 255, 0.18) !important;
+  color: #ffffff !important;
+  border-radius: 10px;
+}
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
+  background: rgba(26, 33, 48, 0.55) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
