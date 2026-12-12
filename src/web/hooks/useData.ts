@@ -219,8 +219,10 @@ export function useData(userId: string | null) {
           saveQueue(uid, updated);
         } catch (err: unknown) {
           const status = (err as { status?: number })?.status;
-          if (status && status >= 400 && status < 500 && status !== 401) {
-            // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked
+          if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+            // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked.
+            // 401 (session expired), 408 and 429 are retryable: keep them queued
+            // so edits survive until the user signs in again / limit clears.
             const updated = loadQueue(uid).filter((item) => item.id !== next.id);
             saveQueue(uid, updated);
           } else {
@@ -254,8 +256,13 @@ export function useData(userId: string | null) {
         ...(body !== undefined ? { body } : {}),
       }).catch((err: unknown) => {
         const status = (err as { status?: number })?.status;
-        if (!status || status >= 500) {
+        // Queue retryable failures instead of silently dropping the edit:
+        // offline/network, 5xx, 401 (session expired — retry after sign-in),
+        // 408 timeout, 429 rate-limited.
+        if (!status || status >= 500 || status === 401 || status === 408 || status === 429) {
           enqueueOp(uid, { path, method, body });
+        } else {
+          console.error('Edit rejected by server and not queued:', status, method, path);
         }
       });
     },
