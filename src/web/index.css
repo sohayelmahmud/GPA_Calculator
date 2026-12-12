@@ -175,3 +175,20 @@ html[data-mode="dark"] textarea { background-color: #1a2130; color: #e6ebf2; }
 html[data-mode="dark"] .paper-viewer { background: #10141c !important; }
 html[data-theme="glass"] .paper-viewer { background: linear-gradient(160deg, #dbe7fb, #f3f4f1 55%, #fde8d7) !important; }
 html[data-theme="glass"][data-mode="dark"] .paper-viewer { background: linear-gradient(160deg, #16233d, #10141c 55%, #2a1e16) !important; }
+html[data-theme="glass"] .app-bottom-nav {
+  background: rgba(255, 255, 255, 0.42) !important;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border-color: rgba(255, 255, 255, 0.65) !important;
+  box-shadow: 0 8px 32px rgba(31, 41, 55, 0.12) !important;
+}
+html[data-theme="glass"] .app-bottom-nav button[aria-current="page"] {
+  background: rgba(22, 51, 109, 0.10) !important;
+  border-radius: 10px;
+}
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
+  background: rgba(26, 33, 48, 0.42) !important;
+}
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.10) !important;
+}
