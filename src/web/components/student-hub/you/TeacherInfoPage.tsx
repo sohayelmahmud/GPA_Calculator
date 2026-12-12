@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon, Skeleton } from '../shared';
+import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 
 const badgeStyles = [
@@ -44,9 +44,7 @@ export default function TeacherInfoPage({
   return (
     <main className="min-h-[calc(100vh-48px)]">
       <header className="mb-3 flex items-center gap-3">
-        <button type="button" onClick={onBack} aria-label="Back to You" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]">
-          <Icon name="back" className="h-5 w-5" />
-        </button>
+<BackButton onClick={onBack} aria-label="Back to You" />
         <div className="min-w-0">
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Teacher info</h1>
           <p className="mt-0.5 text-sm text-[#667085]">{teacherNames.length} {teacherNames.length === 1 ? 'teacher' : 'teachers'}{hybridCourses.length ? ` · ${hybridCourses.join(', ')} (hybrid)` : ''}</p>
