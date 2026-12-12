@@ -13,6 +13,8 @@ import { DetailedCourseCard } from '@/components/gpa/CourseCards';
 import { GpaSummaryCard, PreviousSemesterCard } from '@/components/gpa/StatCards';
 
 interface Props {
+  program?: string | null;
+  userId?: string;
   data: AppData;
   addSemester: (name: string) => void;
   updateSemester: (id: string, name: string) => void;
@@ -48,6 +50,8 @@ interface Props {
 }
 
 export default function Dashboard({
+  program,
+  userId,
   data,
   addSemester,
   updateSemester,
@@ -302,6 +306,8 @@ export default function Dashboard({
                       <DetailedCourseCard
                         course={course}
                         data={data}
+                        program={program}
+                        userId={userId}
                         result={cr}
                         updateCourse={updateCourse}
                         onRequestDeleteCourse={() =>
@@ -323,7 +329,12 @@ export default function Dashboard({
               </div>
 
               {showCourseForm ? (
-                <CourseForm onSubmit={handleAddCourse} onCancel={() => setShowCourseForm(false)} />
+                <CourseForm
+                  program={program}
+                  userId={userId}
+                  onSubmit={handleAddCourse}
+                  onCancel={() => setShowCourseForm(false)}
+                />
               ) : (
                 <button
                   onClick={() => setShowCourseForm(true)}

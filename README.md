@@ -241,6 +241,11 @@ Account data is stored in Cloudflare D1. The database tables include:
 - `marks`
 - `grade_scale`
 - `previous_semesters`
+- `routine_terms`
+- `routine_sections`
+- `routine_options`
+- `routine_option_slots`
+- `user_routine_overrides`
 
 Browser caches use:
 
@@ -266,7 +271,11 @@ src/
 └── worker/
     └── index.ts           Cloudflare Worker API and D1 access
 migrations/
-└── 0001_init.sql          Initial D1 schema
+├── 0001_init.sql          Initial D1 schema
+├── 0005_google_and_any_email_auth.sql
+└── 0006_routine_slot_groups.sql
+scripts/
+└── import-routine-data.mjs  Validate and import timetable JSON or CSV
 ```
 
 ## Build
@@ -346,6 +355,24 @@ The Worker serves both the API routes and the built Vite single-page application
 ## Database maintenance
 
 Use the Wrangler D1 commands to inspect or modify the remote database.
+
+### Import timetable options
+
+The [`scripts/import-routine-data.mjs`](./scripts/import-routine-data.mjs) command accepts canonical JSON documents (`semester` plus an `options` array) or flat CSV with the documented 15-column header. It validates complete course slot groups and section labels before creating idempotent D1 upserts. Preview and validate an import first:
+
+```bash
+node scripts/import-routine-data.mjs --dry-run routine-data.json
+node scripts/import-routine-data.mjs --dry-run routine-data.csv
+```
+
+Apply a validated file locally or remotely:
+
+```bash
+node scripts/import-routine-data.mjs --local routine-data.json
+node scripts/import-routine-data.mjs --remote routine-data.csv
+```
+
+The last term in the input becomes active by default. Use `--activate-term "Fall 2026"` to select a specific term present in the input.
 
 List the configured databases:
 

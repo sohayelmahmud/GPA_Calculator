@@ -7,6 +7,8 @@ import { parsePortalMarks, type ParsedPortalMark } from '../../../utils/portalMa
 interface DetailedCourseCardProps {
   course: Course;
   data: AppData;
+  program?: string | null;
+  userId?: string;
   result: CourseResult;
   updateCourse: (id: string, updates: Partial<Omit<Course, 'id' | 'user_id'>>) => void;
   onRequestDeleteCourse: () => void;
@@ -33,6 +35,8 @@ const markKinds: MarkKind[] = ['assignment', 'quiz', 'mid', 'final'];
 export function DetailedCourseCard({
   course,
   data,
+  program,
+  userId,
   result,
   updateCourse,
   onRequestDeleteCourse,
@@ -389,36 +393,24 @@ export function DetailedCourseCard({
             setExpanded((prev) => !prev);
           }
         }}
-        className="flex items-start justify-between gap-2.5 cursor-pointer select-none"
+        className="space-y-1.5 cursor-pointer select-none"
       >
-        <div className="min-w-0 flex flex-col justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-1.5">
+          <div className="min-w-0 flex-1">
             <h3 className="font-semibold text-base sm:text-lg break-words">{course.name}</h3>
             <p className="text-xs text-gray-600">
               {course.credits} credits{course.has_lab && ` (${course.theory_credits}T + ${course.lab_credits}L)`}
             </p>
           </div>
 
-          {totalSemesterCredits > 0 && (
-            <div className="mt-1.5 inline-flex w-fit flex-wrap items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">
-              <span className="font-semibold text-slate-800">
-                SGPA impact: ±{sgpaImpact.toFixed(2)}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-slate-500">per grade step</span>
-            </div>
-          )}
-        </div>
-
-        <div className="shrink-0 flex flex-col items-end text-right">
-          <div className="mb-1 flex items-center justify-end gap-0.5">
+          <div className="shrink-0 flex items-center justify-end gap-0">
             {isExpanded && (
               <>
                 <button
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="rounded-md p-0.5 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -440,7 +432,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Delete course"
                   title="Delete course"
-                  className="rounded-md p-0.5 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDeleteCourse();
@@ -459,7 +451,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="rounded-md p-0.5 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {
@@ -489,7 +481,7 @@ export function DetailedCourseCard({
               type="button"
               aria-label={isExpanded ? 'Collapse course' : 'Expand course'}
               title={isExpanded ? 'Collapse course' : 'Expand course'}
-              className="rounded-md p-0.5 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center rounded px-0.5 py-0 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!editing) setExpanded((prev) => !prev);
@@ -508,15 +500,30 @@ export function DetailedCourseCard({
               </svg>
             </button>
           </div>
+        </div>
 
+        <div className="flex items-end justify-between gap-2">
+          {totalSemesterCredits > 0 ? (
+            <div className="inline-flex w-fit max-w-full flex-wrap items-center gap-1 rounded-md border border-slate-200/80 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">
+              <span className="font-semibold text-slate-800">
+                SGPA impact: ±{sgpaImpact.toFixed(2)}
+              </span>
+              <span className="text-slate-600">·</span>
+              <span className="text-slate-500">per grade step</span>
+            </div>
+          ) : (
+            <div />
+          )}
 
-          <p className="text-xl sm:text-2xl font-bold">
-            {result.coursePercent === null ? '—' : `${round2(result.coursePercent).toFixed(2)}%`}
-          </p>
-          <p className="text-xs sm:text-sm font-medium text-indigo-600">
-            {result.letter ?? 'No grade'}{result.gradePoint === null ? '' : ` · ${result.gradePoint.toFixed(2)}`}
-          </p>
-          {result.provisional && <span className="text-xs text-amber-700">Provisional</span>}
+          <div className="shrink-0 flex flex-col items-end text-right">
+            <p className="text-xl sm:text-2xl font-bold leading-tight">
+              {result.coursePercent === null ? '—' : `${round2(result.coursePercent).toFixed(2)}%`}
+            </p>
+            <p className="text-xs sm:text-sm font-medium text-indigo-600">
+              {result.letter ?? 'No grade'}{result.gradePoint === null ? '' : ` · ${result.gradePoint.toFixed(2)}`}
+            </p>
+            {result.provisional && <span className="text-xs text-amber-700">Provisional</span>}
+          </div>
         </div>
       </div>
 
@@ -596,6 +603,8 @@ export function DetailedCourseCard({
 
           {editing && (
             <CourseForm
+              program={program}
+              userId={userId}
               initial={{
                 name: course.name,
                 credits: course.credits,

@@ -1,10 +1,70 @@
+import { useState } from 'react';
 import SheetDialog from './SheetDialog';
-import { EmptyState } from '../shared';
+import { Icon } from '../shared';
+import type { StudentHubTab } from '@/types/studentHub';
 
-export default function TabBarCustomizerSheet({ onClose }: { onClose: () => void }) {
+const tabChoices: Array<{ name: StudentHubTab; icon: string; detail: string; required?: boolean }> = [
+  { name: 'Today', icon: 'sun', detail: 'Your daily overview', required: true },
+  { name: 'Timetable', icon: 'calendar', detail: 'Weekly class schedule' },
+  { name: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
+  { name: 'You', icon: 'user', detail: 'Profile and settings', required: true },
+];
+
+export default function TabBarCustomizerSheet({
+  visibleTabs,
+  onSave,
+  onClose,
+}: {
+  visibleTabs: StudentHubTab[];
+  onSave: (tabs: StudentHubTab[]) => void;
+  onClose: () => void;
+}) {
+  const [selectedTabs, setSelectedTabs] = useState(() => new Set(visibleTabs));
+
   return (
     <SheetDialog title="Tab bar" description="Customize the tabs at the bottom of your screen." onClose={onClose}>
-      <EmptyState>Tab bar customization will be available here in a future update.</EmptyState>
+      <div className="space-y-2">
+        {tabChoices.map(({ name, icon, detail, required }) => (
+          <label
+            key={name}
+            className="flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
+              <Icon name={icon} className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[#172235]">{name}</span>
+              <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
+            </span>
+            <input
+              type="checkbox"
+              checked={selectedTabs.has(name)}
+              disabled={required}
+              onChange={(event) => {
+                setSelectedTabs((current) => {
+                  const next = new Set(current);
+                  if (event.target.checked) next.add(name);
+                  else next.delete(name);
+                  return next;
+                });
+              }}
+              aria-label={`${required ? 'Required tab' : 'Show'} ${name}`}
+              className="h-4 w-4 rounded-md border-[#cfd5cc] accent-[#16336d] disabled:opacity-70"
+            />
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-[#667085]">Today and You stay visible so your home and settings are always one tap away.</p>
+      <button
+        type="button"
+        onClick={() => {
+          onSave([...selectedTabs]);
+          onClose();
+        }}
+        className="mt-4 w-full rounded-lg bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#102958]"
+      >
+        Save tabs
+      </button>
     </SheetDialog>
   );
 }

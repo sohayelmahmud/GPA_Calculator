@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
 import { BackButton, Card, Icon } from '../shared';
-import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import AccountSecurityView from './AccountSecurityView';
 import ContactView from './ContactView';
 import GradeScaleView from './GradeScaleView';
@@ -72,7 +71,6 @@ export default function SettingsMenu({
 }: Props) {
   const [page, setPage] = useState(initialPage);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [activeSheet, setActiveSheet] = useState<'tabBar' | null>(null);
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -106,6 +104,7 @@ export default function SettingsMenu({
       <AccountSecurityView
         user={user}
         onUserUpdated={onUserUpdated}
+        onAccountDeleted={onLogout}
         onBack={() => setPage('menu')}
       />
     );
@@ -142,12 +141,6 @@ export default function SettingsMenu({
           title="Grade Scale"
           detail="Marks grading and letter-grade thresholds"
           onClick={() => setPage('gradeScale')}
-        />
-        <SettingsRow
-          icon="calendar"
-          title="Tab bar"
-          detail="Choose which tabs appear at the bottom"
-          onClick={() => setActiveSheet('tabBar')}
         />
       </SettingsSection>
 
@@ -223,8 +216,6 @@ export default function SettingsMenu({
           {loggingOut ? 'Signing out…' : 'Sign out'}
         </button>
       )}
-
-      {activeSheet === 'tabBar' && <TabBarCustomizerSheet onClose={() => setActiveSheet(null)} />}
     </main>
   );
 }

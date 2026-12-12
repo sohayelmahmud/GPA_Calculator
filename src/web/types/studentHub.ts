@@ -1,14 +1,17 @@
 import type { AuthUser } from '@/pages/Auth';
 
 export type StudentHubTab = 'Today' | 'Timetable' | 'Explore' | 'You';
+export const NULL_SECTION_SELECTION = '__studenthub_null_section__';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+export type StudentHubProgram = string;
+
 export interface AcademicProfile {
-  program: string;
+  program: StudentHubProgram;
   semester: number;
   section: string | null;
 }
@@ -22,28 +25,71 @@ export interface ScheduleCourse {
   has_lab: boolean;
 }
 
+export interface RoutineSectionChoice {
+  section: string | null;
+  short: string;
+}
+
+export interface RoutineOptionSlot {
+  day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
+  from: string;
+  to: string;
+  type: string;
+  room: string;
+}
+
+export interface RoutineOptionGroup {
+  id: string;
+  term: string;
+  courseCode: string;
+  courseTitle: string;
+  creditHours: string;
+  sectionShort: string;
+  program: StudentHubProgram;
+  semesterNo: number;
+  theoryInstructor: string;
+  labInstructor: string;
+  weeklySlotCount: number;
+  slots: RoutineOptionSlot[];
+}
+
+export interface ActiveRoutineGroup {
+  option: RoutineOptionGroup;
+  status: 'default' | 'added' | 'edited' | 'dropped';
+}
+
 export interface RoutineSlot {
   id: string;
   section: string | null;
+  section_short?: string | null;
   course_code: string;
   day_of_week: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat';
   start_time: string;
   end_time: string;
   room: string;
   teacher_name: string;
-  slot_type: 'Lecture' | 'Lab';
+  slot_type: string;
   course?: ScheduleCourse;
 }
 
 export interface StudentHubSchedule {
   courses: ScheduleCourse[];
   slots: RoutineSlot[];
+  term?: string | null;
+  options?: RoutineOptionGroup[];
+  groups?: ActiveRoutineGroup[];
+  sectionChoices?: RoutineSectionChoice[];
+  needsSection?: boolean;
+}
+
+export interface StudentHubAvailability {
+  programs: StudentHubProgram[];
+  semesters: number[];
+  sectionChoices: RoutineSectionChoice[];
 }
 
 export type StudentHubUser = AuthUser;
 
-export const studentHubPrograms = ['BCS', 'BSE', 'BAI', 'BDS'] as const;
-export const studentHubSections = ['A', 'B', 'C', 'D'] as const;
 export const studentHubWeekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export function isStudentHubTab(value: unknown): value is StudentHubTab {

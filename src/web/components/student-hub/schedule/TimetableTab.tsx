@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
-import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
+import type {
+  ActiveRoutineGroup,
+  RoutineOptionGroup,
+  RoutineSlot,
+  StudentHubSchedule,
+} from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon } from '../shared';
 
-const slotAccentBars = [
-  'bg-[#7c90c9]',
-  'bg-[#359a7a]',
-  'bg-[#8c67b8]',
-  'bg-[#c48b45]',
-];
+const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
 function isValidWeekDay(day: string): boolean {
   return studentHubWeekDays.some((item) => item === day);
@@ -24,12 +24,120 @@ function getCurrentWeekDates(referenceDate: Date, weekDays: readonly string[]) {
   return weekDays.map((day, index) => {
     const date = new Date(monday);
     date.setDate(monday.getDate() + index);
-    return {
-      day,
-      dayNumber: date.getDate(),
-      isToday: index === mondayIndex,
-    };
+    return { day, dayNumber: date.getDate(), isToday: index === mondayIndex };
   });
+}
+
+function timeInMinutes(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function getClashCount(option: RoutineOptionGroup, slots: RoutineSlot[], excludedCourseCode = ''): number {
+  const otherSlots = slots.filter(
+    (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase(),
+  );
+  return option.slots.reduce((count, candidate) => {
+    const clash = otherSlots.some(
+      (slot) =>
+        slot.day_of_week === candidate.day.slice(0, 3)
+        && timeInMinutes(candidate.from) < timeInMinutes(slot.end_time)
+        && timeInMinutes(candidate.to) > timeInMinutes(slot.start_time),
+    );
+    return count + Number(clash);
+  }, 0);
+}
+
+function groupOptions(options: RoutineOptionGroup[]): Array<{
+  code: string;
+  title: string;
+  options: RoutineOptionGroup[];
+}> {
+  const courses = new Map<string, { code: string; title: string; options: RoutineOptionGroup[] }>();
+  for (const option of options) {
+    const code = option.courseCode.toUpperCase();
+    const existing = courses.get(code);
+    if (existing) existing.options.push(option);
+    else courses.set(code, { code, title: option.courseTitle, options: [option] });
+  }
+  return [...courses.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+
+function getCourseName(slot: RoutineSlot, schedule: StudentHubSchedule): string {
+  return (
+    slot.course?.name
+    ?? schedule.courses.find((course) => course.code === slot.course_code)?.name
+    ?? 'Class'
+  );
+}
+
+function OptionCard({
+  option,
+  rank,
+  clashes,
+  onChoose,
+  disabled,
+  actionLabel,
+}: {
+  option: RoutineOptionGroup;
+  rank: number;
+  clashes: number;
+  onChoose: () => void;
+  disabled: boolean;
+  actionLabel: string;
+}) {
+  return (
+    <article className="rounded-lg border border-[#e5e7eb] bg-white p-2.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-xs font-bold text-[#172235]">{option.sectionShort}</p>
+          <p className="mt-0.5 truncate text-[11px] leading-4 text-[#667085]">
+            Theory: {option.theoryInstructor || 'Not listed'}
+          </p>
+          {option.slots.some((slot) => slot.type.toLowerCase().includes('lab')) && (
+            <p className="truncate text-[11px] leading-4 text-[#667085]">
+              Lab: {option.labInstructor || option.theoryInstructor || 'Not listed'}
+            </p>
+          )}
+        </div>
+        <span
+          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+            clashes === 0
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'bg-amber-50 text-amber-800'
+          }`}
+        >
+          {clashes === 0 ? (rank === 1 ? '#1 · Free' : 'Free') : `${clashes} clash${clashes === 1 ? '' : 'es'}`}
+        </span>
+      </div>
+      <p className="mt-1 text-[10px] font-medium text-[#667085]">
+        {option.weeklySlotCount} weekly {option.weeklySlotCount === 1 ? 'slot' : 'slots'}
+      </p>
+      <ul className="mt-1 space-y-0.5">
+        {option.slots.map((slot, index) => (
+          <li key={`${slot.day}-${slot.from}-${slot.to}-${index}`} className="text-[10px] leading-4 text-[#475467]">
+            {slot.day} · {slot.from} – {slot.to}
+            {slot.room ? ` · ${slot.room}` : ''}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#eef0ec] pt-2">
+        <p className={`text-[10px] font-medium ${clashes ? 'text-amber-800' : 'text-emerald-700'}`}>
+          {clashes
+            ? `${clashes} clash${clashes === 1 ? '' : 'es'} with your current classes`
+            : 'No clashes with your current classes'}
+        </p>
+        <button
+          type="button"
+          onClick={onChoose}
+          disabled={disabled}
+          className="shrink-0 rounded-md bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {actionLabel}
+        </button>
+      </div>
+    </article>
+  );
 }
 
 export default function TimetableTab({
@@ -41,6 +149,10 @@ export default function TimetableTab({
   schedule,
   scheduleLoading,
   scheduleError,
+  canEdit,
+  onApplyRoutineOption,
+  onDropRoutineGroup,
+  onResetRoutine,
 }: {
   today: string;
   todayDay: string;
@@ -50,40 +162,256 @@ export default function TimetableTab({
   schedule: StudentHubSchedule;
   scheduleLoading: boolean;
   scheduleError: string;
+  canEdit: boolean;
+  onApplyRoutineOption: (action: 'add' | 'edit', courseCode: string, optionId: string) => Promise<void>;
+  onDropRoutineGroup: (courseCode: string) => Promise<void>;
+  onResetRoutine: () => Promise<void>;
 }) {
   const [selectedDay, setSelectedDay] = useState<string>(() =>
     isValidWeekDay(todayDay) ? todayDay : studentHubWeekDays[0],
   );
+  const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
+  const [search, setSearch] = useState('');
+  const [selectedCourse, setSelectedCourse] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [busyAction, setBusyAction] = useState(false);
 
   useEffect(() => {
-    if (isValidWeekDay(todayDay)) {
-      setSelectedDay(todayDay);
-    }
+    if (isValidWeekDay(todayDay)) setSelectedDay(todayDay);
   }, [todayDay]);
 
-  const weekDays = useMemo(
-    () => getCurrentWeekDates(new Date(), studentHubWeekDays),
-    [],
-  );
-
-  const courseName = (slot: RoutineSlot) =>
-    slot.course?.name ??
-    schedule.courses.find((course) => course.code === slot.course_code)?.name ??
-    'Class';
-
+  const weekDays = useMemo(() => getCurrentWeekDates(new Date(), studentHubWeekDays), []);
   const selectedSlots = schedule.slots
     .filter((slot) => slot.day_of_week === selectedDay)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
+  const matchingCourses = availableCourses.filter((course) =>
+    `${course.code} ${course.title}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
+  const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
+  const hasOverrides = currentGroups.some((group) => group.status !== 'default');
+  const rankedOptions = (currentCourse?.options ?? [])
+    .map((option) => ({
+      option,
+      clashes: getClashCount(
+        option,
+        schedule.slots,
+        editorMode === 'edit' ? currentCourse?.code : '',
+      ),
+    }))
+    .sort((a, b) => a.clashes - b.clashes || a.option.weeklySlotCount - b.option.weeklySlotCount)
+    .map((item, index) => ({ ...item, rank: index + 1 }));
+
+  const closeEditor = () => {
+    setEditorMode(null);
+    setSelectedCourse('');
+    setSearch('');
+    setActionError('');
+  };
+
+  const performAction = async (action: () => Promise<void>, successMessage?: string) => {
+    setBusyAction(true);
+    setActionError('');
+    try {
+      await action();
+      if (successMessage) setActionError(successMessage);
+      if (successMessage !== 'Your timetable was reset to its default routine.') closeEditor();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to update your timetable.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   return (
     <>
       <header className="mb-4">
         <p className="text-xs font-medium text-[#667085]">{today}</p>
-        <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
-          Timetable
-        </h1>
-        <p className="mt-0.5 text-xs font-medium text-[#667085]">{profileLine}</p>
+        <div className="mt-0.5 flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Timetable</h1>
+            <p className="mt-0.5 truncate text-xs font-medium text-[#667085]">{profileLine}</p>
+          </div>
+          <div className="flex shrink-0 gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setEditorMode('add');
+                setSelectedCourse('');
+                setSearch('');
+                setActionError('');
+              }}
+              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
+            >
+              Add
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditorMode('edit');
+                setSelectedCourse('');
+                setSearch('');
+                setActionError('');
+              }}
+              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5]"
+            >
+              Edit
+            </button>
+          </div>
+        </div>
       </header>
+
+      {editorMode && (
+        <Card compact primary className="mb-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#172235]">
+              {editorMode === 'add' ? 'Add a course' : selectedCourse ? 'Choose a new option' : 'Edit timetable'}
+            </h2>
+            <button
+              type="button"
+              onClick={closeEditor}
+              aria-label="Close timetable editor"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#667085]"
+            >
+              <Icon name="close" className="h-4 w-4" />
+            </button>
+          </div>
+
+          {editorMode === 'edit' && !selectedCourse ? (
+            <div className="space-y-2">
+              {currentGroups.length ? currentGroups.map(({ option, status }) => (
+                <div key={option.courseCode} className="flex items-center gap-2 rounded-lg border border-[#e5e7eb] bg-white p-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-[#172235]">
+                      {option.courseCode} - {option.courseTitle}
+                    </p>
+                    <p className="mt-0.5 text-[10px] text-[#667085]">
+                      {option.sectionShort} · {status === 'default' ? 'Default routine' : status}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyAction || status === 'dropped'}
+                    onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
+                    className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
+                  >
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction || status === 'dropped' || !canEdit}
+                    onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
+                    className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
+                  >
+                    Drop
+                  </button>
+                </div>
+              )) : (
+                <EmptyState>No course groups are configured for this timetable yet.</EmptyState>
+              )}
+              {hasOverrides && (
+                <button
+                  type="button"
+                  disabled={busyAction || !canEdit || schedule.needsSection === true}
+                  onClick={() => void performAction(
+                    onResetRoutine,
+                    'Your timetable was reset to its default routine.',
+                  )}
+                  className="w-full rounded-lg border border-[#dce4f2] bg-white px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-50"
+                >
+                  Reset to default routine
+                </button>
+              )}
+            </div>
+          ) : !selectedCourse ? (
+            <div className="space-y-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search course code or name"
+                aria-label="Search courses"
+                className="w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
+              />
+              {matchingCourses.length ? matchingCourses.map((course) => (
+                <button
+                  key={course.code}
+                  type="button"
+                  onClick={() => setSelectedCourse(course.code)}
+                  className="flex w-full items-center gap-2 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2.5 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-[#172235]">
+                      {course.code} - {course.title}
+                    </span>
+                    <span className="mt-0.5 block text-[10px] text-[#667085]">
+                      {course.options.length} {course.options.length === 1 ? 'section' : 'sections'} · best fit first
+                    </span>
+                  </span>
+                  <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
+                </button>
+              )) : (
+                <EmptyState>
+                  {availableCourses.length
+                    ? 'No matching courses.'
+                    : 'No course options are configured for this program and semester.'}
+                </EmptyState>
+              )}
+            </div>
+          ) : currentCourse ? (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCourse('')}
+                  className="rounded-md px-1 py-1 text-[10px] font-semibold text-[#16336d]"
+                >
+                  ‹ Courses
+                </button>
+                <p className="min-w-0 truncate text-right text-[11px] font-semibold text-[#172235]">
+                  {currentCourse.code} - {currentCourse.title}
+                </p>
+              </div>
+              <p className="text-[10px] text-[#667085]">
+                {currentCourse.options.length} {currentCourse.options.length === 1 ? 'section' : 'sections'} · best fit first
+              </p>
+              {rankedOptions.map(({ option, clashes, rank }) => (
+                <OptionCard
+                  key={option.id}
+                  option={option}
+                  rank={rank}
+                  clashes={clashes}
+                  disabled={busyAction || !canEdit}
+                  actionLabel={editorMode === 'edit' ? 'Switch' : 'Add'}
+                  onChoose={() =>
+                    void performAction(() =>
+                      onApplyRoutineOption(
+                        editorMode === 'edit' ? 'edit' : 'add',
+                        currentCourse.code,
+                        option.id,
+                      ),
+                    )
+                  }
+                />
+              ))}
+              {!canEdit && (
+                <p className="text-[10px] text-[#667085]">Sign in to add or change timetable options.</p>
+              )}
+              {canEdit && schedule.needsSection && (
+                <p className="text-[10px] text-[#667085]">Choose your section in the You tab before editing this timetable.</p>
+              )}
+            </div>
+          ) : (
+            <EmptyState>No options are available for this course and section.</EmptyState>
+          )}
+          {actionError && (
+            <p role="status" className={`rounded-md px-2.5 py-2 text-[11px] ${actionError.startsWith('Your timetable was reset') ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
+              {actionError}
+            </p>
+          )}
+        </Card>
+      )}
 
       <div className="mb-4 grid grid-cols-6 gap-1.5">
         {weekDays.map((item) => {
@@ -99,20 +427,12 @@ export default function TimetableTab({
                 : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'
                 }`}
             >
-              <span
-                className={`text-[10px] font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'
-                  }`}
-              >
+              <span className={`text-[10px] font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}>
                 {item.day}
               </span>
-              <span className="mt-0.5 text-sm font-bold leading-tight">
-                {item.dayNumber}
-              </span>
+              <span className="mt-0.5 text-sm font-bold leading-tight">{item.dayNumber}</span>
               {item.isToday && (
-                <span
-                  className={`mt-1 h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'
-                    }`}
-                />
+                <span className={`mt-1 h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />
               )}
             </button>
           );
@@ -120,64 +440,42 @@ export default function TimetableTab({
       </div>
 
       {scheduleLoading ? (
-        <Card compact dense>
-          <EmptyState>Loading timetable…</EmptyState>
-        </Card>
+        <Card compact dense><EmptyState>Loading timetable…</EmptyState></Card>
       ) : scheduleError ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">
-          {scheduleError}
-        </p>
+        <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{scheduleError}</p>
       ) : !schedule.slots.length ? (
         <Card compact dense>
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="calendar" className="h-5 w-5" />
           </div>
-          <EmptyState>
-            No timetable configured for {program ?? 'your program'} Semester {semester ?? ''}.
-          </EmptyState>
+          <EmptyState>No timetable configured for {program ?? 'your program'} Semester {semester ?? ''}.</EmptyState>
         </Card>
       ) : selectedSlots.length ? (
         <div className="space-y-2">
-          {selectedSlots.map((slot, index) => {
-            const barColor = slotAccentBars[index % slotAccentBars.length];
-            return (
-              <div
-                key={slot.id}
-                className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(23,34,53,0.03)]"
-              >
-                <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
-                  {formatStudentHubTime(slot.start_time)}
-                  <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                    {formatStudentHubTime(slot.end_time)}
-                  </span>
-                </div>
-
-                <span
-                  aria-hidden="true"
-                  className={`h-9 w-1 shrink-0 rounded-md ${barColor}`}
-                />
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-[#172235]">
-                    {slot.course_code} - {courseName(slot)}
-                  </p>
-                  <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                    {slot.room ? (
-                      <span className="font-semibold text-[#16336d]">{slot.room}</span>
-                    ) : null}
-                    {slot.room && slot.teacher_name ? ' · ' : ''}
-                    {slot.teacher_name || ''}
-                    {!slot.room && !slot.teacher_name ? slot.slot_type : ''}
-                  </p>
-                </div>
+          {selectedSlots.map((slot, index) => (
+            <div
+              key={slot.id}
+              className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(23,34,53,0.03)]"
+            >
+              <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
+                {formatStudentHubTime(slot.start_time)}
+                <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">{formatStudentHubTime(slot.end_time)}</span>
               </div>
-            );
-          })}
+              <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-md ${slotAccentBars[index % slotAccentBars.length]}`} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-[#172235]">{slot.course_code} - {getCourseName(slot, schedule)}</p>
+                <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                  {slot.room ? <span className="font-semibold text-[#16336d]">{slot.room}</span> : null}
+                  {slot.room && slot.teacher_name ? ' · ' : ''}
+                  {slot.teacher_name || ''}
+                  {!slot.room && !slot.teacher_name ? slot.slot_type : ''}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
-        <Card compact dense>
-          <EmptyState>No classes on {selectedDay}.</EmptyState>
-        </Card>
+        <Card compact dense><EmptyState>No classes on {selectedDay}.</EmptyState></Card>
       )}
     </>
   );

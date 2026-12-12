@@ -8,6 +8,7 @@ const PASSWORD_MIN_LENGTH = 8;
 type Props = {
   user: AuthUser;
   onUserUpdated: (updated: AuthUser) => void;
+  onAccountDeleted: () => void;
   onBack: () => void;
 };
 
@@ -82,7 +83,7 @@ function PasswordField({
   );
 }
 
-export default function AccountSecurityView({ user, onUserUpdated, onBack }: Props) {
+export default function AccountSecurityView({ user, onUserUpdated, onAccountDeleted, onBack }: Props) {
   const [name, setName] = useState(user.name);
   const [savingName, setSavingName] = useState(false);
   const [nameMessage, setNameMessage] = useState('');
@@ -99,6 +100,10 @@ export default function AccountSecurityView({ user, onUserUpdated, onBack }: Pro
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const emailInputRef = useRef<HTMLInputElement>(null);
@@ -255,6 +260,29 @@ export default function AccountSecurityView({ user, onUserUpdated, onBack }: Pro
       setPasswordError(error instanceof Error ? error.message : 'Unable to update password.');
     } finally {
       setPasswordBusy(false);
+    }
+  };
+
+  const deleteAccount = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDeleteError('');
+    if (deleteConfirmation !== 'DELETE') {
+      setDeleteError('Type DELETE to confirm account removal.');
+      return;
+    }
+
+    setDeletingAccount(true);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
+      if (!result.ok) throw new Error('The account could not be deleted.');
+      onAccountDeleted();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.');
+      setDeletingAccount(false);
     }
   };
 
@@ -421,6 +449,61 @@ export default function AccountSecurityView({ user, onUserUpdated, onBack }: Pro
             {passwordBusy ? 'Saving…' : user.hasPassword ? 'Change Password' : 'Set Password'}
           </button>
         </form>
+      </SettingsGroup>
+
+      <SettingsGroup label="DANGER ZONE">
+        <h2 className="text-sm font-semibold text-[#9b1c1c]">Delete account</h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+          Permanently delete your account, GPA data, timetable changes, and sign-in sessions.
+        </p>
+        {!confirmingDeletion ? (
+          <button
+            type="button"
+            onClick={() => setConfirmingDeletion(true)}
+            className="mt-3 rounded-lg border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-50"
+          >
+            Delete account
+          </button>
+        ) : (
+          <form onSubmit={(event) => void deleteAccount(event)} className="mt-3 space-y-3">
+            <p className="text-xs font-medium text-red-800">
+              This action cannot be undone. Type DELETE to confirm.
+            </p>
+            <label className="block text-xs font-medium text-[#475467]">
+              Confirmation
+              <input
+                type="text"
+                required
+                autoComplete="off"
+                value={deleteConfirmation}
+                onChange={(event) => setDeleteConfirmation(event.target.value)}
+                className="mt-1 block w-full rounded-md border border-red-200 px-3 py-2 text-sm text-[#1d2939] focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
+              />
+            </label>
+            {deleteError && <p role="alert" className="text-xs text-red-700">{deleteError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmingDeletion(false);
+                  setDeleteConfirmation('');
+                  setDeleteError('');
+                }}
+                disabled={deletingAccount}
+                className="rounded-lg border border-[#e5e7eb] bg-white px-3.5 py-2 text-xs font-semibold text-[#344054] hover:bg-[#f7f8f5] disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={deletingAccount || deleteConfirmation !== 'DELETE'}
+                className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {deletingAccount ? 'Deleting…' : 'Permanently delete account'}
+              </button>
+            </div>
+          </form>
+        )}
       </SettingsGroup>
     </main>
   );

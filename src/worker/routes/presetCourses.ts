@@ -1,80 +1,154 @@
 import { Hono } from 'hono';
-import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
+import { CUI_BCS_COURSES, type PresetCourse } from '../../shared/cuiCourses';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
 
 export const presetCourseRoutes = new Hono<AppContext>();
 
-const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+type PresetCourseRow = {
+    code: string;
+    name: string;
+    credits: number;
+    has_lab: number;
+    theory_credits: number;
+    lab_credits: number;
+    aliases: string | null;
+};
 
-// Public + Edge Cached (1 hour) — instant client-side filtering after 1 fetch
+type RoutineCourseRow = {
+    code: string;
+    name: string;
+    credit_hours: string;
+    has_lab: number;
+};
+
+function parseAliases(value: string | null): string[] {
+    if (!value) return [];
+    const aliases: unknown = JSON.parse(value);
+    if (!Array.isArray(aliases)) throw new Error('Preset course aliases must be a JSON array.');
+    return aliases.filter((alias): alias is string => typeof alias === 'string');
+}
+
+function routineCourseFromRow(row: RoutineCourseRow): PresetCourse {
+    const creditMatch = row.credit_hours.match(
+        /^\s*(\d+)(?:\s*\(\s*(\d+)\s*,\s*(\d+)\s*\))?/,
+    );
+    const parsedCredits = Number.parseInt(creditMatch?.[1] ?? row.credit_hours, 10);
+    const credits = Number.isFinite(parsedCredits) ? parsedCredits : 0;
+    const hasLab = Boolean(row.has_lab);
+    const theoryCredits = creditMatch?.[2]
+        ? Number(creditMatch[2])
+        : hasLab
+            ? Math.max(0, credits - 1)
+            : credits;
+    const labCredits = creditMatch?.[3] ? Number(creditMatch[3]) : hasLab ? 1 : 0;
+
+    return {
+        code: row.code,
+        name: row.name,
+        credits,
+        hasLab,
+        theoryCredits,
+        labCredits,
+        aliases: [],
+    };
+}
+
+function templateCourses(value: string): PresetCourse[] {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) throw new Error('Course template data must be a JSON array.');
+    return parsed.flatMap((item): PresetCourse[] => {
+        if (!item || typeof item !== 'object') return [];
+        const row = item as Record<string, unknown>;
+        if (typeof row.code !== 'string' || typeof row.name !== 'string') return [];
+        const credits = Number(row.credits);
+        const hasLab = Boolean(row.has_lab);
+        const theoryCredits = Number(row.theory_credits ?? (hasLab ? credits - 1 : credits));
+        const labCredits = Number(row.lab_credits ?? (hasLab ? 1 : 0));
+        if (!Number.isFinite(credits) || !Number.isFinite(theoryCredits) || !Number.isFinite(labCredits)) {
+            return [];
+        }
+        return [{
+            code: row.code,
+            name: row.name,
+            credits,
+            hasLab,
+            theoryCredits,
+            labCredits,
+            aliases: Array.isArray(row.aliases)
+                ? row.aliases.filter((alias): alias is string => typeof alias === 'string')
+                : [],
+        }];
+    });
+}
+
+// Public + Edge Cached — instant client-side filtering after 1 fetch
 presetCourseRoutes.get('/api/preset-courses', async (c) => {
-    const rows = await c.env.gpa_db
-        .prepare(
-            `SELECT code, name, credits, has_lab, theory_credits, lab_credits, aliases
-       FROM preset_courses
-       WHERE approved = 1
-       ORDER BY code ASC`,
-        )
-        .all<any>()
-        .catch(() => null);
+    const rawProgram = c.req.query('program')?.trim() ?? '';
+    const program = rawProgram.toUpperCase();
+    if (program && !/^[A-Z][A-Z0-9_-]{1,9}$/.test(program)) {
+        return c.json({ error: 'Choose a valid program code.' }, 400);
+    }
 
-    const courses =
-        rows && rows.results.length > 0
-            ? rows.results.map((r) => ({
-                code: r.code,
-                name: r.name,
-                credits: r.credits,
-                hasLab: Boolean(r.has_lab),
-                theoryCredits: r.theory_credits,
-                labCredits: r.lab_credits,
-                aliases: r.aliases ? JSON.parse(r.aliases) : [],
-            }))
-            : CUI_BCS_COURSES;
-
-    c.header('Cache-Control', 'public, max-age=3600, s-maxage=3600');
-    return c.json({ courses });
-});
-
-presetCourseRoutes.get('/api/studenthub/schedule', async (c) => {
     await ensureProgramSchedule(c.env.gpa_db);
-    const program = c.req.query('program') ?? '';
-    const semester = Number(c.req.query('semester'));
-    const section = c.req.query('section') || null;
-    if (!['BCS', 'BSE', 'BAI', 'BDS'].includes(program) ||
-        !Number.isInteger(semester) || semester < 1 || semester > 8 ||
-        (section !== null && !/^[A-D]$/.test(section))) {
-        return c.json({ error: 'Choose a valid program, semester, and section' }, 400);
+
+    const [presetRows, routineRows, templateRows] = await Promise.all([
+        c.env.gpa_db
+            .prepare(
+                `SELECT code, name, credits, has_lab, theory_credits, lab_credits, aliases
+                 FROM preset_courses
+                 WHERE approved = 1
+                 ORDER BY code ASC`,
+            )
+            .all<PresetCourseRow>(),
+        c.env.gpa_db
+            .prepare(
+                `SELECT o.course_code AS code, o.course_title AS name, o.credit_hours,
+                        MAX(CASE WHEN LOWER(s.slot_type) LIKE '%lab%' THEN 1 ELSE 0 END) AS has_lab
+                 FROM routine_options o
+                 LEFT JOIN routine_option_slots s ON s.option_id = o.id
+                 WHERE o.term = (SELECT name FROM routine_terms WHERE is_active = 1 LIMIT 1)
+                   AND (? = '' OR o.program = ?)
+                 GROUP BY o.program, o.course_code, o.course_title, o.credit_hours
+                 ORDER BY o.course_code`,
+            )
+            .bind(program, program)
+            .all<RoutineCourseRow>(),
+        c.env.gpa_db
+            .prepare(
+                `SELECT courses_json FROM course_templates
+                 WHERE ? = '' OR program = ?
+                 ORDER BY program, semester`,
+            )
+            .bind(program, program)
+            .all<{ courses_json: string }>(),
+    ]);
+
+    const presetCourses = presetRows.results.map((row) => ({
+        code: row.code,
+        name: row.name,
+        credits: row.credits,
+        hasLab: Boolean(row.has_lab),
+        theoryCredits: row.theory_credits,
+        labCredits: row.lab_credits,
+        aliases: parseAliases(row.aliases),
+    }));
+    const dynamicCourses = [
+        ...templateRows.results.flatMap((row) => templateCourses(row.courses_json)),
+        ...routineRows.results.map(routineCourseFromRow),
+    ];
+    const coursesByCode = new Map<string, PresetCourse>();
+
+    for (const course of presetCourses) {
+        coursesByCode.set(course.code.toUpperCase(), course);
+    }
+    for (const course of dynamicCourses) {
+        coursesByCode.set(course.code.toUpperCase(), course);
     }
 
-    const template = await c.env.gpa_db.prepare(
-        'SELECT courses_json FROM course_templates WHERE program = ? AND semester = ?',
-    ).bind(program, semester).first<{ courses_json: string }>();
-    let courses: Array<Record<string, unknown>> = [];
-    try {
-        courses = template ? JSON.parse(template.courses_json) : [];
-    } catch (error) {
-        console.error('Unable to parse course template:', error);
-        return c.json({ error: 'Course template data is invalid' }, 500);
-    }
-    const slotRows = await c.env.gpa_db.prepare(
-        `SELECT id, program, semester, section, course_code, day_of_week, start_time, end_time,
-                room, teacher_name, slot_type
-         FROM routine_slots
-         WHERE program = ? AND semester = ? AND (section = ? OR section IS NULL)
-         ORDER BY day_of_week, start_time`,
-    ).bind(program, semester, section).all();
-    const hasExactSection = section !== null &&
-        slotRows.results.some((slot: any) => slot.section === section);
-    const slots = slotRows.results
-        .filter((slot: any) => !hasExactSection || slot.section === section)
-        .map((slot: any) => ({
-            ...slot,
-            course: courses.find((course) => String(course.code).toUpperCase() === slot.course_code),
-        }))
-        .sort((a: any, b: any) =>
-            days.indexOf(a.day_of_week) - days.indexOf(b.day_of_week) ||
-            a.start_time.localeCompare(b.start_time),
-        );
-    return c.json({ courses, slots });
+    let courses = [...coursesByCode.values()].sort((a, b) => a.code.localeCompare(b.code));
+    if (!courses.length) courses = CUI_BCS_COURSES;
+
+    c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
+    return c.json({ courses });
 });

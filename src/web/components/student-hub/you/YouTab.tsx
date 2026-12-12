@@ -1,10 +1,16 @@
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
-import type { StudentHubSchedule } from '@/types/studentHub';
-import { studentHubPrograms, studentHubSections } from '@/types/studentHub';
+import {
+  NULL_SECTION_SELECTION,
+  type RoutineSectionChoice,
+  type StudentHubSchedule,
+  type StudentHubTab,
+} from '@/types/studentHub';
 import { Card, Icon } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
+import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import VisibleCoursesPage from './VisibleCoursesPage';
 
@@ -30,6 +36,13 @@ export default function YouTab({
   preferenceError,
   onRemoveCourse,
   onRestoreCourse,
+  navigationTabs,
+  navigationError,
+  onNavigationTabsChange,
+  programOptions,
+  semesterOptions,
+  sectionChoices,
+  availabilityLoading,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -58,7 +71,15 @@ export default function YouTab({
   preferenceError: string;
   onRemoveCourse: (courseCode: string) => void;
   onRestoreCourse: (courseCode: string) => void;
+  navigationTabs: StudentHubTab[];
+  navigationError: string;
+  onNavigationTabsChange: (tabs: StudentHubTab[]) => void;
+  programOptions: string[];
+  semesterOptions: number[];
+  sectionChoices: RoutineSectionChoice[];
+  availabilityLoading: boolean;
 }) {
+  const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const routeState =
@@ -132,34 +153,41 @@ export default function YouTab({
     <>
       <header className="mb-5 flex items-center justify-between gap-3">
         <div>
-          <p className="text-xs font-medium text-[#667085]">Your StudentHub</p>
           <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">
             You
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => openSubpage('settings')}
-          aria-label="Open settings"
-          title="Settings"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:border-[#dce4f2] hover:bg-[#f7f8f5] hover:text-[#16336d]"
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.85}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="h-5 w-5"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTabCustomizerOpen(true)}
+            className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-2 text-xs font-semibold text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
           >
-            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-        </button>
+            Edit tabs
+          </button>
+          <button
+            type="button"
+            onClick={() => openSubpage('settings')}
+            aria-label="Open settings"
+            title="Settings"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:border-[#dce4f2] hover:bg-[#f7f8f5] hover:text-[#16336d]"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.85}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5"
+            >
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+        </div>
       </header>
-
 
       <Card compact primary>
         <div className="flex items-center gap-3.5">
@@ -202,13 +230,14 @@ export default function YouTab({
                 <option value="" disabled>
                   Select program
                 </option>
-                {studentHubPrograms.map((program) => (
+                {programOptions.map((program) => (
                   <option key={program} value={program}>
                     {program}
                   </option>
                 ))}
               </select>
             </label>
+
             <label className="block text-xs font-medium text-[#5e6876]">
               Semester
               <select
@@ -222,30 +251,49 @@ export default function YouTab({
                 <option value="" disabled>
                   Select semester
                 </option>
-                {Array.from({ length: 8 }, (_, index) => String(index + 1)).map((semester) => (
+                {semesterOptions.map((semester) => (
                   <option key={semester} value={semester}>
                     Semester {semester}
                   </option>
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-medium text-[#5e6876]">
-              Section <span className="font-normal text-[#667085]">(optional)</span>
-              <select
-                value={academicProfile.section}
-                onChange={(event) =>
-                  onProfileChange((current) => ({ ...current, section: event.target.value }))
-                }
-                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
-              >
-                <option value="">None</option>
-                {studentHubSections.map((section) => (
-                  <option key={section} value={section}>
-                    {section}
+
+            {sectionChoices.length > 0 && (
+              <label className="block text-xs font-medium text-[#5e6876]">
+                Section
+                <select
+                  value={academicProfile.section}
+                  onChange={(event) => {
+                    const selected = event.target.value;
+                    onProfileChange((current) => ({
+                      ...current,
+                      section: selected === NULL_SECTION_SELECTION ? '' : selected,
+                    }));
+                  }}
+                  className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
+                >
+                  <option value="" disabled>
+                    Select section
                   </option>
-                ))}
-              </select>
-            </label>
+                  {sectionChoices.map((choice, index) => {
+                    const optionValue = choice.section ?? NULL_SECTION_SELECTION;
+                    return (
+                      <option
+                        key={`${optionValue}-${choice.short}-${index}`}
+                        value={optionValue}
+                      >
+                        {choice.short}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+
+            {availabilityLoading && (
+              <p className="text-[11px] text-[#667085]">Loading available semesters and sections…</p>
+            )}
             {error && (
               <p role="alert" className="text-xs text-red-600">
                 {error}
@@ -253,7 +301,11 @@ export default function YouTab({
             )}
             <button
               type="submit"
-              disabled={saving}
+              disabled={
+                saving ||
+                availabilityLoading ||
+                !semesterOptions.includes(Number(academicProfile.semester))
+              }
               className="w-full rounded-md bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? 'Saving…' : 'Save changes'}
@@ -309,6 +361,18 @@ export default function YouTab({
         </button>
       </div>
 
+      {navigationError && (
+        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">
+          {navigationError}
+        </p>
+      )}
+      {tabCustomizerOpen && (
+        <TabBarCustomizerSheet
+          visibleTabs={navigationTabs}
+          onSave={onNavigationTabsChange}
+          onClose={() => setTabCustomizerOpen(false)}
+        />
+      )}
     </>
   );
 }

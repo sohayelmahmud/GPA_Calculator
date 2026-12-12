@@ -17,6 +17,36 @@ export const authRoutes = new Hono<AppContext>();
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 const PASSWORD_MIN_LENGTH = 8;
 
+const programCodeSchema = z
+    .string()
+    .trim()
+    .min(2)
+    .max(10)
+    .transform((value) => value.toUpperCase())
+    .refine((value) => /^[A-Z0-9_-]+$/.test(value), 'Invalid program code');
+
+async function getKnownPrograms(db: D1Database): Promise<string[]> {
+    const rows = await db
+        .prepare(
+            `SELECT DISTINCT program FROM (
+                SELECT program FROM routine_sections
+                UNION SELECT program FROM routine_options
+                UNION SELECT program FROM course_templates
+                UNION SELECT program FROM routine_slots
+             ) WHERE program IS NOT NULL AND TRIM(program) != ''`,
+        )
+        .all<{ program: string }>();
+    return rows.results.map((r) => r.program.trim().toUpperCase());
+}
+
+function hasStoredPassword(passwordHash: string | null | undefined): boolean {
+    return typeof passwordHash === 'string' && passwordHash.length > 0;
+}
+
+function buildFallbackRoll(prefix: 'OAUTH' | 'USER', userId: string): string {
+    return `${prefix}-${userId.replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+}
+
 function setSessionCookie(c: Context<AppContext>, sessionId: string) {
     setCookie(c, 'session_id', sessionId, {
         httpOnly: true,
@@ -86,7 +116,7 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
         }
     }
     if (purpose === 'set-password') {
-        if (activeUser?.password_hash) {
+        if (hasStoredPassword(activeUser?.password_hash)) {
             return c.json({ error: 'A password is already set. Use your current password to change it.' }, 409);
         }
         if (!activeUser?.email || email !== activeUser.email.toLowerCase()) {
@@ -153,6 +183,7 @@ authRoutes.get('/api/auth/google', (c) => {
         return c.text('Google sign-in is not configured.', 503);
     }
 
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     const origin = new URL(c.req.url).origin;
     const state = crypto.randomUUID();
     setCookie(c, 'google_oauth_state', state, {
@@ -176,6 +207,7 @@ authRoutes.get('/api/auth/google', (c) => {
 });
 
 authRoutes.get('/api/auth/google/callback', async (c) => {
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
     const stateCookie = getCookie(c, 'google_oauth_state');
     const state = c.req.query('state');
     const code = c.req.query('code');
@@ -251,10 +283,17 @@ authRoutes.get('/api/auth/google/callback', async (c) => {
 
     if (!user) {
         const userId = crypto.randomUUID();
+        const extractedRoll = extractRollFromEmail(email);
+        const fallbackRoll = extractedRoll ?? buildFallbackRoll('OAUTH', userId);
+        const rollProgram = extractedRoll?.split('-')[1]?.trim().toUpperCase();
+        // Match extracted roll program dynamically against programs present in DB.
+        const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+        const program = rollProgram && knownPrograms.includes(rollProgram) ? rollProgram : null;
+
         await c.env.gpa_db.batch([
             c.env.gpa_db
-                .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at, google_sub) VALUES (?, ?, NULL, ?, NULL, NULL, ?, ?)')
-                .bind(userId, name, email, now, googleSub),
+                .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at, program, google_sub) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                .bind(userId, name, fallbackRoll, email, '', '', now, program, googleSub),
             c.env.gpa_db
                 .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
                 .bind(sessionId, userId, expiresAt),
@@ -296,11 +335,11 @@ const registerSchema = z.object({
 });
 
 const academicProfileSchema = z.object({
-    program: z.enum(['BCS', 'BSE', 'BAI', 'BDS']),
+    program: programCodeSchema,
     semester: z.number().int().min(1).max(8),
     section: z.preprocess(
         (value) => typeof value === 'string' && value.trim() === '' ? null : value,
-        z.enum(['A', 'B', 'C', 'D']).nullable(),
+        z.string().trim().min(1).max(20).nullable(),
     ).optional(),
 });
 
@@ -312,7 +351,7 @@ authRoutes.post('/api/auth/register', async (c) => {
     }
 
     const { name, email, otp, password } = parsed.data;
-    const roll = extractRollFromEmail(email);
+    const extractedRoll = extractRollFromEmail(email);
 
     const otpRow = await c.env.gpa_db
         .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
@@ -331,7 +370,7 @@ authRoutes.post('/api/auth/register', async (c) => {
 
     const existing = await c.env.gpa_db
         .prepare('SELECT id FROM users WHERE LOWER(email) = ? OR (? IS NOT NULL AND roll = ?)')
-        .bind(email, roll, roll)
+        .bind(email, extractedRoll, extractedRoll)
         .first();
     if (existing) return c.json({ error: 'Account already registered' }, 409);
 
@@ -339,14 +378,16 @@ authRoutes.post('/api/auth/register', async (c) => {
     const sessionId = crypto.randomUUID();
     const { hash, salt } = await hashPassword(password);
     const expiresAt = now + 1000 * 60 * 60 * 24 * 30;
+    const storedRoll = extractedRoll ?? buildFallbackRoll('USER', userId);
 
-    const rollProgram = roll?.split('-')[1];
-    const program = ['BCS', 'BSE', 'BAI', 'BDS'].find((candidate) => candidate === rollProgram) ?? null;
+    const rollProgram = extractedRoll?.split('-')[1]?.trim().toUpperCase();
+    const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+    const program = rollProgram && knownPrograms.includes(rollProgram) ? rollProgram : null;
 
     await c.env.gpa_db.batch([
         c.env.gpa_db
             .prepare('INSERT INTO users (id, name, roll, email, password_hash, salt, created_at, program) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .bind(userId, name, roll, email, hash, salt, now, program),
+            .bind(userId, name, storedRoll, email, hash, salt, now, program),
         c.env.gpa_db
             .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
             .bind(sessionId, userId, expiresAt),
@@ -360,12 +401,12 @@ authRoutes.post('/api/auth/register', async (c) => {
         user: {
             id: userId,
             name,
-            roll,
+            roll: extractedRoll,
             email,
             program,
             semester: null,
             section: null,
-            hasPassword: Boolean(hash),
+            hasPassword: hasStoredPassword(hash),
         },
     }, 201);
 });
@@ -393,7 +434,7 @@ authRoutes.post('/api/auth/login', async (c) => {
             .bind(normalizeRoll(rawId))
             .first<UserRow & { password_hash: string | null; salt: string | null }>();
 
-    if (!user || !user.password_hash || !user.salt) {
+    if (!user || !hasStoredPassword(user.password_hash) || !user.salt) {
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
 
@@ -418,7 +459,7 @@ authRoutes.post('/api/auth/login', async (c) => {
             program: user.program,
             semester: user.semester,
             section: user.section,
-            hasPassword: Boolean(user.password_hash),
+            hasPassword: hasStoredPassword(user.password_hash),
         },
     });
 });
@@ -478,6 +519,24 @@ authRoutes.post('/api/auth/logout', async (c) => {
         await c.env.gpa_db.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionId).run();
         deleteCookie(c, 'session_id', { path: '/' });
     }
+    return c.json({ ok: true });
+});
+
+authRoutes.delete('/api/account', async (c) => {
+    const user = c.get('user');
+    await c.env.gpa_db.batch([
+        c.env.gpa_db.prepare('DELETE FROM marks WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM courses WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM user_removed_courses WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM user_routine_overrides WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM grade_scale WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM previous_semesters WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM semesters WHERE user_id = ?').bind(user.id),
+        c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(user.email ?? ''),
+        c.env.gpa_db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+    ]);
+    deleteCookie(c, 'session_id', { path: '/' });
     return c.json({ ok: true });
 });
 
@@ -555,7 +614,7 @@ authRoutes.get('/api/auth/security', async (c) => {
         .bind(c.get('user').id)
         .first<{ password_hash: string | null }>();
     if (!user) return c.json({ error: 'User not found.' }, 404);
-    return c.json({ hasPassword: Boolean(user.password_hash) });
+    return c.json({ hasPassword: hasStoredPassword(user.password_hash) });
 });
 
 const changeEmailSchema = z.object({
@@ -627,7 +686,7 @@ authRoutes.put('/api/auth/password/set', async (c) => {
         .bind(c.get('user').id)
         .first<{ email: string | null; password_hash: string | null }>();
     if (!user) return c.json({ error: 'User not found.' }, 404);
-    if (user.password_hash) {
+    if (hasStoredPassword(user.password_hash)) {
         return c.json({ error: 'A password is already set. Use your current password to change it.' }, 409);
     }
     if (!user.email) return c.json({ error: 'Add an email address before setting a password.' }, 400);
@@ -673,13 +732,13 @@ authRoutes.post('/api/auth/set-password', async (c) => {
         .bind(userId)
         .first<{ password_hash: string | null }>();
     if (!user) return c.json({ error: 'User not found.' }, 404);
-    if (user.password_hash) {
+    if (hasStoredPassword(user.password_hash)) {
         return c.json({ error: 'Password is already set. Use change password instead.' }, 400);
     }
 
     const { hash, salt } = await hashPassword(parsed.data.newPassword);
     const updated = await c.env.gpa_db
-        .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ? AND password_hash IS NULL')
+        .prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ? AND (password_hash IS NULL OR password_hash = '')")
         .bind(hash, salt, userId)
         .run();
     if (!updated.meta.changes) {
@@ -696,7 +755,12 @@ authRoutes.patch('/api/user/academic-profile', async (c) => {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const section = parsed.data.section ?? null;
+    const knownPrograms = await getKnownPrograms(c.env.gpa_db);
+    if (knownPrograms.length && !knownPrograms.includes(parsed.data.program)) {
+        return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    }
+
+    const section = parsed.data.section ? parsed.data.section.trim().toUpperCase() : null;
     const update = await c.env.gpa_db
         .prepare('UPDATE users SET program = ?, semester = ?, section = ? WHERE id = ?')
         .bind(parsed.data.program, parsed.data.semester, section, user.id)
@@ -743,8 +807,8 @@ authRoutes.put('/api/auth/password', async (c) => {
         .bind(user.id)
         .first<{ password_hash: string | null; salt: string | null }>();
     if (!dbUser) return c.json({ error: 'User not found' }, 404);
-    if (!dbUser.password_hash || !dbUser.salt) {
-        return c.json({ error: 'This account has no password yet. Use Forgot password to set one.' }, 400);
+    if (!hasStoredPassword(dbUser.password_hash) || !dbUser.salt) {
+        return c.json({ error: 'This account has no password yet. Use Set password first.' }, 400);
     }
 
     const { hash: currentHash } = await hashPassword(parsed.data.currentPassword, dbUser.salt);

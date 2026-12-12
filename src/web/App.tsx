@@ -104,7 +104,11 @@ export default function App() {
       />} />
       <Route
         path="/gpa"
-        element={<GpaPage><Dashboard {...dataHook} /></GpaPage>}
+        element={
+          <GpaPage>
+            <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
+          </GpaPage>
+        }
       />
       <Route
         path="/profile"

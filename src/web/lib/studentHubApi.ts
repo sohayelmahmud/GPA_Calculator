@@ -1,6 +1,13 @@
 import type { AuthUser } from '@/pages/Auth';
-import type { AcademicProfile, SavedAcademicProfile, StudentHubSchedule } from '@/types/studentHub';
-import { studentHubPrograms, studentHubSections } from '@/types/studentHub';
+import type {
+  AcademicProfile,
+  RoutineSectionChoice,
+  SavedAcademicProfile,
+  StudentHubAvailability,
+  StudentHubSchedule,
+  StudentHubTab,
+} from '@/types/studentHub';
+import { isStudentHubTab } from '@/types/studentHub';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
@@ -9,6 +16,35 @@ const DROPPED_COURSES_KEY = 'studenthub_dropped_courses_v1';
 const SCHEDULE_CACHE_KEY = 'studenthub_schedule_v1';
 const USER_ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_user_v1';
 const USER_ACADEMIC_PROFILE_SYNC_KEY = 'studenthub_academic_profile_pending_sync_v1';
+const TAB_BAR_STORAGE_KEY = 'studenthub_tab_bar_tabs_v1';
+const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'You'];
+
+export function loadStudentHubTabs(): StudentHubTab[] {
+  try {
+    const raw = localStorage.getItem(TAB_BAR_STORAGE_KEY);
+    if (!raw) return DEFAULT_TAB_BAR;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_TAB_BAR;
+    const selected = new Set(parsed.filter(isStudentHubTab));
+    selected.add('Today');
+    selected.add('You');
+    return (['Today', 'Timetable', 'Explore', 'You'] as const).filter((tab) => selected.has(tab));
+  } catch (error) {
+    console.error('Unable to load customized navigation tabs:', error);
+    return DEFAULT_TAB_BAR;
+  }
+}
+
+export function saveStudentHubTabs(tabs: StudentHubTab[]): StudentHubTab[] {
+  const selected = new Set(tabs.filter(isStudentHubTab));
+  selected.add('Today');
+  selected.add('You');
+  const normalized = (['Today', 'Timetable', 'Explore', 'You'] as const).filter((tab) =>
+    selected.has(tab),
+  );
+  localStorage.setItem(TAB_BAR_STORAGE_KEY, JSON.stringify(normalized));
+  return normalized;
+}
 
 async function parseJsonResponse<T>(response: Response, fallbackMessage: string): Promise<T> {
   const rawText = await response.text();
@@ -107,17 +143,19 @@ export function getStudentHubScheduleStorageKey(
   program: string,
   semester: number,
   section: string | null,
+  userId: string | null = null,
 ): string {
-  return `${SCHEDULE_CACHE_KEY}:${encodeURIComponent(program)}:${semester}:${encodeURIComponent(section ?? 'all')}`;
+  return `${SCHEDULE_CACHE_KEY}:${encodeURIComponent(userId ?? 'guest')}:${encodeURIComponent(program)}:${semester}:${encodeURIComponent(section ?? 'all')}`;
 }
 
 export function loadStudentHubSchedule(
   program: string,
   semester: number,
   section: string | null,
+  userId: string | null = null,
 ): StudentHubSchedule | null {
   try {
-    const raw = localStorage.getItem(getStudentHubScheduleStorageKey(program, semester, section));
+    const raw = localStorage.getItem(getStudentHubScheduleStorageKey(program, semester, section, userId));
     if (!raw) return null;
     const schedule: unknown = JSON.parse(raw);
     if (
@@ -141,10 +179,11 @@ export function cacheStudentHubSchedule(
   semester: number,
   section: string | null,
   schedule: StudentHubSchedule,
+  userId: string | null = null,
 ): void {
   try {
     localStorage.setItem(
-      getStudentHubScheduleStorageKey(program, semester, section),
+      getStudentHubScheduleStorageKey(program, semester, section, userId),
       JSON.stringify(schedule),
     );
   } catch (error) {
@@ -206,23 +245,27 @@ export function loadAcademicProfile(userId?: string | null): SavedAcademicProfil
     if (!raw) return null;
 
     const profile = JSON.parse(raw) as Record<string, unknown>;
-    const section = profile.section;
+    const normalizedProgram =
+      typeof profile.program === 'string' ? profile.program.trim().toUpperCase() : '';
+    const rawSection = profile.section;
+    const section =
+      typeof rawSection === 'string' && rawSection.trim()
+        ? rawSection.trim().toUpperCase()
+        : null;
     if (
-      typeof profile.program !== 'string' ||
-      !studentHubPrograms.some((program) => program === profile.program) ||
+      !normalizedProgram ||
       typeof profile.semester !== 'number' ||
       !Number.isInteger(profile.semester) ||
       profile.semester < 1 ||
       profile.semester > 8 ||
-      (section !== null &&
-        (typeof section !== 'string' ||
-          !studentHubSections.some((validSection) => validSection === section)))
+      (rawSection !== undefined && rawSection !== null && typeof rawSection !== 'string') ||
+      (section !== null && section.length > 20)
     ) {
       return null;
     }
 
     return {
-      program: profile.program,
+      program: normalizedProgram,
       semester: profile.semester,
       section,
     };
@@ -256,6 +299,53 @@ export function setStoredFlag(key: string): void {
   }
 }
 
+function normalizeSectionChoices(value: unknown): RoutineSectionChoice[] {
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap((item): RoutineSectionChoice[] => {
+    if (!item || typeof item !== 'object') return [];
+    const choice = item as Record<string, unknown>;
+    const rawSection = 'section' in choice ? choice.section : choice.section_code;
+    const rawShort = 'short' in choice ? choice.short : choice.section_short;
+    if (
+      (rawSection !== null && typeof rawSection !== 'string') ||
+      typeof rawShort !== 'string' ||
+      !rawShort.trim()
+    ) {
+      return [];
+    }
+
+    return [{
+      section: typeof rawSection === 'string' && rawSection.trim()
+        ? rawSection.trim().toUpperCase()
+        : null,
+      short: rawShort.trim().toUpperCase(),
+    }];
+  });
+}
+
+export async function fetchStudentHubAvailability(
+  program?: string,
+  semester?: number,
+): Promise<StudentHubAvailability> {
+  const query = new URLSearchParams();
+  if (program) query.set('program', program);
+  if (semester) query.set('semester', String(semester));
+  const suffix = query.size ? `?${query.toString()}` : '';
+  const response = await fetch(`/api/studenthub/availability${suffix}`);
+  const result = await parseJsonResponse<
+    Partial<Omit<StudentHubAvailability, 'sectionChoices'>> & { sectionChoices?: unknown }
+  >(
+    response,
+    'Unable to load program and section options',
+  );
+  return {
+    programs: result.programs ?? [],
+    semesters: result.semesters ?? [],
+    sectionChoices: normalizeSectionChoices(result.sectionChoices),
+  };
+}
+
 export async function fetchStudentHubSchedule(
   program: string,
   semester: number,
@@ -263,12 +353,57 @@ export async function fetchStudentHubSchedule(
 ): Promise<StudentHubSchedule> {
   const response = await fetch(
     `/api/studenthub/schedule?program=${encodeURIComponent(program)}&semester=${semester}&section=${encodeURIComponent(section ?? '')}`,
+    { credentials: 'include' },
   );
-  const result = await parseJsonResponse<Partial<StudentHubSchedule>>(
+  const result = await parseJsonResponse<
+    Partial<Omit<StudentHubSchedule, 'sectionChoices'>> & { sectionChoices?: unknown }
+  >(
     response,
     'Unable to load your timetable',
   );
-  return { courses: result.courses ?? [], slots: result.slots ?? [] };
+  return {
+    courses: result.courses ?? [],
+    slots: result.slots ?? [],
+    term: result.term ?? null,
+    options: result.options ?? [],
+    groups: result.groups ?? [],
+    sectionChoices: normalizeSectionChoices(result.sectionChoices),
+    needsSection: result.needsSection ?? false,
+  };
+}
+
+export async function saveRoutineOverride(input: {
+  program: string;
+  semester: number;
+  section: string | null;
+  action: 'add' | 'edit' | 'drop';
+  courseCode: string;
+  optionId?: string;
+}): Promise<void> {
+  const response = await fetch('/api/studenthub/routine-overrides', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const result = await parseJsonResponse<{ ok?: boolean }>(
+    response,
+    'Unable to update your timetable',
+  );
+  if (result.ok !== true) throw new Error('Unable to update your timetable.');
+}
+
+export async function resetRoutineOverrides(program: string, semester: number): Promise<void> {
+  const query = new URLSearchParams({ program, semester: String(semester) });
+  const response = await fetch(`/api/studenthub/routine-overrides?${query.toString()}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const result = await parseJsonResponse<{ ok?: boolean }>(
+    response,
+    'Unable to reset your timetable',
+  );
+  if (result.ok !== true) throw new Error('Unable to reset your timetable.');
 }
 
 export async function fetchRemovedCourseCodes(): Promise<string[]> {

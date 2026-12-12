@@ -1,0 +1,4339 @@
+{
+    "semester": "Fall 2026",
+    "sections": [
+        {
+            "program": "BCS",
+            "semesterNo": 1,
+            "sectionShort": "BCS-1A",
+            "hasSplit": true
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 1,
+            "sectionShort": "BCS-1B",
+            "hasSplit": true
+        },
+        {
+            "program": "BSE",
+            "semesterNo": 1,
+            "sectionShort": "BSE-1",
+            "hasSplit": false
+        },
+        {
+            "program": "BAI",
+            "semesterNo": 1,
+            "sectionShort": "BAI-1",
+            "hasSplit": false
+        },
+        {
+            "program": "BDS",
+            "semesterNo": 1,
+            "sectionShort": "BDS-1",
+            "hasSplit": false
+        },
+        {
+            "program": "BCT",
+            "semesterNo": 1,
+            "sectionShort": "BCT-1",
+            "hasSplit": false
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 2,
+            "sectionShort": "BCS-2A",
+            "hasSplit": true
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 2,
+            "sectionShort": "BCS-2B",
+            "hasSplit": true
+        },
+        {
+            "program": "BSE",
+            "semesterNo": 2,
+            "sectionShort": "BSE-2",
+            "hasSplit": false
+        },
+        {
+            "program": "BAI",
+            "semesterNo": 2,
+            "sectionShort": "BAI-2",
+            "hasSplit": false
+        },
+        {
+            "program": "BDS",
+            "semesterNo": 2,
+            "sectionShort": "BDS-2",
+            "hasSplit": false
+        },
+        {
+            "program": "BCT",
+            "semesterNo": 2,
+            "sectionShort": "BCT-2",
+            "hasSplit": false
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 3,
+            "sectionShort": "BCS-3A",
+            "hasSplit": true
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 3,
+            "sectionShort": "BCS-3B",
+            "hasSplit": true
+        },
+        {
+            "program": "BSE",
+            "semesterNo": 3,
+            "sectionShort": "BSE-3A",
+            "hasSplit": true
+        },
+        {
+            "program": "BSE",
+            "semesterNo": 3,
+            "sectionShort": "BSE-3B",
+            "hasSplit": true
+        },
+        {
+            "program": "BAI",
+            "semesterNo": 3,
+            "sectionShort": "BAI-3",
+            "hasSplit": false
+        },
+        {
+            "program": "BDS",
+            "semesterNo": 3,
+            "sectionShort": "BDS-3",
+            "hasSplit": false
+        },
+        {
+            "program": "BCT",
+            "semesterNo": 3,
+            "sectionShort": "BCT-3",
+            "hasSplit": false
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 4,
+            "sectionShort": "BCS-4A",
+            "hasSplit": true
+        },
+        {
+            "program": "BCS",
+            "semesterNo": 4,
+            "sectionShort": "BCS-4B",
+            "hasSplit": true
+        },
+        {
+            "program": "BSE",
+            "semesterNo": 4,
+            "sectionShort": "BSE-4",
+            "hasSplit": false
+        },
+        {
+            "program": "BAI",
+            "semesterNo": 4,
+            "sectionShort": "BAI-4",
+            "hasSplit": false
+        },
+        {
+            "program": "BDS",
+            "semesterNo": 4,
+            "sectionShort": "BDS-4",
+            "hasSplit": false
+        },
+        {
+            "program": "BCT",
+            "semesterNo": 4,
+            "sectionShort": "BCT-4",
+            "hasSplit": false
+        }
+    ],
+    "options": [
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Ayesha Hussain",
+            "labInstructor": "Ms. Waliya Fatima",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-7 (AB-2 First Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Rizwan Rashid",
+            "labInstructor": "Anayat Ullah",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-7 (AB-2 First Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Shazia Mehboob (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": []
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-08 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Fawad Ali",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCS-1A",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Zainab Sadiq",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Ayesha Hussain",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-8 (AB-2 First Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Muzafar Iqbal",
+            "labInstructor": "Anayat Ullah",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-8 (AB-2 First Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Attiq ur Rehman (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-08 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Fawad Ali",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCS-1B",
+            "program": "BCS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Zainab Sadiq",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Hilal Jan",
+            "labInstructor": "Ms. Sana Nasir",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-7 (AB-2 First Floor)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Muzafar Iqbal",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-7 (AB-2 First Floor)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Attiq ur Rehman (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Iffat Jabeen",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                },
+                {
+                    "day": "Monday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BSE-1",
+            "program": "BSE",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Zainab Sadiq",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Umar Iqbal",
+            "labInstructor": "Mr. Umar Iqbal",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-5 (AB-2 Ground Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Prof. Dr. M. Manzoor Illahi Tamimy",
+            "labInstructor": "Prof. Dr. M. Manzoor Illahi Tamimy",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-6 (AB-2 Ground Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Shazia Mehboob (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "111 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Iffat Jabeen",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-1)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "107 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BAI-1",
+            "program": "BAI",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Zainab Sadiq",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Waqas Ali",
+            "labInstructor": "Mr. Waqas Ali",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-8 (AB-2 First Floor)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Rizwan Rashid",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-8 (AB-2 First Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Shazia Mehboob (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-06 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Iffat Jabeen",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BDS-1",
+            "program": "BDS",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Zainab Sadiq",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC101",
+            "courseTitle": "Applications of Information and Communication Technologies",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": "Haseena Kainat",
+            "labInstructor": "Asma Khalid Butt",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "106 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC103",
+            "courseTitle": "Programming Fundamentals",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": "Ms. Asma Khalid Butt",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-11 (AB-2 Third Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM222",
+            "courseTitle": "Fundamentals of International Relations",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Attiq ur Rehman (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "CL11 (AB-2 Third Floor)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM104",
+            "courseTitle": "Functional English",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": "Mr. Ali Naqi (VF)",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G-06 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH091",
+            "courseTitle": "Pre-Calculus",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": "Dr. Iffat Jabeen",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "107 (AB-1)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "107 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM112",
+            "courseTitle": "Islamic Studies / Ethics",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM161",
+            "courseTitle": "Fehm ul Quran-I",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCT-1",
+            "program": "BCT",
+            "semesterNo": 1,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "12:00",
+                    "to": "14:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Ms. Sajida Kalsoom",
+            "labInstructor": "Ms. Sajida Kalsoom",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Maryam Mehmood",
+            "labInstructor": "Dr. Maryam Mehmood",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL10 (Class)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Haseeb ur Rehman",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Maria Farooq",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Tariq Hussain",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "207 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCS-2A",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Yasir Munir",
+            "labInstructor": "Ms. Sajida Kalsoom",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-8 (Class)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "CL-8"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Maryam Mehmood",
+            "labInstructor": "Dr. Maryam Mehmood",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "111 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Haseeb ur Rehman",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "111 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Maria Farooq",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "107 (AB-2)"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "111 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Tariq Hussain",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "207 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCS-2B",
+            "program": "BCS",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Muzafar Iqbal",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "G08 (AB-2)"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL10"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Farhan Haq",
+            "labInstructor": "Dr. Farhan Haq",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "CL-14 (Class)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Saira Beg",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "207"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Mehmood-ul Hassan",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "207"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "G08 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Tariq Hussain",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "207 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BSE-2",
+            "program": "BSE",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": "Ms. Sajida Kalsoom",
+            "labInstructor": "Ms. Sajida Kalsoom",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "G06 (AB-2)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "212 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Hassan Mehboob",
+            "labInstructor": "Dr. Hassan Mehboob",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G07 (AB-2)"
+                },
+                {
+                    "day": "Monday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Shereela Naz",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G06 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "G06 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Mehmood-ul Hassan",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G06 (AB-2)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "212 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Zahoor Shah",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BAI-2",
+            "program": "BAI",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Mr. Rizwan Rashid",
+            "labInstructor": "Mr. Rizwan Rashid",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Prof. Dr. Muhammad Sajjad",
+            "labInstructor": "Prof. Dr. Muhammad Sajjad",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "11:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "106"
+                },
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Saira Beg",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Ms. Saira Ali Husnain",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Zahoor Shah",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BDS-2",
+            "program": "BDS",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Ume Farwa",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC241",
+            "courseTitle": "Object Oriented Programming",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Yasir Munir",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL14 (AB-2) 3rd Floor"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "BIO310",
+            "courseTitle": "Introduction to Bioinformatics",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Hassan Mehboob",
+            "labInstructor": "Dr. Hassan Mehboob",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "210"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-14 (AB-2) 3rd Floor"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC102",
+            "courseTitle": "Discrete Structures",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Shereela Naz",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM121",
+            "courseTitle": "Technical and Business Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Ms. Mehak",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "108"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "209"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH092",
+            "courseTitle": "Pre-Calculus II",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Tariq Hussain",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "207 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM120",
+            "courseTitle": "Expository Writing",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM162",
+            "courseTitle": "Fehm-e-Quran II",
+            "creditHours": "1 (0,1)",
+            "sectionShort": "BCT-2",
+            "program": "BCT",
+            "semesterNo": 2,
+            "theoryInstructor": "Dr. Ume Farwa",
+            "labInstructor": null,
+            "weeklySlotCount": 1,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Seminar",
+                    "room": "Seminar"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Tahir Khan",
+            "labInstructor": "Tahir Khan",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "B09 (AB-3)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Inayat ur Rehman",
+            "labInstructor": "Dr. Inayat ur Rehman",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Rubina Adnan",
+            "labInstructor": "Dr. Rubina Adnan",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "212"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Anwar Shaukat",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-05"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Shagufta Yasmin",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "212"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM141",
+            "courseTitle": "Seerah of Holy Prophet S.A.W.",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BCS-3A",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Rizwan Azam",
+            "labInstructor": "Dr. Rizwan Azam",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "111 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Inayat ur Rehman",
+            "labInstructor": "Dr. Inayat ur Rehman",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "212"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Rubina Adnan",
+            "labInstructor": "Dr. Rubina Adnan",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "212"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "212"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Anwar Shaukat",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-05"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": "Prof. Dr. Zahid Ahmad",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "212"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM141",
+            "courseTitle": "Seerah of Holy Prophet S.A.W.",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BCS-3B",
+            "program": "BCS",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Mohammad Harris",
+            "labInstructor": "Mohammad Harris",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Zahid Anwar",
+            "labInstructor": "Mr. Zahid Anwar",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "210"
+                },
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Prof. Dr. Ahmed Naseem Alvi",
+            "labInstructor": "Mr. Muhammad Bilal Qasim",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "210"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Lailma Javed",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-05"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Shagufta Yasmin",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM101",
+            "courseTitle": "Understanding Quran",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BSE-3A",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Saadia Maryam",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "112"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Atique Ahmed Zafar",
+            "labInstructor": "Mr. Zahid Anwar",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Ch Afaq",
+            "labInstructor": "Ch Afaq",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "111"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Lailma Javed",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-05"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": "Prof. Dr. Shumaila Javeed",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "108"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "112"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM101",
+            "courseTitle": "Understanding Quran",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BSE-3B",
+            "program": "BSE",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Muhammad Haris",
+            "labInstructor": "Mr. Muhammad Haris",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-05 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-06 (AB-2)"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Samera Batool",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "G-06 (AB-2)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": "Tahir Khan",
+            "labInstructor": "Dr. Bilal Tariq Malik",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "106 (AB-1)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Javed Iqbal",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "G-05 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Sajjad Khan",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G05 (AB-2)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "110 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM101",
+            "courseTitle": "Understanding Quran",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BAI-3",
+            "program": "BAI",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Nusrat Shaheen",
+            "labInstructor": "Atique Ahmed Zafar",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "108"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "206"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": "Jamal Lamarana Jallow",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "108"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "109"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": "Prof. Dr. Ahmed Naseem Alvi",
+            "labInstructor": "Mr. Muhammad Ali",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "Room# 125 (HL)"
+                }
+            ]
+        },
+        {
+            "courseCode": "DSC293",
+            "courseTitle": "Data Science Fundamentals",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Javed Iqbal",
+            "labInstructor": "Dr. Javed Iqbal",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                },
+                {
+                    "day": "Friday",
+                    "from": "11:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "Room# 125 (HL)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": "Dr. Fawad Ali",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "108"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM101",
+            "courseTitle": "Understanding Quran",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BDS-3",
+            "program": "BDS",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC270",
+            "courseTitle": "Database Systems",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Saadia Maryam",
+            "labInstructor": "TA",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "207"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "212"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-5"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC211",
+            "courseTitle": "Data Structures",
+            "creditHours": "4 (3,1)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": "Mr. Atique Ahmed Zafar",
+            "labInstructor": "Mr. Zahid Anwar",
+            "weeklySlotCount": 4,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-6"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "207"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "13:00",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "212"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC232",
+            "courseTitle": "Information Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Haseena Kainat",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "CL-6"
+                },
+                {
+                    "day": "Friday",
+                    "from": "10:30",
+                    "to": "13:00",
+                    "type": "Lab",
+                    "room": "CL-6"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC291",
+            "courseTitle": "Software Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": "Ms. Lailma Javed",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "106"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "208"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH104",
+            "courseTitle": "Calculus and Analytic Geometry",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": "Prof. Dr. Shumaila Javeed",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "16:00",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "106"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "208"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM141",
+            "courseTitle": "Seerah of Holy Prophet S.A.W.",
+            "creditHours": "0 (0,0)",
+            "sectionShort": "BCT-3",
+            "program": "BCT",
+            "semesterNo": 3,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 0,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC316",
+            "courseTitle": "Advanced Database Systems",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Basit Raza",
+            "labInstructor": "Dr. Basit Raza",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "G-07"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC232",
+            "courseTitle": "Information Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Haseena Kainat",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "15:30",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Umar Nauman",
+            "labInstructor": "Dr. Rasool Bukhsh",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Omer Vikas",
+            "labInstructor": "Mr. Omer Vikas",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "G-07"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Umar Sheraz",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "G-08 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH262",
+            "courseTitle": "Statistics and Probability Theory",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Aamna Nazir",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "14:30",
+                    "to": "16:00",
+                    "type": "Theory",
+                    "room": "B-10"
+                },
+                {
+                    "day": "Friday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "212"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM113",
+            "courseTitle": "Ideology and Constitution of Pakistan",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-4A",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC316",
+            "courseTitle": "Advanced Database Systems",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Basit Raza",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "109 (AB-2)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC232",
+            "courseTitle": "Information Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Haseena Kainat",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "15:30",
+                    "to": "17:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-08"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Rasool Bukhsh",
+            "labInstructor": "Dr. Rasool Bukhsh",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "111"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-08"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Omer Vikas",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-10"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "111"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Umar Sheraz",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "G-08 (AB-1)"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH262",
+            "courseTitle": "Statistics and Probability Theory",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Lubra Waqar",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Friday",
+                    "from": "11:30",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "109"
+                }
+            ]
+        },
+        {
+            "courseCode": "HUM113",
+            "courseTitle": "Ideology and Constitution of Pakistan",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCS-4B",
+            "program": "BCS",
+            "semesterNo": 4,
+            "theoryInstructor": null,
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "00:00",
+                    "to": "00:00",
+                    "type": "Hybrid",
+                    "room": "Online Classes"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC232",
+            "courseTitle": "Information Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Sara Ali",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-14"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "207"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "New faculty 04",
+            "labInstructor": "Mr. Atique Ahmed Zafar",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL15"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "208"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Waqas Ali",
+            "labInstructor": "Mr. Waqas Ali",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "207"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "207"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSE305",
+            "courseTitle": "Software Requirement Engineering",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Khurram Iqbal",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "10:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "208"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Sana Nasir",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "11:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "207"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH262",
+            "courseTitle": "Statistics and Probability Theory",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BSE-4",
+            "program": "BSE",
+            "semesterNo": 4,
+            "theoryInstructor": "Syed Ali Taqi",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "208"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "208"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC232",
+            "courseTitle": "Information Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Haseena Kainat",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-14"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "111"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Umar Nauman",
+            "labInstructor": "Mr. Umar Nauman",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-14"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "111"
+                }
+            ]
+        },
+        {
+            "courseCode": "AIC354",
+            "courseTitle": "Machine Learning Fundamentals",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Usman Yaseen",
+            "labInstructor": "Dr. Usman Yaseen",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "111"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-11"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Khurram Iqbal",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "11:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "111"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-11"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Umar Sheraz",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "111"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH262",
+            "courseTitle": "Statistics and Probability Theory",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BAI-4",
+            "program": "BAI",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Mudassirah Bibi",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "110"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "110"
+                }
+            ]
+        },
+        {
+            "courseCode": "DSC306",
+            "courseTitle": "Data Mining",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Mariam Akbar",
+            "labInstructor": "Dr. Mariam Akbar",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "Room# 125 (HL)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Lab",
+                    "room": "CL-12"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Farah Saeed",
+            "labInstructor": "Ms. Farah Saeed",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "CL-12"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Lab",
+                    "room": "Room# 125 (HL)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Khurram Iqbal",
+            "labInstructor": "Mr. Khurram Iqbal",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "CL-11"
+                },
+                {
+                    "day": "Friday",
+                    "from": "10:30",
+                    "to": "13:00",
+                    "type": "Lab",
+                    "room": "CL-11"
+                }
+            ]
+        },
+        {
+            "courseCode": "AIC354",
+            "courseTitle": "Machine Learning Fundamentals",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Shafaq Rasheed",
+            "labInstructor": "Naima Javed",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Theory",
+                    "room": "Room# 125 (HL)"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "12:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-12"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Omer Vikas",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                }
+            ]
+        },
+        {
+            "courseCode": "MTH262",
+            "courseTitle": "Statistics and Probability Theory",
+            "creditHours": "3 (3,0)",
+            "sectionShort": "BDS-4",
+            "program": "BDS",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Mudassirah Bibi",
+            "labInstructor": null,
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "10:00",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Tuesday",
+                    "from": "10:00",
+                    "to": "11:30",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC275",
+            "courseTitle": "Computer Networks",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Shafaq Rasheed",
+            "labInstructor": "Mr. Muhammad Ahsan",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-11"
+                },
+                {
+                    "day": "Wednesday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "CL-11"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC262",
+            "courseTitle": "Artificial Intelligence",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Ms. Farah Saeed",
+            "labInstructor": "Ms. Farah Saeed",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Tuesday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-11"
+                },
+                {
+                    "day": "Friday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "211"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC417",
+            "courseTitle": "E-Commerce and Digital Marketing",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Saadia Maryam",
+            "labInstructor": "TA",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Friday",
+                    "from": "11:00",
+                    "to": "13:00",
+                    "type": "Theory",
+                    "room": "211"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "08:30",
+                    "to": "11:30",
+                    "type": "Lab",
+                    "room": "CL-4"
+                }
+            ]
+        },
+        {
+            "courseCode": "CYC205",
+            "courseTitle": "Introduction to Cyber Security",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Tehsin Kanwal",
+            "labInstructor": "Dr. Tehsin Kanwal",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Wednesday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "208"
+                },
+                {
+                    "day": "Saturday",
+                    "from": "11:30",
+                    "to": "14:30",
+                    "type": "Lab",
+                    "room": "CL-4"
+                }
+            ]
+        },
+        {
+            "courseCode": "EEE240",
+            "courseTitle": "Fundamentals of Digital Logic Design",
+            "creditHours": "3 (2,1)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Dr. Irfan Latif",
+            "labInstructor": "Dr. Irfan Latif",
+            "weeklySlotCount": 3,
+            "slots": [
+                {
+                    "day": "Thursday",
+                    "from": "10:30",
+                    "to": "12:30",
+                    "type": "Theory",
+                    "room": "Room# 125 (HL)"
+                },
+                {
+                    "day": "Thursday",
+                    "from": "14:30",
+                    "to": "17:30",
+                    "type": "Lab",
+                    "room": "DLD-Lab (311)"
+                }
+            ]
+        },
+        {
+            "courseCode": "CSC210",
+            "courseTitle": "Professional Practices",
+            "creditHours": "2 (2,0)",
+            "sectionShort": "BCT-4",
+            "program": "BCT",
+            "semesterNo": 4,
+            "theoryInstructor": "Mr. Omer Vikas",
+            "labInstructor": null,
+            "weeklySlotCount": 2,
+            "slots": [
+                {
+                    "day": "Monday",
+                    "from": "08:30",
+                    "to": "10:30",
+                    "type": "Theory",
+                    "room": "G-08"
+                }
+            ]
+        }
+    ]
+}

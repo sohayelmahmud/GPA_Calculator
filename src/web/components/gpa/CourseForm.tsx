@@ -2,30 +2,56 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import type { GradingScheme } from '@shared/types';
 import { SCHEME_PRESETS } from '@shared/types';
 import { CUI_BCS_COURSES, type PresetCourse } from '@shared/cuiCourses';
+import { loadAcademicProfile } from '@/lib/studentHubApi';
 
-// In-memory cache across form opens/closes during the session
-let cachedCourses: PresetCourse[] | null = null;
-let fetchPromise: Promise<PresetCourse[]> | null = null;
+const cachedCoursesByProgram = new Map<string, PresetCourse[]>();
+const fetchPromises = new Map<
+  string,
+  Promise<{ courses: PresetCourse[]; error?: string }>
+>();
 
-function loadPresetCourses(): Promise<PresetCourse[]> {
-  if (cachedCourses) return Promise.resolve(cachedCourses);
-  if (fetchPromise) return fetchPromise;
+function fallbackCourses(program: string): PresetCourse[] {
+  const normalized = program.trim().toUpperCase();
+  if (!normalized || normalized === 'BCS') return CUI_BCS_COURSES;
+  return CUI_BCS_COURSES.filter(
+    (c: PresetCourse) => c.code.toUpperCase().startsWith(normalized),
+  );
+}
 
-  fetchPromise = fetch('/api/preset-courses')
-    .then((res) => (res.ok ? (res.json() as Promise<{ courses?: PresetCourse[] }>) : null))
-    .then((data) => {
-      if (data?.courses && data.courses.length > 0) {
-        cachedCourses = data.courses;
-        return cachedCourses;
-      }
-      return CUI_BCS_COURSES;
+function loadPresetCourses(
+  program: string,
+): Promise<{ courses: PresetCourse[]; error?: string }> {
+  const normalized = program.trim().toUpperCase();
+  const cacheKey = normalized || 'all';
+  if (cachedCoursesByProgram.has(cacheKey)) {
+    return Promise.resolve({ courses: cachedCoursesByProgram.get(cacheKey) ?? [] });
+  }
+  const existingRequest = fetchPromises.get(cacheKey);
+  if (existingRequest) return existingRequest;
+
+  const query = normalized ? `?program=${encodeURIComponent(normalized)}` : '';
+  const request = fetch(`/api/preset-courses${query}`)
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`Course catalog request failed (HTTP ${response.status}).`);
+      const result = (await response.json()) as { courses?: unknown };
+      if (!Array.isArray(result.courses)) throw new Error('The course catalog response is invalid.');
+      const courses = result.courses as PresetCourse[];
+      cachedCoursesByProgram.set(cacheKey, courses);
+      return { courses };
     })
-    .catch(() => CUI_BCS_COURSES)
+    .catch((error: unknown) => {
+      console.error(`Unable to load ${normalized || 'default'} course suggestions:`, error);
+      return {
+        courses: fallbackCourses(normalized),
+        error: error instanceof Error ? error.message : 'Course suggestions could not be loaded.',
+      };
+    })
     .finally(() => {
-      fetchPromise = null;
+      fetchPromises.delete(cacheKey);
     });
 
-  return fetchPromise;
+  fetchPromises.set(cacheKey, request);
+  return request;
 }
 
 interface Props {
@@ -38,6 +64,8 @@ interface Props {
     scheme: GradingScheme,
   ) => void;
   onCancel: () => void;
+  program?: string | null;
+  userId?: string;
   initial?: {
     name: string;
     credits: number;
@@ -48,7 +76,10 @@ interface Props {
   };
 }
 
-export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
+export default function CourseForm({ onSubmit, onCancel, initial, program, userId }: Props) {
+  const [savedProfile] = useState(() => loadAcademicProfile(userId));
+  const courseProgram = (program?.trim() || savedProfile?.program || '').toUpperCase();
+  const courseCacheKey = courseProgram || 'all';
   const [name, setName] = useState(initial?.name ?? '');
   const [credits, setCredits] = useState(initial?.credits ?? 3);
   const [hasLab, setHasLab] = useState(initial?.hasLab ?? false);
@@ -62,8 +93,9 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
   );
 
   const [presetCourses, setPresetCourses] = useState<PresetCourse[]>(
-    () => cachedCourses ?? CUI_BCS_COURSES,
+    () => cachedCoursesByProgram.get(courseCacheKey) ?? fallbackCourses(courseProgram),
   );
+  const [presetError, setPresetError] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -72,13 +104,17 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
 
   useEffect(() => {
     let active = true;
-    loadPresetCourses().then((list) => {
-      if (active) setPresetCourses(list);
+    setPresetCourses(cachedCoursesByProgram.get(courseCacheKey) ?? fallbackCourses(courseProgram));
+    setPresetError('');
+    loadPresetCourses(courseProgram).then(({ courses, error }) => {
+      if (!active) return;
+      setPresetCourses(courses);
+      setPresetError(error ?? '');
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [courseCacheKey, courseProgram]);
 
   const filteredCourses = useMemo(() => {
     const query = name.trim().toLowerCase();
@@ -136,18 +172,54 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const submitCourse = (
+    courseName: string,
+    courseCredits: number,
+    courseHasLab: boolean,
+    courseTheoryCredits: number,
+    courseLabCredits: number,
+  ) => {
+    const trimmedName = courseName.trim();
+    if (!trimmedName) return;
+    if (!Number.isInteger(courseCredits) || courseCredits < 0) return;
+    if (courseHasLab) {
+      if (!Number.isInteger(courseTheoryCredits) || !Number.isInteger(courseLabCredits)) return;
+      if (courseTheoryCredits + courseLabCredits !== courseCredits) return;
+    }
+    const scheme: GradingScheme = {
+      theory: theoryScheme,
+      ...(courseHasLab ? { lab: labScheme } : {}),
+    };
+    onSubmit(
+      trimmedName,
+      courseCredits,
+      courseHasLab,
+      courseHasLab ? courseTheoryCredits : null,
+      courseHasLab ? courseLabCredits : null,
+      scheme,
+    );
+  };
+
   const handleSelectPreset = (course: PresetCourse) => {
+    const nextTheoryCredits = course.hasLab ? course.theoryCredits : course.credits;
+    const nextLabCredits = course.hasLab ? course.labCredits : 1;
+
     setName(course.name);
     setCredits(course.credits);
     setHasLab(course.hasLab);
-    if (course.hasLab) {
-      setTheoryCredits(course.theoryCredits);
-      setLabCredits(course.labCredits);
-    } else {
-      setTheoryCredits(course.credits);
-      setLabCredits(1);
-    }
+    setTheoryCredits(nextTheoryCredits);
+    setLabCredits(nextLabCredits);
     setShowSuggestions(false);
+
+    if (!initial) {
+      submitCourse(
+        course.name,
+        course.credits,
+        course.hasLab,
+        nextTheoryCredits,
+        course.hasLab ? nextLabCredits : 0,
+      );
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -171,17 +243,7 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    if (!Number.isInteger(credits) || credits < 0) return;
-    if (hasLab) {
-      if (!Number.isInteger(theoryCredits) || !Number.isInteger(labCredits)) return;
-      if (theoryCredits + labCredits !== credits) return;
-    }
-    const scheme: GradingScheme = {
-      theory: theoryScheme,
-      ...(hasLab ? { lab: labScheme } : {}),
-    };
-    onSubmit(name.trim(), credits, hasLab, hasLab ? theoryCredits : null, hasLab ? labCredits : null, scheme);
+    submitCourse(name, credits, hasLab, theoryCredits, labCredits);
   };
 
   return (
@@ -236,6 +298,11 @@ export default function CourseForm({ onSubmit, onCancel, initial }: Props) {
               );
             })}
           </ul>
+        )}
+        {showSuggestions && name.trim() && filteredCourses.length === 0 && (
+          <p className="mt-1 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600" role={presetError ? 'alert' : 'status'}>
+            {presetError || `No ${courseProgram || 'default'} catalog match. You can still add this course manually.`}
+          </p>
         )}
       </div>
 
