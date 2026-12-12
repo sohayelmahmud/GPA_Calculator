@@ -157,7 +157,7 @@ function OptionCard({
           type="button"
           onClick={onChoose}
           disabled={disabled || isCurrent}
-          className="shrink-0 rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
+          className="shrink-0 rounded-full bg-[#16336d] px-4 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {isCurrent ? 'Current' : actionLabel}
         </button>
@@ -293,7 +293,7 @@ export default function TimetableTab({
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-full border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
+              className="rounded-full border border-[#dce4f2] bg-white px-4 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
             >
               Add
             </button>
@@ -306,7 +306,7 @@ export default function TimetableTab({
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-full border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
+              className="rounded-full border border-[#e4e6e1] bg-white px-4 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
             >
               Edit
             </button>
@@ -324,9 +324,16 @@ export default function TimetableTab({
       {editorMode && (
         <Card compact primary className="mb-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#172235]">
-              {editorMode === 'add' ? 'Add a course' : selectedCourse ? 'Choose a new option' : 'Edit timetable'}
-            </h2>
+            {selectedCourse ? (
+              <button type="button" onClick={() => setSelectedCourse('')}
+                className="shrink-0 rounded-full border border-[#16336d]/30 bg-[#16336d]/5 px-3.5 py-1.5 text-sm font-semibold text-[#16336d] transition hover:bg-[#16336d]/10">
+                <span className="flex items-center gap-1"><Icon name="back" className="h-4 w-4" />Courses</span>
+              </button>
+            ) : (
+              <h2 className="text-sm font-semibold text-[#172235]">
+                {editorMode === 'add' ? 'Add a course' : 'Edit timetable'}
+              </h2>
+            )}
             <button
               type="button"
               onClick={closeEditor}
@@ -440,15 +447,7 @@ export default function TimetableTab({
           ) : currentCourse ? (
             <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
               <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCourse('')}
-                  style={{ minHeight: 0 }}
-                  className="shrink-0 rounded-full border border-[#16336d]/30 bg-[#16336d]/5 px-2.5 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#16336d]/10"
-                >
-                  <span className="flex items-center gap-0.5"><Icon name="back" className="h-3.5 w-3.5" />Courses</span>
-                </button>
-                <p className="min-w-0 truncate text-right text-[11px] font-semibold text-[#172235]">
+                <p className="min-w-0 truncate text-[11px] font-semibold text-[#172235]">
                   {currentCourse.code} - {currentCourse.title}
                 </p>
               </div>
