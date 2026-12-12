@@ -71,6 +71,8 @@ export default function SettingsMenu({
 }: Props) {
   const [page, setPage] = useState(initialPage);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const [logoutWarning, setLogoutWarning] = useState('');
   const navigate = useNavigate();
   const pushedPagesRef = useRef(0);
 
@@ -108,10 +110,13 @@ export default function SettingsMenu({
     } catch {
       queuedEdits = 0;
     }
-    const message = queuedEdits > 0
-      ? `You have ${queuedEdits} unsaved change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
-      : 'Sign out of StudentHub?';
-    if (!confirm(message)) return;
+    if (!confirmingLogout) {
+      setLogoutWarning(queuedEdits > 0
+        ? `You have ${queuedEdits} unsaved change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
+        : 'Sign out of StudentHub?');
+      setConfirmingLogout(true);
+      return;
+    }
     setLoggingOut(true);
     try {
       const response = await fetch('/api/auth/logout', {
@@ -255,8 +260,20 @@ export default function SettingsMenu({
           disabled={loggingOut}
           className="w-full rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {loggingOut ? 'Signing out…' : 'Sign out'}
+          {loggingOut ? 'Signing out…' : confirmingLogout ? 'Confirm sign out' : 'Sign out'}
         </button>
+      )}
+      {user && confirmingLogout && !loggingOut && (
+        <div className="space-y-2">
+          <p className="text-center text-sm text-[#667085]">{logoutWarning}</p>
+          <button
+            type="button"
+            onClick={() => setConfirmingLogout(false)}
+            className="w-full rounded-lg border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+          >
+            Cancel
+          </button>
+        </div>
       )}
     </main>
   );
