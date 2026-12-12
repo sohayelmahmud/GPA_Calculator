@@ -27,7 +27,7 @@ export function PreviousSemesterCard({
       ...previousSemesters,
       {
         id: uuidv4(),
-        name: name.trim(),
+        name: name.trim() || `Previous semester ${previousSemesters.length + 1}`,
         credits: validation.credits,
         sgpa: validation.sgpa,
       },
@@ -75,6 +75,7 @@ export function PreviousSemesterCard({
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="Semester name (optional)"
+            maxLength={100}
             className="w-full rounded-md border px-2 py-1 text-sm"
           />
           <div className="grid grid-cols-2 gap-2">

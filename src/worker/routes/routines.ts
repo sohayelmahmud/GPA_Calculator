@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
 
 export const routineRoutes = new Hono<AppContext>();
 
@@ -336,7 +337,9 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
             room: slot.room ?? '',
         });
         option.weeklySlotCount = option.slots.length;
-        if (!option.theoryInstructor && slot.teacher_name) {
+        if (slot.teacher_name && slot.slot_type.toLowerCase().includes('lab')) {
+            if (!option.labInstructor) option.labInstructor = slot.teacher_name;
+        } else if (!option.theoryInstructor && slot.teacher_name) {
             option.theoryInstructor = slot.teacher_name;
         }
     };
@@ -346,7 +349,17 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
         let option = options.get(id);
         if (!option) {
             const preset = presetInfo.get(slot.course_code.toUpperCase());
-            const info = preset ?? courseInfo.get(`${slot.program}:${slot.semester}:${slot.course_code}`);
+            // Fall back to the built-in catalogue: courses missing from
+            // preset_courses/templates (e.g. MTH092) showed code as
+            // title and 0 credits.
+            const catalogue = CUI_BCS_COURSES.find(
+                (course) => course.code.toUpperCase() === slot.course_code.toUpperCase(),
+            );
+            const info = preset
+                ?? courseInfo.get(`${slot.program}:${slot.semester}:${slot.course_code.toUpperCase()}`)
+                ?? (catalogue
+                    ? { name: catalogue.name, credits: catalogue.credits, aliases: catalogue.aliases ?? [] }
+                    : undefined);
             option = {
                 id,
                 term: LEGACY_TERM,
@@ -359,7 +372,7 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
                 theoryInstructor: '',
                 labInstructor: '',
                 weeklySlotCount: 0,
-                aliases: preset?.aliases ?? [],
+                aliases: (info && 'aliases' in info ? info.aliases : undefined) ?? [],
                 slots: [],
             };
             options.set(id, option);
@@ -691,7 +704,9 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
             .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
             .first<{ action: string }>();
         if (!existingOverride) {
-            return c.json({ error: 'That course is not available in this timetable.' }, 404);
+            // Already dropped (e.g. retry after a failed refresh):
+            // dropping is idempotent, report success.
+            return c.json({ ok: true, action: 'dropped' });
         }
         await c.env.gpa_db
             .prepare(

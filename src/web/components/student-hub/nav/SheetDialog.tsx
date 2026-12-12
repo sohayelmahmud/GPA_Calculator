@@ -13,6 +13,8 @@ export default function SheetDialog({
   children: ReactNode;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   // Focus management: move focus in on open, Escape closes, Tab cycles
   // inside, focus returns to the opener on close.
@@ -29,7 +31,7 @@ export default function SheetDialog({
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -46,11 +48,14 @@ export default function SheetDialog({
       }
     };
     document.addEventListener('keydown', handleKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = previousOverflow;
       opener?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <div

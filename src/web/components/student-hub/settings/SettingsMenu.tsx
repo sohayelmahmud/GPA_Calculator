@@ -79,6 +79,7 @@ export default function SettingsMenu({
   // Sub-pages get history entries so the phone/browser back button
   // returns to the settings menu instead of leaving Settings entirely.
   const openPage = (nextPage: SettingsPage) => {
+    setConfirmingLogout(false);
     window.history.pushState({ settingsPage: nextPage }, '');
     pushedPagesRef.current += 1;
     setPage(nextPage);
@@ -94,6 +95,7 @@ export default function SettingsMenu({
     const handlePopState = (event: PopStateEvent) => {
       const state = event.state as { settingsPage?: SettingsPage } | null;
       pushedPagesRef.current = Math.max(0, pushedPagesRef.current - 1);
+      setConfirmingLogout(false);
       setPage(state?.settingsPage ?? 'menu');
     };
     window.addEventListener('popstate', handlePopState);

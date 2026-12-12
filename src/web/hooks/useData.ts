@@ -38,9 +38,10 @@ function chooseSemester(data: AppData, courses: ProgramCourse[], semesterNumber:
   return matchedCourse?.semester_id ?? null;
 }
 
-function selectSemester(id: string) {
+function selectSemester(id: string, userId: string | null) {
   try {
-    localStorage.setItem(ACTIVE_SEMESTER_KEY, id);
+    // Same per-owner key Dashboard reads (M15).
+    localStorage.setItem(`${ACTIVE_SEMESTER_KEY}_${userId ?? 'guest'}`, id);
     window.dispatchEvent(new CustomEvent('gpa:semester-selected', { detail: id }));
   } catch (error) {
     console.error('Unable to save selected GPA semester:', error);
@@ -311,6 +312,12 @@ export function useData(userId: string | null) {
         // Account switched while this edit waited its turn: park it in
         // the owner's queue instead of sending under the new session.
         if (currentUserRef.current !== uid) {
+          enqueueOp(uid, { path, method, body });
+          return;
+        }
+        // An earlier chained edit failed retryably and is queued:
+        // queue behind it instead of overtaking (M13).
+        if (loadQueue(uid).length > 0) {
           enqueueOp(uid, { path, method, body });
           return;
         }
@@ -653,7 +660,7 @@ export function useData(userId: string | null) {
         body: JSON.stringify({ program, semester: semesterNumber }),
       }) as { semesterId: string | null };
       if (!response.semesterId) return;
-      selectSemester(response.semesterId);
+      selectSemester(response.semesterId, userId);
       await mutationChainRef.current;
       await flushQueue(userId);
       const refreshed = await apiRequest('/api/data') as AppData;
@@ -674,7 +681,7 @@ export function useData(userId: string | null) {
     const currentData = dataRef.current;
     const existingId = chooseSemester(currentData, result.courses, semesterNumber);
     if (existingId) {
-      selectSemester(existingId);
+      selectSemester(existingId, userId);
       return;
     }
     if (result.courses.length === 0) return;
@@ -704,7 +711,7 @@ export function useData(userId: string | null) {
       courses: [...currentData.courses, ...newCourses],
     };
     setData(nextData);
-    selectSemester(semesterId);
+    selectSemester(semesterId, userId);
   }, [userId, flushQueue]);
 
   const updatePreviousSemesters = useCallback(

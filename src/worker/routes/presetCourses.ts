@@ -60,8 +60,13 @@ function routineCourseFromRow(row: RoutineCourseRow): PresetCourse {
 }
 
 function templateCourses(value: string): PresetCourse[] {
-    const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed)) throw new Error('Course template data must be a JSON array.');
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(value);
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(parsed)) return [];
     return parsed.flatMap((item): PresetCourse[] => {
         if (!item || typeof item !== 'object') return [];
         const row = item as Record<string, unknown>;

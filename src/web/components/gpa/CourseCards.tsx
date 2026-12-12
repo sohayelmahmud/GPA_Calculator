@@ -116,8 +116,8 @@ export function DetailedCourseCard({
     }
 
     const max = Number(maximum);
-    if (!Number.isInteger(max) || max <= 0) {
-      setFieldError(errKey, 'Maximum marks must be a positive whole number.');
+    if (!Number.isFinite(max) || max <= 0) {
+      setFieldError(errKey, 'Maximum marks must be a positive number.');
       return;
     }
     const markObtained = obtained === '' ? null : Number(obtained);
@@ -262,8 +262,8 @@ export function DetailedCourseCard({
                     />
                     <input
                       type="number"
-                      min={1}
-                      step={1}
+                      min={0}
+                      step="any"
                       value={maximum}
                       onChange={(event) => {
                         clearFieldError(addErrKey);
@@ -349,8 +349,8 @@ export function DetailedCourseCard({
                           ariaLabel="Maximum marks"
                           className="h-8 w-11 shrink-0 rounded-md border px-1 text-center text-xs sm:w-12 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                           onCommit={(value) => {
-                            if (value === null || !Number.isInteger(value) || value <= 0) {
-                              setFieldError(mark.id, 'Maximum marks must be a positive whole number.');
+                            if (value === null || !Number.isFinite(value) || value <= 0) {
+                              setFieldError(mark.id, 'Maximum marks must be a positive number.');
                               return false;
                             }
                             clearFieldError(mark.id);

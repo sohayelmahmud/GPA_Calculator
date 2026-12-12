@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { useData, clearGuestData, clearUserOfflineData } from '@/hooks/useData';
+import { useData, clearUserOfflineData } from '@/hooks/useData';
 import Layout from '@/components/Layout';
 import Dashboard from '@/pages/Dashboard';
 import GpaPage from '@/pages/GpaPage';
@@ -8,8 +8,11 @@ import Profile from '@/pages/Profile';
 import Auth from '@/pages/Auth';
 import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
+// Side effect: registers the beforeinstallprompt capture (L14).
+import '@/lib/studentHubApi';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
+
 
 function loadCachedUser(): AuthUser | null {
   try {
@@ -81,7 +84,8 @@ export default function App() {
     authGenerationRef.current += 1;
     if (user?.id) clearUserOfflineData(user.id);
     localStorage.removeItem(CACHED_USER_KEY);
-    clearGuestData();
+    // Keep guest data: signing out must not silently delete work made
+    // as a guest on this device (M5).
     setUser(null);
     navigate('/auth', { replace: true });
   };

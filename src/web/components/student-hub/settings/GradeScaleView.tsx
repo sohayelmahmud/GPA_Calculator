@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import { BackButton, Card } from '../shared';
 import { validateGradeScale } from '@shared/gradeScaleValidation';
@@ -14,9 +14,11 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
   const [scale, setScale] = useState(data.gradeScale);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
-    setScale(data.gradeScale);
+    // Background refetch must not wipe unsaved edits (L10).
+    if (!dirtyRef.current) setScale(data.gradeScale);
   }, [data.gradeScale]);
 
   const saveScale = () => {
@@ -34,6 +36,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
         letter,
       })),
     );
+    dirtyRef.current = false;
     setSaved(true);
   };
 
@@ -53,6 +56,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
           <button
             type="button"
             onClick={() => {
+              dirtyRef.current = false;
               resetGradeScale();
               setSaved(false);
             }}
@@ -75,6 +79,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
                 aria-label={`Minimum percentage for ${entry.letter}`}
                 value={entry.min_percent}
                 onChange={(event) => {
+                  dirtyRef.current = true;
                   setSaved(false);
                   setScale((items) =>
                     items.map((item, itemIndex) =>
@@ -92,6 +97,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
                 aria-label={`Grade point for ${entry.letter}`}
                 value={entry.grade_point}
                 onChange={(event) => {
+                  dirtyRef.current = true;
                   setSaved(false);
                   setScale((items) =>
                     items.map((item, itemIndex) =>
@@ -107,6 +113,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
                 aria-label={`Letter grade for ${entry.letter}`}
                 value={entry.letter}
                 onChange={(event) => {
+                  dirtyRef.current = true;
                   setSaved(false);
                   setScale((items) =>
                     items.map((item, itemIndex) =>
