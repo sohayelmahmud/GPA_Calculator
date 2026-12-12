@@ -148,7 +148,7 @@ export default function TodayTab({
         <button type="button" aria-label="Toggle dark mode" title="Dark mode"
           onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]">
-          <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[18px] w-[18px]" />
+          <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" />
         </button>
         <button
           type="button"
@@ -158,7 +158,7 @@ export default function TodayTab({
           onClick={() => setShowNotifications((prev) => !prev)}
           className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
         >
-          <Icon name="bell" className="h-[18px] w-[18px]" />
+          <Icon name="bell" className="h-[22px] w-[22px]" />
         </button>
         </div>
       </header>
