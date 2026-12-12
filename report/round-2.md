@@ -49,7 +49,7 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - ~~M7 Portal parser misfiles lab rows~~ FIXED 12 Dec 2026, commit `b2913c5`: added 'lab quizzes' + 'lab final marks' to SECTION_MAP; unknown heading-shaped lines reset section with a warning instead of inheriting previous section.
 - ~~M6 Portal mobile paste loses rows~~ FIXED 12 Dec 2026, commit `3e08fa9`: mobile row emits as soon as title+obtained+max complete (was: waited for a 4th line, consuming next title, losing last row); date lines skipped; dead waitingForMobileDate removed. Import confirms before replacing marks when parse warnings exist. Tests: `tests/portal.test.ts`, 6 cases, `npm test` 14/14 passing.
 - ~~M8 Decimal marks can't be typed into existing row~~ FIXED 12 Dec 2026: new DecimalInput component (local text state, commit on blur/Enter, revert+error if rejected) used for obtained, max, and scheme weights. 0.5/7.5/12.5 now type correctly. No local build available; needs visual check after deploy.
-- M9 Scheme weights unvalidated (300% possible).
+- ~~M9 Scheme weights unvalidated~~ FIXED 12 Dec 2026: validateSchemePart (0-100 each, sum 100) checked on course save for theory and lab, inline error. Tests tests/scheme.test.ts; npm test 22/22.
 - ~~M10 Previous-semester form~~ FIXED 12 Dec 2026, commit `2f1e07b`: validatePreviousSemester in src/shared/previousSemester.ts (empty checked before Number(), SGPA 0-4.00, inline error). Tests tests/previous-semester.test.ts; npm test 18/18.
 - M11 Ungraded course makes semester look completed; selected semester excluded from Current CGPA.
 - M12-M17 Mutation ordering, refetch overwrites edits, cross-tab guest overwrite, logout discards queue / failed logout resurrects, malformed data white-screens, ensureProgramSemester stale reads.
