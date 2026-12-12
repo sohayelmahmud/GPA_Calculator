@@ -130,10 +130,10 @@ export default function PaperViewer({
       {set.length > 1 && index >= 0 && (
         <footer className="flex items-center justify-between gap-2 border-t border-[#e7e8e3] bg-white px-3 py-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
           <button type="button" disabled={index === 0} onClick={() => onNavigate(set[index - 1])}
-            className="rounded-lg border border-[#e4e6e1] px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40">‹ Prev</button>
+            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40">‹ Prev</button>
           <span className="text-xs font-semibold text-[#667085]">{index + 1} of {set.length}</span>
           <button type="button" disabled={index === set.length - 1} onClick={() => onNavigate(set[index + 1])}
-            className="rounded-lg border border-[#e4e6e1] px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40">Next ›</button>
+            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40">Next ›</button>
         </footer>
       )}
       {toast && <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">{toast}</p>}
