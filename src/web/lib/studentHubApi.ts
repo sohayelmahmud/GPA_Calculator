@@ -522,3 +522,31 @@ export async function fetchStudentHubExams(
   );
   return result.exams ?? [];
 }
+
+export type StudentHubPaper = {
+  id: number;
+  courseCode: string;
+  term: string;
+  type: string;
+  title: string | null;
+  sizeBytes: number | null;
+};
+
+export type StudentHubPaperCourse = { courseCode: string; count: number };
+
+export async function fetchStudentHubPapers(codes: string[]): Promise<{
+  papers: StudentHubPaper[];
+  allCourses: StudentHubPaperCourse[];
+}> {
+  const query = new URLSearchParams({ codes: codes.join(',') });
+  let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+  if (response.status >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+  }
+  const result = await parseJsonResponse<{
+    papers?: StudentHubPaper[];
+    allCourses?: StudentHubPaperCourse[];
+  }>(response, 'Unable to load past papers');
+  return { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
+}

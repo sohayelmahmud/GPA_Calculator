@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
+import { formatStudentHubTime, type StudentHubExam, type StudentHubPaper, type StudentHubPaperCourse } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
+import PapersCard from '../papers/PapersCard';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 
@@ -58,6 +59,9 @@ export default function TodayTab({
   scheduleLoading,
   scheduleError,
   exams,
+  papers,
+  paperCourses,
+  myCourseCodes,
   onOpenTimetable,
 }: {
   greeting: string;
@@ -71,6 +75,9 @@ export default function TodayTab({
   scheduleLoading: boolean;
   scheduleError: string;
   exams: StudentHubExam[];
+  papers: StudentHubPaper[];
+  paperCourses: StudentHubPaperCourse[];
+  myCourseCodes: string[];
   onOpenTimetable: () => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -223,6 +230,7 @@ export default function TodayTab({
 
 
       <ExamCard exams={exams} />
+      <PapersCard papers={papers} allCourses={paperCourses} myCodes={myCourseCodes} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">

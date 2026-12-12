@@ -11,6 +11,12 @@
       "/api/*"
     ]
   },
+  "r2_buckets": [
+    {
+      "binding": "PAPERS",
+      "bucket_name": "studenthub-papers"
+    }
+  ],
   "d1_databases": [
     {
       "binding": "gpa_db",
