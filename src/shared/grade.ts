@@ -100,10 +100,15 @@ export function computeCourse(
   let coursePercent: number | null = null;
   let provisional = false;
 
-  if (!course.has_lab || !labResult) {
+  if (!course.has_lab) {
     // No lab
     coursePercent = theoryResult.percent;
     provisional = theoryResult.percent !== null && !theoryResult.complete;
+  } else if (!labResult) {
+    // Has a lab but no lab scheme: theory-only percent is never final,
+    // however complete theory is — the lab part is still missing.
+    coursePercent = theoryResult.percent;
+    provisional = theoryResult.percent !== null;
   } else {
     // Has lab
     const theoryCredits = course.theory_credits ?? course.credits;

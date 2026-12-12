@@ -46,3 +46,14 @@ test('classification does not depend on selection', () => {
   assert.deepEqual(completed.map((s) => s.id), ['s1']);
   assert.deepEqual(incomplete.map((s) => s.id), ['s2']);
 });
+
+test('lab course with no lab scheme stays provisional, semester not completed', () => {
+  const semester = sem('s4');
+  const labNoScheme: Course = {
+    ...course('oop', 's4'),
+    credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1,
+    scheme: { theory: { ...SCHEME_PRESETS.standardTheory } },
+  };
+  const marks = fullMarks('oop'); // theory complete, lab scheme missing
+  assert.equal(isSemesterCompleted(semester, [labNoScheme], marks, scale), false);
+});

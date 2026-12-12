@@ -16,6 +16,7 @@ import {
   fetchStudentHubSchedule,
   getDroppedCoursesStorageKey,
   getStoredFlag,
+  installPromptStore,
   hasPendingAcademicProfileSync,
   hasPendingDroppedCourseSync,
   INSTALL_DISMISSED_KEY,
@@ -124,6 +125,10 @@ export default function StudentHub({
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+  // Session owner right now, for owner-binding the removed-courses
+  // sync chain below (M18).
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
 
   useEffect(() => {
     if (editingAcademicProfile) return;
@@ -139,21 +144,27 @@ export default function StudentHub({
   }, [editingAcademicProfile, user, localAcademicProfile]);
 
   useEffect(() => {
-    const handleInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      if (getStoredFlag(APP_INSTALLED_KEY)) return;
-      setInstallPrompt(event as BeforeInstallPromptEvent);
+    const handleInstallPrompt = () => {
+      // studentHubApi captured the event (possibly before this page mounted)
+      // and already cleared the installed flag if it fired again.
+      const stored = installPromptStore.event;
+      if (stored) {
+        setAppInstalled(false);
+        setInstallPrompt(stored as BeforeInstallPromptEvent);
+      }
     };
+    handleInstallPrompt();
     const handleInstalled = () => {
       setAppInstalled(true);
       setInstallPrompt(null);
+      installPromptStore.event = null;
       setStoredFlag(APP_INSTALLED_KEY);
     };
 
-    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
+    window.addEventListener('studenthub:install-prompt', handleInstallPrompt);
     window.addEventListener('appinstalled', handleInstalled);
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
+      window.removeEventListener('studenthub:install-prompt', handleInstallPrompt);
       window.removeEventListener('appinstalled', handleInstalled);
     };
   }, []);
@@ -339,7 +350,13 @@ export default function StudentHub({
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
+    const ownerId = user?.id ?? null;
     const request = droppedCourseSyncRef.current.then(async () => {
+      // Account switched while this sync waited: skip the PUT so the
+      // previous account's list cannot overwrite the next account's.
+      // The pending flag stays set, so the owner's next sign-in
+      // re-syncs from local storage.
+      if (userIdRef.current !== ownerId) return;
       const savedCodes = await updateRemovedCourseCodes(codes);
       if (JSON.stringify(loadDroppedCourseCodes(storageKey)) === JSON.stringify(codes)) {
         saveDroppedCourseCodes(storageKey, savedCodes);
@@ -479,6 +496,7 @@ export default function StudentHub({
         setStoredFlag(APP_INSTALLED_KEY);
       }
       setInstallPrompt(null);
+      installPromptStore.event = null;
       return true;
     } catch (error) {
       console.error('Unable to open the StudentHub install prompt:', error);

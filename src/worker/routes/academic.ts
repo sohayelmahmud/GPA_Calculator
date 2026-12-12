@@ -312,6 +312,13 @@ academicRoutes.put('/api/courses/:id', async (c) => {
     if (!existing) return c.json({ error: 'Not found' }, 404);
 
     const d = parsed.data;
+    if (d.semester_id !== undefined && d.semester_id !== existing.semester_id) {
+        const sem = await c.env.gpa_db
+            .prepare('SELECT id FROM semesters WHERE id = ? AND user_id = ?')
+            .bind(d.semester_id, user.id)
+            .first();
+        if (!sem) return c.json({ error: 'Semester not found' }, 404);
+    }
     await c.env.gpa_db
         .prepare(
             `UPDATE courses
@@ -455,6 +462,7 @@ academicRoutes.put('/api/grade-scale', async (c) => {
             }),
         )
         .min(1)
+        .max(30)
         .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 
@@ -495,6 +503,7 @@ academicRoutes.put('/api/previous-semesters', async (c) => {
                 sgpa: z.number().min(0).max(5),
             }),
         )
+        .max(20)
         .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 

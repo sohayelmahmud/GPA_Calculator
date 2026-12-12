@@ -3,6 +3,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
 
 export const routineRoutes = new Hono<AppContext>();
 
@@ -166,7 +167,7 @@ async function getSectionChoices(
             .all<SectionRow>();
         if (configured.results.length) {
             const sectionPrefix = `${program}-${semester}`;
-            return configured.results.map((choice) => ({
+            const choices = configured.results.map((choice) => ({
                 ...choice,
                 section_code: choice.section_code ?? (
                     choice.section_short.startsWith(sectionPrefix)
@@ -174,6 +175,7 @@ async function getSectionChoices(
                         : null
                 ),
             }));
+            return dropPhantomSectionChoice(choices);
         }
     }
 
@@ -186,13 +188,23 @@ async function getSectionChoices(
         )
         .bind(program, semester)
         .all<{ section: string | null }>();
-    return legacy.results.map(({ section }) => {
+    return dropPhantomSectionChoice(legacy.results.map(({ section }) => {
         const sectionCode = section?.trim().toUpperCase() || null;
         return {
             section_short: formatSectionShort(program, semester, section),
             section_code: sectionCode,
         };
-    });
+    }));
+}
+
+// Shared (null-section) slots produce a no-section choice (e.g. BCS-2)
+// beside the real sections (BCS-2A/B); picking it empties the timetable.
+// Drop it when real sections exist. Single-section programmes keep it —
+// there it is the only choice.
+function dropPhantomSectionChoice(choices: SectionRow[]): SectionRow[] {
+    return choices.some((choice) => choice.section_code)
+        ? choices.filter((choice) => choice.section_code)
+        : choices;
 }
 
 async function getSessionUserId(c: Context<AppContext>): Promise<string | null> {
@@ -230,7 +242,7 @@ async function loadRoutineOptions(
                     o.lab_instructor, o.weekly_slot_count, s.slot_order, s.day,
                     s.from_time, s.to_time, s.slot_type, s.room
              FROM routine_options o
-             LEFT JOIN preset_courses p ON p.code = o.course_code
+             LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
              LEFT JOIN routine_option_slots s ON s.option_id = o.id
              WHERE o.term = ?
              ORDER BY o.course_code, o.section_short, s.slot_order`,
@@ -245,11 +257,13 @@ async function loadRoutineOptions(
             option = {
                 id: row.id,
                 term: row.term,
-                courseCode: row.course_code,
+                // POST uppercases the request code; keep option codes
+                // uppercase so mixed-case DB rows still match.
+                courseCode: row.course_code.trim().toUpperCase(),
                 courseTitle: row.course_title,
                 creditHours: row.credit_hours,
                 sectionShort: row.section_short,
-                program: row.program,
+                program: row.program.trim().toUpperCase(),
                 semesterNo: row.semester_no,
                 theoryInstructor: row.theory_instructor,
                 labInstructor: row.lab_instructor,
@@ -273,6 +287,20 @@ async function loadRoutineOptions(
 }
 
 const LEGACY_TERM = 'legacy';
+
+// One term decision for every route: an active term with no imported
+// options behaves as legacy everywhere. GET used to serve legacy while
+// POST/DELETE wrote under the empty active term, so the editor showed
+// but Add/Edit/Drop 404'd and Restore/Reset silently no-oped.
+async function resolveEffectiveTerm(db: D1Database): Promise<string> {
+    const activeTerm = await getActiveTerm(db);
+    if (!activeTerm) return LEGACY_TERM;
+    const row = await db
+        .prepare('SELECT COUNT(*) AS count FROM routine_options WHERE term = ?')
+        .bind(activeTerm)
+        .first<{ count: number }>();
+    return row && row.count > 0 ? activeTerm : LEGACY_TERM;
+}
 
 // Build editor options from legacy routine_slots so Add/Edit works even
 // when no routine term has been imported. Shared (null-section) slots
@@ -305,7 +333,7 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
         try {
             const courses = JSON.parse(row.courses_json) as Array<Record<string, unknown>>;
             for (const course of courses) {
-                courseInfo.set(`${row.program}:${row.semester}:${String(course.code).toUpperCase()}`, {
+                courseInfo.set(`${row.program.trim().toUpperCase()}:${row.semester}:${String(course.code).trim().toUpperCase()}`, {
                     name: String(course.name ?? course.title ?? course.code),
                     credits: Number(course.credits ?? 0),
                 });
@@ -336,30 +364,48 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
             room: slot.room ?? '',
         });
         option.weeklySlotCount = option.slots.length;
-        if (!option.theoryInstructor && slot.teacher_name) {
+        if (slot.teacher_name && slot.slot_type.toLowerCase().includes('lab')) {
+            if (!option.labInstructor) option.labInstructor = slot.teacher_name;
+        } else if (!option.theoryInstructor && slot.teacher_name) {
             option.theoryInstructor = slot.teacher_name;
         }
     };
     const getOption = (slot: (typeof slotRows.results)[number], section: string | null) => {
-        const sectionShort = formatSectionShort(slot.program, slot.semester, section);
-        const id = `legacy:${slot.program}:${slot.semester}:${sectionShort}:${slot.course_code}`;
+        // Normalise once: POST uppercases the request code, so a raw
+        // mixed-case DB code (csc241) never matched and Add/Edit/Drop
+        // 404'd. Program likewise, it is compared to the uppercased
+        // request program.
+        const program = slot.program.trim().toUpperCase();
+        const courseCode = slot.course_code.trim().toUpperCase();
+        const sectionShort = formatSectionShort(program, slot.semester, section);
+        const id = `legacy:${program}:${slot.semester}:${sectionShort}:${courseCode}`;
         let option = options.get(id);
         if (!option) {
-            const preset = presetInfo.get(slot.course_code.toUpperCase());
-            const info = preset ?? courseInfo.get(`${slot.program}:${slot.semester}:${slot.course_code}`);
+            const preset = presetInfo.get(courseCode);
+            // Fall back to the built-in catalogue: courses missing from
+            // preset_courses/templates (e.g. MTH092) showed code as
+            // title and 0 credits.
+            const catalogue = CUI_BCS_COURSES.find(
+                (course) => course.code.toUpperCase() === courseCode,
+            );
+            const info = preset
+                ?? courseInfo.get(`${program}:${slot.semester}:${courseCode}`)
+                ?? (catalogue
+                    ? { name: catalogue.name, credits: catalogue.credits, aliases: catalogue.aliases ?? [] }
+                    : undefined);
             option = {
                 id,
                 term: LEGACY_TERM,
-                courseCode: slot.course_code,
-                courseTitle: info?.name ?? slot.course_code,
+                courseCode,
+                courseTitle: info?.name ?? courseCode,
                 creditHours: String(info?.credits ?? 0),
                 sectionShort,
-                program: slot.program,
+                program,
                 semesterNo: slot.semester,
                 theoryInstructor: '',
                 labInstructor: '',
                 weeklySlotCount: 0,
-                aliases: preset?.aliases ?? [],
+                aliases: (info && 'aliases' in info ? info.aliases : undefined) ?? [],
                 slots: [],
             };
             options.set(id, option);
@@ -377,9 +423,9 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
     for (const slot of sharedSlots) {
         const matching = [...options.values()].filter(
             (option) =>
-                option.program === slot.program
+                option.program === slot.program.trim().toUpperCase()
                 && option.semesterNo === slot.semester
-                && option.courseCode === slot.course_code,
+                && option.courseCode === slot.course_code.trim().toUpperCase(),
         );
         if (matching.length) {
             for (const option of matching) addSlot(option, slot);
@@ -388,6 +434,37 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
         }
     }
     return [...options.values()];
+}
+
+// Default options for a section: its own options, plus shared-only
+// courses (no-section option, e.g. BCS-2) that have no option in this
+// section — a course taught to the whole semester is a default for
+// every section, not invisible until manually Added. Courses with a
+// section option are not duplicated. For a single-section programme
+// sectionShort is the no-section key itself, so nothing changes.
+function defaultOptionsFor(
+    options: RoutineOption[],
+    program: string,
+    semester: number,
+    sectionShort: string,
+): RoutineOption[] {
+    const sharedShort = formatSectionShort(program, semester, null);
+    const own = options.filter(
+        (option) =>
+            option.program === program
+            && option.semesterNo === semester
+            && option.sectionShort === sectionShort,
+    );
+    if (sectionShort === sharedShort) return own;
+    const ownCodes = new Set(own.map((option) => option.courseCode));
+    const sharedOnly = options.filter(
+        (option) =>
+            option.program === program
+            && option.semesterNo === semester
+            && option.sectionShort === sharedShort
+            && !ownCodes.has(option.courseCode),
+    );
+    return [...own, ...sharedOnly];
 }
 
 function makeCourse(option: RoutineOption) {
@@ -415,7 +492,7 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
         return c.json({ error: 'Choose a valid semester.' }, 400);
     }
 
-    const term = await getActiveTerm(c.env.gpa_db);
+    const term = await resolveEffectiveTerm(c.env.gpa_db);
     const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
     const semesters = requestedProgram
         ? await getAvailableSemesters(c.env.gpa_db, term, requestedProgram)
@@ -447,7 +524,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const term = await getActiveTerm(c.env.gpa_db);
+    const term = await resolveEffectiveTerm(c.env.gpa_db);
     const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
     if (availablePrograms.length && !availablePrograms.includes(program)) {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
@@ -467,15 +544,13 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         return c.json({ error: 'That section is not available for this program and semester.' }, 400);
     }
 
-    let options = term
-        ? await loadRoutineOptions(c.env.gpa_db, term)
-        : [];
     // No imported term (or empty): synthesise options from legacy slots
     // so the timetable editor (Add/Edit/Drop/Restore) fully works.
-    const effectiveTerm = term && options.length ? term : LEGACY_TERM;
-    if (effectiveTerm === LEGACY_TERM) {
-        options = await loadLegacyOptions(c.env.gpa_db);
-    }
+    // resolveEffectiveTerm makes the same call in POST/DELETE.
+    const effectiveTerm = term;
+    const options = effectiveTerm === LEGACY_TERM
+        ? await loadLegacyOptions(c.env.gpa_db)
+        : await loadRoutineOptions(c.env.gpa_db, effectiveTerm);
 
     const selectedChoice = requestedSection
         ? sectionChoices.find((choice) => choice.section_code === requestedSection)
@@ -485,12 +560,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     const needsSection = sectionChoices.length > 1 && !selectedChoice;
     const sectionShort = selectedChoice?.section_short ?? null;
     const defaults = sectionShort
-        ? options.filter(
-            (option) =>
-                option.program === program &&
-                option.semesterNo === semester &&
-                option.sectionShort === sectionShort,
-        )
+        ? defaultOptionsFor(options, program, semester, sectionShort)
         : [];
 
     const userId = await getSessionUserId(c);
@@ -524,7 +594,10 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         const selectedOption = override.option_id ? optionsById.get(override.option_id) : null;
         groups.push({
             option: selectedOption ?? defaultOption,
-            status: selectedOption ? override.action : 'default',
+            // Stale option_id: show the default option, but keep the
+            // override status so Reset stays visible and the stale row
+            // is reachable instead of silently orphaned.
+            status: override.action,
         });
     }
     for (const override of overrides.results) {
@@ -590,6 +663,9 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         groups,
         sectionChoices,
         needsSection,
+        // Any override row at all, including stale ones that produce
+        // no group — Reset must stay reachable to clear them.
+        hasOverrides: overrides.results.length > 0,
     });
 });
 
@@ -608,8 +684,7 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
     if (!parsed.success) return c.json({ error: 'Invalid routine change.' }, 400);
 
     const { program, semester, section, action, courseCode, optionId } = parsed.data;
-    const activeTerm = await getActiveTerm(c.env.gpa_db);
-    const term = activeTerm ?? LEGACY_TERM;
+    const term = await resolveEffectiveTerm(c.env.gpa_db);
 
     const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
     if (availablePrograms.length && !availablePrograms.includes(program)) {
@@ -656,27 +731,26 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
             : await c.env.gpa_db
                 .prepare(
                     `SELECT id FROM routine_options
-                     WHERE id = ? AND term = ? AND course_code = ?`,
+                     WHERE id = ? AND term = ? AND UPPER(course_code) = ?`,
                 )
                 .bind(optionId, term, courseCode)
                 .first<{ id: string }>();
         if (!selectedOption) return c.json({ error: 'That course option is no longer available.' }, 404);
     }
 
+    // Shared-only courses (no-section option) are defaults for every
+    // section, same as GET — otherwise Drop/Edit of one is misread as
+    // dropping/adding a non-default course.
     const hasDefaultOption = term === LEGACY_TERM
-        ? (await loadLegacyOptions(c.env.gpa_db)).find(
-            (option) =>
-                option.program === program
-                && option.semesterNo === semester
-                && option.sectionShort === sectionShort
-                && option.courseCode === courseCode,
-        ) ?? null
+        ? defaultOptionsFor(await loadLegacyOptions(c.env.gpa_db), program, semester, sectionShort)
+            .find((option) => option.courseCode === courseCode) ?? null
         : await c.env.gpa_db
             .prepare(
                 `SELECT id FROM routine_options
-                 WHERE term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+                 WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+                   AND section_short IN (?, ?) AND UPPER(course_code) = ?`,
             )
-            .bind(term, program, semester, sectionShort, courseCode)
+            .bind(term, program, semester, sectionShort, formatSectionShort(program, semester, null), courseCode)
             .first();
 
     if (action === 'drop' && !hasDefaultOption) {
@@ -691,7 +765,9 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
             .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
             .first<{ action: string }>();
         if (!existingOverride) {
-            return c.json({ error: 'That course is not available in this timetable.' }, 404);
+            // Already dropped (e.g. retry after a failed refresh):
+            // dropping is idempotent, report success.
+            return c.json({ ok: true, action: 'dropped' });
         }
         await c.env.gpa_db
             .prepare(
@@ -737,7 +813,7 @@ routineRoutes.delete('/api/studenthub/routine-overrides', async (c) => {
     if (!program || !Number.isInteger(semester) || semester <= 0) {
         return c.json({ error: 'Choose a valid program and semester.' }, 400);
     }
-    const term = (await getActiveTerm(c.env.gpa_db)) ?? LEGACY_TERM;
+    const term = await resolveEffectiveTerm(c.env.gpa_db);
     if (term) {
         // Reset only the current section's overrides, not every section's.
         const rawSection = c.req.query('section');

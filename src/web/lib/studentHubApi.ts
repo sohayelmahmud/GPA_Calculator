@@ -291,6 +291,24 @@ export function getStoredFlag(key: string): boolean {
   }
 }
 
+// Capture beforeinstallprompt as soon as the app bundle loads so
+// landing on /gpa or /auth does not miss it; StudentHub consumes the
+// stored event (L14). If the prompt fires again after an uninstall,
+// clear the installed flag so the install card/toast can return (L13).
+export const installPromptStore: { event: Event | null } = { event: null };
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    try {
+      localStorage.removeItem(APP_INSTALLED_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    installPromptStore.event = event;
+    window.dispatchEvent(new CustomEvent('studenthub:install-prompt'));
+  });
+}
+
 export function setStoredFlag(key: string): void {
   try {
     localStorage.setItem(key, 'true');
@@ -369,6 +387,7 @@ export async function fetchStudentHubSchedule(
     groups: result.groups ?? [],
     sectionChoices: normalizeSectionChoices(result.sectionChoices),
     needsSection: result.needsSection ?? false,
+    hasOverrides: result.hasOverrides ?? false,
   };
 }
 

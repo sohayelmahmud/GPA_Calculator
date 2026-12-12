@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v3';
+const CACHE_NAME = 'studenthub-shell-v4';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -41,16 +41,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Stale-while-revalidate: serve cache instantly, but always refresh
+  // it in the background so a broken deploy cannot stick forever.
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
-      if (cachedResponse) return cachedResponse;
-      return fetch(request).then((response) => {
+      const network = fetch(request).then((response) => {
         if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
         }
         return response;
       });
+      return cachedResponse ?? network;
     }),
   );
 });

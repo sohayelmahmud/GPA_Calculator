@@ -217,7 +217,8 @@ export default function TimetableTab({
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
   const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
-  const hasOverrides = currentGroups.some((group) => group.status !== 'default');
+  const hasOverrides = schedule.hasOverrides
+    ?? currentGroups.some((group) => group.status !== 'default');
   const rankedOptions = (currentCourse?.options ?? [])
     .map((option) => ({
       option,
@@ -361,10 +362,13 @@ export default function TimetableTab({
                 <button
                   type="button"
                   disabled={busyAction || !canEdit || schedule.needsSection === true}
-                  onClick={() => void performAction(
-                    onResetRoutine,
-                    'Your timetable was reset to its default routine.',
-                  )}
+                  onClick={() => {
+                    if (!window.confirm('Reset your timetable to the default routine? Your added, edited and dropped courses will be cleared.')) return;
+                    void performAction(
+                      onResetRoutine,
+                      'Your timetable was reset to its default routine.',
+                    );
+                  }}
                   className="w-full rounded-lg border border-[#dce4f2] bg-white px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-50"
                 >
                   Reset to default routine

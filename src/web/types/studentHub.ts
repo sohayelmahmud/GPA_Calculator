@@ -81,6 +81,7 @@ export interface StudentHubSchedule {
   groups?: ActiveRoutineGroup[];
   sectionChoices?: RoutineSectionChoice[];
   needsSection?: boolean;
+  hasOverrides?: boolean;
 }
 
 export interface StudentHubAvailability {

@@ -152,13 +152,22 @@ export default function Profile({
 
   const handleDeleteAccount = async () => {
     if (!confirm('Delete your account and all saved data? This cannot be undone.')) return;
+    let currentPassword = '';
+    if (user?.hasPassword) {
+      currentPassword = window.prompt('Enter your current password to delete your account.') ?? '';
+      if (!currentPassword) return;
+    }
     try {
       const response = await fetch('/api/account', {
         method: 'DELETE',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword }),
       });
-      if (!response.ok) throw new Error('Unable to delete account');
+      if (!response.ok) {
+        const result = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(result?.error || 'Unable to delete account');
+      }
       resetData();
       onLogout();
     } catch (requestError) {
