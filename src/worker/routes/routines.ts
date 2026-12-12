@@ -311,7 +311,9 @@ async function getLegacySchedule(
     const hasExactSection = selectedSection !== null &&
         slotRows.results.some((slot) => slot.section === selectedSection);
     const slots = (splitNeedsSection ? [] : slotRows.results)
-        .filter((slot) => !hasExactSection || slot.section === selectedSection)
+        // Keep shared (null-section) slots alongside the section's own:
+        // a shared lecture + section lab must both show.
+        .filter((slot) => !hasExactSection || slot.section === selectedSection || slot.section === null)
         .map((slot) => {
             const shortDay = normalizeShortDay(slot.day_of_week);
             return {
@@ -328,7 +330,7 @@ async function getLegacySchedule(
         );
 
     const visibleCourses = splitNeedsSection
-        ? courses
+        ? []
         : courses.filter((course) => slots.some((slot) => slot.course_code === String(course.code).toUpperCase()));
     return {
         courses: visibleCourses.map((course) => ({
