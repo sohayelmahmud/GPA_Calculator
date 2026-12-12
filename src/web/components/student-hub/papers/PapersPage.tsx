@@ -240,6 +240,7 @@ export default function PapersPage({
   onOpenPaper,
   isAdmin,
   canBookmark,
+  openCourse,
   onUploaded,
 }: {
   papers: StudentHubPaper[];
@@ -249,6 +250,7 @@ export default function PapersPage({
   onOpenPaper: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   isAdmin?: boolean;
   canBookmark?: boolean;
+  openCourse?: { code: string; signal: number } | null;
   onUploaded?: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -276,6 +278,9 @@ export default function PapersPage({
     }
   };
   const [expanded, setExpanded] = useState<string | null>(null);
+  useEffect(() => {
+    if (openCourse?.code) setExpanded(openCourse.code.toUpperCase());
+  }, [openCourse]);
   const [bookmarks, setBookmarks] = useState<number[]>(loadBookmarks);
   const [pageCounts] = useState<Record<number, number>>(loadPageCounts);
   const [toast, setToast] = useState('');

@@ -136,6 +136,7 @@ export default function StudentHub({
   const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
   const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
   const [openAddSignal, setOpenAddSignal] = useState(0);
+  const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -772,7 +773,16 @@ export default function StudentHub({
               papers: papers.filter((paper) => paper.courseCode === upcoming.exam.courseCode.toUpperCase()).length,
             };
           })()}
-          onOpenPapers={() => setActiveTab('Papers')}
+          onOpenPapers={() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
+            setActiveTab('Papers');
+          }}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />
       )}
@@ -802,6 +812,7 @@ export default function StudentHub({
           recent={recentPapers}
           isAdmin={isAdmin}
           canBookmark={Boolean(user)}
+          openCourse={openPaperCourse}
           onUploaded={() => {
             void fetchStudentHubPapers(myCourseCodesKey.split(','))
               .then((result) => { setPapers(result.papers); setPaperCourses(result.allCourses); })
