@@ -29,7 +29,11 @@ app.use('/api/*', async (c, next) => {
 });
 
 // Auth middleware for protected /api/* routes
-app.use('/api/*', bodyLimit({ maxSize: 256 * 1024 }));
+app.use('/api/admin/papers/upload', bodyLimit({ maxSize: 12 * 1024 * 1024 }));
+app.use('/api/*', async (c, next) => {
+    if (c.req.path === '/api/admin/papers/upload') return next();
+    return bodyLimit({ maxSize: 256 * 1024 })(c, next);
+});
 app.use('/api/*', requireAuth);
 
 // Mount modular routes
