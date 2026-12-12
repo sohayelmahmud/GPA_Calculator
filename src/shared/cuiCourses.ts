@@ -24,7 +24,7 @@ export const CUI_BCS_COURSES: PresetCourse[] = [
     { code: 'HUM310', name: 'Islamic History', credits: 2, hasLab: false, theoryCredits: 2, labCredits: 0 },
 
     // Interdisciplinary Courses
-    { code: 'HUM121', name: 'Technical and Business Writing', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['tbw', 'tnb', 't&b'] },
+    { code: 'HUM121', name: 'Technical and Business Writing', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['tbw', 'tnb', 'tnw', 't&b'] },
     { code: 'MTH105', name: 'Multivariable Calculus', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['mvc'] },
     { code: 'MTH231', name: 'Linear Algebra', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['la'] },
     { code: 'MTH262', name: 'Statistics and Probability Theory', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['stats', 'prob', 'spt'] },
