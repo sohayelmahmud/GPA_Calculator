@@ -13,7 +13,7 @@ Small pieces, one commit each, on `muse/studenthub-fixes`. Jim reviews and merge
 7. ~~Teacher info:~~ Done 12 Dec 2026, commit `4ed4736`. Teacher info: count from slots-derived courses so header matches entries; strip Dr/Mr/Ms from avatar initial.
 8. ~~Grade-scale display rounding (float artefacts) at input/display boundary.~~ Checked 12 Dec 2026 with test data: not a real problem, no code change. See bugs.md.
 9. ~~Sign-out confirmation.~~ Done 12 Dec 2026, commit `0a72bf1`.
-10. Grade-calc unit tests from the IDEA.md test case + provisional/pass-separately cases; add `test` script.
+10. ~~Grade-calc unit tests~~ Done 12 Dec 2026, commit `b8840fe`, 8/8 passing. Grade-calc unit tests from the IDEA.md test case + provisional/pass-separately cases; add `test` script.
 
 ## Needs Jim's decision
 

@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #10 done: `tests/grade.test.ts` (Node built-in test runner, no new dependency; outside `src/` so build typecheck is untouched) + `npm test` script. 8 tests, all passing locally: IDEA case adapted to current scale (81% = 3.66/A-), provisional without final, no assignments, max-100 exams, pass theory/lab separately, SGPA weighting, CGPA with previous semesters, round2. Commit `b8840fe1f6bea4c35b9714decc4c686d97867bd1`.
 - Fix-plan #9 done: sign-out in SettingsMenu now asks `confirm('Sign out of StudentHub?')` first (same pattern as delete-account/clear-guest). Commit `0a72bf1320b89565e71430176ab4de4aecd53ca3`. No build run locally (no `node_modules`).
 - Fix-plan #8 checked, NOT fixed: Jim asked to verify with test data first. Default scale values render clean in GradeScaleView inputs (`3.66`), CourseCards `toFixed(2)`, Dashboard `round2(...).toFixed(2)` (test SGPA 56.59/17 = 3.3288… → `3.33`); SQLite REAL and JSON round-trips stay `3.66`. Report artefact `3.660000085830689` matches float32, unused here. Corrected bugs.md/database-code.md/fix-plan.md; no code change.
 - Fix-plan #7 done: Teacher info header counts distinct course codes from slots (same source as the list; was `schedule.courses.length`, could show "0 courses" above entries), avatar initial strips Dr/Mr/Mrs/Ms/Miss/Prof title. Commit `4ed47360af11ed79591885082e4c9a5f52f653f4`. No build run locally (no `node_modules`).
