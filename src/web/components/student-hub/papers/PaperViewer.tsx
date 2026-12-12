@@ -93,7 +93,8 @@ export default function PaperViewer({
           <Icon name="download" className="h-5 w-5" />
         </a>
       </header>
-      <div ref={containerRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        <div ref={containerRef} />
         {status === 'loading' && (
           <p className="py-10 text-center text-sm text-[#667085]">Loading paper…</p>
         )}
