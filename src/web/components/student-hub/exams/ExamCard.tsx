@@ -23,9 +23,10 @@ export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
   const nextExam = exams.find((exam) => exam.date >= todayIso);
   if (!nextExam) return null;
   return (
-    <Card compact dense className="mt-2">
+    <Card compact dense className="mt-2 border-[#ecd9b8] bg-[#fdf8ee]">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="text-sm font-semibold text-[#172235]">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#7f5d22]">
+        <Icon name="calendar" className="h-4 w-4" />
         Next exam · {examDaysLabel(nextExam.date)}
       </h2>
       {exams.length > 1 && (
@@ -42,7 +43,7 @@ export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
       {(showAllExams ? exams : [nextExam]).map((exam) => {
         const past = exam.date < todayIso;
         return (
-          <div key={exam.courseCode} className={`flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
+          <div key={exam.courseCode} className={`flex items-stretch gap-2 border-t border-[#f0e3c8] pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
             <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
               {formatExamDate(exam.date)}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
