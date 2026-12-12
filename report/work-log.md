@@ -2,6 +2,10 @@
 
 All Muse work on StudentHub, newest first. Index: [README](./README.md) · Detail: [round-2](./archive/round-2.md) · [fix-plan](./archive/fix-plan.md) · [bugs](./archive/bugs.md) · [overview](./archive/overview.md)
 
+## 12 Dec 2026 — course DB plan
+
+- Jim found Add search shows `CODE - CODE`, name search fails; GPA form alias search (`oop`) is the standard. Plan written: [course-db-plan.md](./course-db-plan.md) — preset as single catalogue, FK from slots/options, shared search, templates retired. Live DB checked: preset 133, slots 571, 0 orphans. Plan only, nothing changed.
+
 ## 12 Dec 2026 — round 3 report
 
 - Round 3 bug hunt done, report only: [round-3.md](./round-3.md) — High 7, Medium 16, Low 12. Worst: parallel OTP guessing (H1), login throttle variants (H2), cache-miss login data leak (H3), mutation backlog into next account (H4). Nothing fixed yet, Jim picks.
