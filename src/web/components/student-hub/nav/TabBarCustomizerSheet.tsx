@@ -21,11 +21,21 @@ export default function TabBarCustomizerSheet({
   onClose: () => void;
 }) {
   const [selectedTabs, setSelectedTabs] = useState(() => new Set(visibleTabs));
+  const [order, setOrder] = useState<StudentHubTab[]>(() => {
+    const middle = visibleTabs.filter((tab) => tab !== 'Today' && tab !== 'You');
+    const rest = (['Timetable', 'Papers', 'Explore'] as StudentHubTab[]).filter((tab) => !(middle as StudentHubTab[]).includes(tab));
+    return ['Today', ...middle, ...rest, 'You'];
+  });
+  const move = (name: StudentHubTab, dir: -1 | 1) => setOrder((cur) => {
+    const i = cur.indexOf(name); const j = i + dir;
+    if (j <= 0 || j >= cur.length - 1) return cur;
+    const next = [...cur]; [next[i], next[j]] = [next[j], next[i]]; return next;
+  });
 
   return (
     <SheetDialog title="Tab bar" description="Customize the tabs at the bottom of your screen." onClose={onClose}>
       <div className="space-y-2">
-        {tabChoices.map(({ name, icon, detail, required }) => (
+        {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, icon, detail, required }) => (
           <label
             key={name}
             className="flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3"
@@ -37,6 +47,16 @@ export default function TabBarCustomizerSheet({
               <span className="block text-sm font-semibold text-[#172235]">{name}</span>
               <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
             </span>
+            {!required && (
+              <span className="flex shrink-0 flex-col">
+                <button type="button" aria-label={`Move ${name} up`} onClick={(e) => { e.preventDefault(); move(name, -1); }} className="flex h-6 w-7 items-center justify-center text-[#667085]" style={{ minHeight: 0 }}>
+                  <Icon name="chevron" className="h-4 w-4 -rotate-90" />
+                </button>
+                <button type="button" aria-label={`Move ${name} down`} onClick={(e) => { e.preventDefault(); move(name, 1); }} className="flex h-6 w-7 items-center justify-center text-[#667085]" style={{ minHeight: 0 }}>
+                  <Icon name="chevron" className="h-4 w-4 rotate-90" />
+                </button>
+              </span>
+            )}
             <input
               type="checkbox"
               checked={selectedTabs.has(name)}
@@ -59,7 +79,7 @@ export default function TabBarCustomizerSheet({
       <button
         type="button"
         onClick={() => {
-          onSave([...selectedTabs]);
+          onSave(order.filter((tab) => selectedTabs.has(tab)));
           onClose();
         }}
         className="mt-4 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#102958]"

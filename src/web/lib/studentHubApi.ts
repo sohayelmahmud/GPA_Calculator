@@ -25,10 +25,8 @@ export function loadStudentHubTabs(): StudentHubTab[] {
     if (!raw) return DEFAULT_TAB_BAR;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_TAB_BAR;
-    const selected = new Set(parsed.filter(isStudentHubTab));
-    selected.add('Today');
-    selected.add('You');
-    return (['Today', 'Timetable', 'Papers', 'Explore', 'You'] as const).filter((tab) => selected.has(tab));
+    const middle = [...new Set(parsed.filter(isStudentHubTab))].filter((tab) => tab !== 'Today' && tab !== 'You');
+    return ['Today', ...middle, 'You'];
   } catch (error) {
     console.error('Unable to load customized navigation tabs:', error);
     return DEFAULT_TAB_BAR;
@@ -36,12 +34,8 @@ export function loadStudentHubTabs(): StudentHubTab[] {
 }
 
 export function saveStudentHubTabs(tabs: StudentHubTab[]): StudentHubTab[] {
-  const selected = new Set(tabs.filter(isStudentHubTab));
-  selected.add('Today');
-  selected.add('You');
-  const normalized = (['Today', 'Timetable', 'Papers', 'Explore', 'You'] as const).filter((tab) =>
-    selected.has(tab),
-  );
+  const middle = [...new Set(tabs.filter(isStudentHubTab))].filter((tab) => tab !== 'Today' && tab !== 'You');
+  const normalized: StudentHubTab[] = ['Today', ...middle, 'You'];
   localStorage.setItem(TAB_BAR_STORAGE_KEY, JSON.stringify(normalized));
   return normalized;
 }
