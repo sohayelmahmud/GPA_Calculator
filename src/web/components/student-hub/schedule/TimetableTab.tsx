@@ -137,11 +137,15 @@ function OptionCard({
         {option.slots.map((slot) => `${slot.day.slice(0, 3)}: ${slot.from}-${slot.to}`).join(', ')}
       </p>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#eef0ec] pt-2">
-        <p className={`text-[10px] font-medium ${clashes ? 'text-amber-800' : 'text-emerald-700'}`}>
-          {clashes
-            ? clashDetails.map((d) => `1 clash with ${d.courseName} on ${d.day}: ${d.from}-${d.to}`).join('; ')
-            : 'No clashes with your current classes'}
-        </p>
+        {clashes ? (
+          <ul className="text-[10px] font-medium text-amber-800">
+            {clashDetails.map((d, i) => (
+              <li key={i}>· {d.courseName} — {d.day} {d.from}-{d.to}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-[10px] font-medium text-emerald-700">No clashes with your current classes</p>
+        )}
         <button
           type="button"
           onClick={onChoose}
