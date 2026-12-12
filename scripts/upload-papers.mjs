@@ -13,7 +13,7 @@ if (!folder) {
   console.error('Usage: node scripts/upload-papers.mjs <folder> [--local]');
   process.exit(1);
 }
-const pattern = /^([A-Z]{2,4}\d{3}[A-Z]?)-([A-Z]{2}\d{2})-([A-Za-z]+\d?)(?:-([A-Za-z]+))?\.pdf$/i;
+const pattern = /^([A-Z]{2,4}\d{3}[A-Z]?)-([A-Z]{2}\d{2})-([A-Za-z]+\d?)(?:-([A-Za-z]+\d?))?\.pdf$/i;
 const files = readdirSync(folder).filter((f) => f.toLowerCase().endsWith('.pdf'));
 const rows = [];
 for (const file of files) {
