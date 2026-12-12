@@ -226,9 +226,10 @@ export default function Auth({ onAuthenticated }: Props) {
         }
 
         if (hasGuestData()) {
+          let guestSynced = false;
           if (syncGuest) {
             const guest = loadGuestData();
-            await fetch('/api/sync-guest', {
+            const syncResponse = await fetch('/api/sync-guest', {
               method: 'POST',
               credentials: 'include',
               headers: { 'Content-Type': 'application/json' },
@@ -243,9 +244,15 @@ export default function Auth({ onAuthenticated }: Props) {
                   letter,
                 })),
               }),
-            }).catch(() => undefined);
+            }).catch(() => null);
+            guestSynced = syncResponse?.ok ?? false;
           }
-          clearGuestData();
+          // Only clear guest data when the user chose not to sync, or the
+          // sync actually succeeded. A failed sync must not delete the
+          // only copy of their guest courses/marks.
+          if (!syncGuest || guestSynced) {
+            clearGuestData();
+          }
         }
 
         onAuthenticated(result.user);
