@@ -203,7 +203,7 @@ function CourseCard({
             {count === undefined || count === null ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
           </span>
         </span>
-        <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">{expanded ? '▾' : '›'}</span>
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 text-[#98a2b3] transition ${expanded ? 'rotate-90' : ''}`} />
       </button>
       {expanded && (
         <div className="border-t border-[#eef0ec] px-3 py-2">
@@ -387,7 +387,7 @@ export default function PapersPage({
             className="mb-2 flex w-full items-center justify-center gap-1 rounded-xl border border-[#d7e0f2] bg-white px-3 py-2.5 text-sm font-semibold text-[#16336d] transition hover:bg-[#f2f6fd]"
           >
             {showAll ? 'Hide all courses' : `Show all courses (${otherCourses.length})`}
-            <span aria-hidden="true">{showAll ? '▾' : '›'}</span>
+            <Icon name="chevron" className={`h-4 w-4 transition ${showAll ? 'rotate-90' : ''}`} />
           </button>
           {showAll && (<>
           <div className="space-y-2">

@@ -135,6 +135,7 @@ export default function StudentHub({
   const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
   const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
   const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
+  const [openAddSignal, setOpenAddSignal] = useState(0);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -776,6 +777,7 @@ export default function StudentHub({
           onDropRoutineGroup={(courseCode) => applyRoutineOption('drop', courseCode)}
           onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
+          openAddSignal={openAddSignal}
         />
       )}
       {activeTab === 'Papers' && (
@@ -816,6 +818,7 @@ export default function StudentHub({
           preferenceError={coursePreferenceError}
           onRemoveCourse={(courseCode) => changeDroppedCourse(courseCode, true)}
           onRestoreCourse={(courseCode) => changeDroppedCourse(courseCode, false)}
+          onAddCourse={() => { setActiveTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
           navigationTabs={navigationTabs}
           navigationError={navigationError}
           onNavigationTabsChange={updateNavigationTabs}

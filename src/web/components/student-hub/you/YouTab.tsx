@@ -48,6 +48,7 @@ export default function YouTab({
   preferenceError,
   onRemoveCourse,
   onRestoreCourse,
+  onAddCourse,
   navigationTabs,
   navigationError,
   onNavigationTabsChange,
@@ -88,6 +89,7 @@ export default function YouTab({
   preferenceError: string;
   onRemoveCourse: (courseCode: string) => void;
   onRestoreCourse: (courseCode: string) => void;
+  onAddCourse?: () => void;
   navigationTabs: StudentHubTab[];
   navigationError: string;
   onNavigationTabsChange: (tabs: StudentHubTab[]) => void;
@@ -177,6 +179,7 @@ export default function YouTab({
         preferenceError={preferenceError}
         onRemoveCourse={onRemoveCourse}
         onRestoreCourse={onRestoreCourse}
+        onAddCourse={onAddCourse}
         onBack={() => navigate(-1)}
       />
     );
