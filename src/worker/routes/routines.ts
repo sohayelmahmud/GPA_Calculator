@@ -57,18 +57,6 @@ type RoutineOption = {
     slots: Array<{ day: string; from: string; to: string; type: string; room: string }>;
 };
 
-type LegacyRoutineSlot = {
-    id: string;
-    section: string | null;
-    course_code: string;
-    day_of_week: string;
-    start_time: string;
-    end_time: string;
-    room: string;
-    teacher_name: string;
-    slot_type: string;
-};
-
 function normalizeShortDay(day: string): ShortDay {
     const cleaned = day.trim().slice(0, 3).toLowerCase();
     const map: Record<string, ShortDay> = {

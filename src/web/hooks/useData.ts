@@ -299,8 +299,8 @@ export function useData(userId: string | null) {
         return;
       }
 
-      mutationChainRef.current = mutationChainRef.current.then(() =>
-        apiRequest(path, {
+      mutationChainRef.current = mutationChainRef.current.then(async () => {
+        await apiRequest(path, {
           method,
           ...(body !== undefined ? { body } : {}),
         }).catch((err: unknown) => {
@@ -313,8 +313,8 @@ export function useData(userId: string | null) {
         } else {
           console.error('Edit rejected by server and not queued:', status, method, path);
         }
-        }),
-      );
+        });
+      });
     },
     [enqueueOp, flushQueue],
   );

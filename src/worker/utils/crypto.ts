@@ -137,7 +137,8 @@ export async function verifyTurnstile(secret: string | undefined, token: string 
     const data = (await res.json().catch(() => null)) as { success?: boolean } | null;
     return Boolean(data?.success);
 }
-export async function verifyPassword(password: string, salt: string, storedHash: string): Promise<boolean> {
+export async function verifyPassword(password: string, salt: string, storedHash: string | null): Promise<boolean> {
+    if (!storedHash) return false;
     const versioned = /^pbkdf2:(\d+):([0-9a-f]+)$/i.exec(storedHash);
     if (versioned) {
         const { hash } = await hashPassword(password, salt, Number(versioned[1]));
