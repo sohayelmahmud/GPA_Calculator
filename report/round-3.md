@@ -91,3 +91,25 @@ App renders, reload-safe, bell opens "No notifications yet" panel, timetable edi
 - **LIVE-5 Unlabelled duplicates:** Thu OOP / Fri BIO310 twice (theory/lab) with no Lab label; Fri first BIO310 has "(Class)" suffix; Wed = Sat identical.
 - **LIVE-6 /gpa reload highlights Explore** in bottom nav, not GPA/You.
 - **LIVE-7 Guest:** Add/Edit disabled with no explanation; timetable silently defaults BCS-1A.
+
+## Live UX batch + final sweep (12 Dec 2026)
+
+- You-tab tiles: always four (Teacher info, Visible courses, GPA calculator, Settings & sign out / Settings). Six-tile sighting was an older deploy; current code rendered only two, sign-out buried in Settings — now a labelled tile opens Settings (server sign-out + confirm flow stays there).
+- Today hero: after today's classes end (or none today), hero previews next class this week ("NEXT CLASS · TOMORROW/WED", course, time, room, teacher) instead of bare "NO CLASSES".
+- Editor markers: Change list badges the current section "Current" and disables its Switch; Add catalogue badges already-enrolled courses "Enrolled".
+- Guest: sign-in hint already present in this snapshot; added "Guest view" badge beside the profile line. No BCS-1A default exists in code — that was a saved local profile / older deploy.
+- Catalogue copy: "Advance Database Systems" → "Advanced Database Systems" in cuiCourses.ts. CSC410 "Professional Practices" and "Knowledge representation and reasoning" are preset_courses DB rows, not in this snapshot — fix in DB data; CSC210/CSC410 may genuinely share the name across curriculum versions.
+- Timetable slots now label Class/Lab so theory/lab duplicates are distinguishable (LIVE-5).
+- Sweep fixes: slot times sorted numerically not lexically (Today/Timetable/Teacher info; "8:30" vs "11:30" lexical order was wrong if DB times aren't zero-padded); Teacher info class times formatted 12-hour like everywhere else; Explore placeholder cards labelled "Coming soon" so they don't look tappable-dead.
+- Deliberately left: H1/H2, M1/M2/M4 (owner: not a bank account), M8 (term-import design call), L1/L2/L3/L6/L17/L19 (infra hardening, no user impact at campus scale), Explore tab itself (hidden by design), /gpa bottom-nav highlight (not present in current code — older deploy).
+
+### Live UX fixes (12 Dec 2026 evening re-check; undeployed fixes not yet live, so errors from those ignored)
+
+- **LIVE-6 FIXED** — `/gpa` bottom nav highlighted Explore (hardcoded); nav active state is now nullable and `/gpa` highlights nothing.
+- Editor Change/Add option times were 24-hour while Timetable is 12-hour — option and clash times now use `formatStudentHubTime`.
+- Add catalogue (and Edit/options) lists ran underneath the bottom navigation — lists now scroll in a capped area with bottom padding so last rows clear the nav.
+- Sign-out confirmation: warning question now appears above Confirm/Cancel, not below the confirm button.
+- Teacher info: tile/header/row counts disagreed and "HYBRID" listed as a teacher — HYBRID excluded from teacher list and tile count, header counts listed teachers and notes hybrid course(s), multiple courses list one per line.
+- Visible courses: section label now uses `section_short` (BCS-2A style, matching elsewhere); courses with no days show "Hybrid" instead of blank.
+- Guest GPA empty state: one-line hint distinguishing "+ Semester" (current, courses/marks) from "Add previous semester" (finished, credits/SGPA for CGPA).
+- Not fixing, by design: title truncation at phone width; desktop narrow column (phone-focused app).

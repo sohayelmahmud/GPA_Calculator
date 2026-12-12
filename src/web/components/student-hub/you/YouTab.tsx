@@ -14,6 +14,18 @@ import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import VisibleCoursesPage from './VisibleCoursesPage';
 
+function isStandaloneMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const standaloneDisplay = window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone = Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+  return standaloneDisplay || iosStandalone;
+}
+
+function isMobilePhoneDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPod/i.test(navigator.userAgent);
+}
+
 export default function YouTab({
   user,
   data,
@@ -44,6 +56,10 @@ export default function YouTab({
   sectionChoices,
   availabilityLoading,
   availabilityError,
+  onRetryAvailability,
+  canPromptInstall = false,
+  appInstalled = false,
+  onInstallApp,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -80,8 +96,13 @@ export default function YouTab({
   sectionChoices: RoutineSectionChoice[];
   availabilityLoading: boolean;
   availabilityError: string;
+  onRetryAvailability?: () => void;
+  canPromptInstall?: boolean;
+  appInstalled?: boolean;
+  onInstallApp?: () => Promise<boolean>;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
+  const [showInstallHint, setShowInstallHint] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const routeState =
@@ -102,16 +123,33 @@ export default function YouTab({
       || requestedSettingsPage === 'accountSecurity'
       ? requestedSettingsPage
       : 'menu';
-  const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter(Boolean))];
+  const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'))];
   const courseCount = schedule.courses.length;
   const creditCount = schedule.courses.reduce((sum, course) => sum + (course.credits || 0), 0);
-  const sectionLabel = academicProfile.section?.trim()
-    ? academicProfile.section.trim().replace(/^\d+/, '')
+  // Form state can lag the saved profile; fall back to the user's
+  // saved programme/semester/section so the card never drops to the
+  // plain "BCS-2B" line while the form catches up.
+  const detailProgram = academicProfile.program || user?.program || '';
+  const detailSemester = academicProfile.semester || (user?.semester ? String(user.semester) : '');
+  const detailSection = academicProfile.section || user?.section || '';
+  const sectionLabel = detailSection.trim()
+    ? detailSection.trim().replace(/^\d+/, '')
     : '';
-  const profileDetailLine = academicProfile.program && academicProfile.semester
-    ? `${academicProfile.program} · Semester ${academicProfile.semester}${sectionLabel ? ` · Section ${sectionLabel}` : ''}`
+  const profileDetailLine = detailProgram && detailSemester
+    ? `${detailProgram} · Semester ${detailSemester}${sectionLabel ? ` · Section ${sectionLabel}` : ''}`
     : profileLine;
   const displayName = user?.name?.trim() ? titleCaseName(user.name.trim()) : 'Student';
+
+  const shouldShowPhoneInstallCard =
+    isMobilePhoneDevice() && !isStandaloneMode() && !appInstalled;
+
+  async function handlePhoneInstallClick() {
+    if (canPromptInstall && onInstallApp) {
+      const triggered = await onInstallApp();
+      if (triggered) return;
+    }
+    setShowInstallHint((prev) => !prev);
+  }
 
   function openSubpage(page: 'teachers' | 'courses' | 'settings') {
     navigate(`${location.pathname}${location.search}${location.hash}`, {
@@ -307,7 +345,18 @@ export default function YouTab({
               <p className="text-[11px] text-[#667085]">Loading available semesters and sections…</p>
             )}
             {availabilityError && (
-              <p role="alert" className="text-xs text-red-600">{availabilityError}</p>
+              <p role="alert" className="text-xs text-red-600">
+                {availabilityError}{' '}
+                {onRetryAvailability && (
+                  <button
+                    type="button"
+                    onClick={onRetryAvailability}
+                    className="font-semibold text-[#16336d] underline"
+                  >
+                    Retry
+                  </button>
+                )}
+              </p>
             )}
             {error && (
               <p role="alert" className="text-xs text-red-600">
@@ -338,6 +387,31 @@ export default function YouTab({
           </Link>
         )}
       </Card>
+
+      {shouldShowPhoneInstallCard && (
+        <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#172235]">Install app on phone</p>
+              <p className="mt-0.5 text-xs text-[#667085]">
+                Add to home screen for faster access and offline timetable.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handlePhoneInstallClick}
+              className="shrink-0 rounded-lg bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958]"
+            >
+              {canPromptInstall ? 'Install' : showInstallHint ? 'Hide steps' : 'Install'}
+            </button>
+          </div>
+          {showInstallHint && (
+            <p className="mt-2.5 border-t border-[#eef0ec] pt-2.5 text-xs leading-relaxed text-[#5e6876]">
+              Open browser menu (⋮ or Share) and tap <strong>Add to Home screen</strong> / <strong>Install app</strong>.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-2.5 grid grid-cols-2 gap-2.5">
         <button
@@ -373,6 +447,33 @@ export default function YouTab({
                 : courseCount
                   ? `${courseCount} ${courseCount === 1 ? 'course' : 'courses'}`
                   : 'No courses yet'}
+          </span>
+        </button>
+
+        <Link
+          to="/gpa"
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
+            <Icon name="sliders" />
+          </span>
+          <span className="mt-2.5 block text-sm font-semibold text-[#172235]">GPA calculator</span>
+          <span className="mt-0.5 block text-xs text-[#667085]">Marks, grades and CGPA</span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => openSubpage('settings')}
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        >
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f5f1e7] text-[#7f5d22]">
+            <Icon name="settings" />
+          </span>
+          <span className="mt-2.5 block text-sm font-semibold text-[#172235]">
+            {user ? 'Settings & sign out' : 'Settings'}
+          </span>
+          <span className="mt-0.5 block text-xs text-[#667085]">
+            {user ? 'Account, grade scale, sign out' : 'Grade scale and app info'}
           </span>
         </button>
       </div>

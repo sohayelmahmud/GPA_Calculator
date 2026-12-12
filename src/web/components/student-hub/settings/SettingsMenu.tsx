@@ -255,6 +255,9 @@ export default function SettingsMenu({
         />
       </SettingsSection>
 
+      {user && confirmingLogout && !loggingOut && (
+        <p className="text-center text-sm text-[#667085]">{logoutWarning}</p>
+      )}
       {user && (
         <button
           type="button"
@@ -266,16 +269,13 @@ export default function SettingsMenu({
         </button>
       )}
       {user && confirmingLogout && !loggingOut && (
-        <div className="space-y-2">
-          <p className="text-center text-sm text-[#667085]">{logoutWarning}</p>
-          <button
-            type="button"
-            onClick={() => setConfirmingLogout(false)}
-            className="w-full rounded-lg border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
-          >
-            Cancel
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setConfirmingLogout(false)}
+          className="w-full rounded-lg border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+        >
+          Cancel
+        </button>
       )}
     </main>
   );

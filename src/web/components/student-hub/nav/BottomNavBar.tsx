@@ -13,7 +13,7 @@ export default function BottomNavBar({
   visibleTabs,
   onTabSelect,
 }: {
-  activeTab: StudentHubTab;
+  activeTab: StudentHubTab | null;
   visibleTabs?: StudentHubTab[];
   onTabSelect: (tab: StudentHubTab) => void;
 }) {

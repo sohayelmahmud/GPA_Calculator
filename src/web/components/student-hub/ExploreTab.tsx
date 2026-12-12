@@ -24,7 +24,7 @@ export default function ExploreTab() {
         <Card key={title} className="mb-3 flex items-center gap-3.5">
           <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#f3f4f1] text-lg text-[#16336d]">{symbol}</div>
           <div>
-            <h2 className="text-sm font-semibold">{title}</h2>
+            <h2 className="text-sm font-semibold">{title} <span className="ml-1 rounded bg-[#eef2fa] px-1.5 py-0.5 text-[10px] font-semibold text-[#16336d]">Coming soon</span></h2>
             <p className="mt-1 text-xs text-[#667085]">{description}</p>
           </div>
         </Card>

@@ -48,7 +48,7 @@ export default function VisibleCoursesPage({
           {schedule.courses.map((course) => {
             const courseSlots = schedule.slots.filter((slot) => slot.course_code === course.code);
             const days = [...new Set(courseSlots.map((slot) => slot.day_of_week))];
-            const sections = [...new Set(courseSlots.map((slot) => slot.section ? `Section ${slot.section}` : 'Shared'))];
+            const sections = [...new Set(courseSlots.map((slot) => slot.section_short || (slot.section ? `Section ${slot.section}` : 'Shared')))];
             return (
               <Card key={course.code} compact dense className="flex gap-1">
                 <span aria-hidden="true" className="w-1 shrink-0 self-stretch rounded-md bg-[#16336d]" />
@@ -71,7 +71,7 @@ export default function VisibleCoursesPage({
                     </button>
                   </div>
                   <p className="mt-1 text-xs leading-4 text-[#5e6876]">
-                    {days.length ? days.join(' · ') : 'No scheduled classes'}
+                    {days.length ? days.join(' · ') : 'Hybrid'}
                     {sections.length ? ` · ${sections.join(', ')}` : ''}
                   </p>
                 </div>
