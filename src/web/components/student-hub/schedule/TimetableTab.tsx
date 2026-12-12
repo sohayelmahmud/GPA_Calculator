@@ -236,30 +236,39 @@ export default function TimetableTab({
           <div className="flex shrink-0 gap-1.5 pt-1">
             <button
               type="button"
+              disabled={!canEdit || schedule.needsSection === true}
               onClick={() => {
                 setEditorMode('add');
                 setSelectedCourse('');
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa]"
+              className="rounded-lg border border-[#dce4f2] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
             >
               Add
             </button>
             <button
               type="button"
+              disabled={!canEdit || schedule.needsSection === true}
               onClick={() => {
                 setEditorMode('edit');
                 setSelectedCourse('');
                 setSearch('');
                 setActionError('');
               }}
-              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5]"
+              className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
             >
               Edit
             </button>
           </div>
         </div>
+        {(!canEdit || schedule.needsSection) && (
+          <p className="mt-2 text-[11px] text-[#667085]">
+            {!canEdit
+              ? 'Sign in to add or change timetable options.'
+              : 'Choose your section in the You tab before editing this timetable.'}
+          </p>
+        )}
       </header>
 
       {editorMode && (
