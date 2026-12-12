@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #4 done: removed dead duplicate `DELETE /api/account` from `academic.ts` (+ its now-unused `deleteCookie` import). Live handler in `auth.ts` unchanged, so account deletion behaviour is identical. Commit `2218d7c51f06affae50e86604da0c37a856585e3`. No build run locally (no `node_modules`).
 - Fix-plan #3 done: notifications bell in TodayTab now toggles a "No notifications yet." empty state (was dead UI, no onClick). Bell/layout kept per UI_Spec. Commit `9207d265729f682e6a7a81c3ee90c6ee5dfa9fa2`. No build run locally (no `node_modules`).
 - Fix-plan #2 done: copy fixes in one commit `3163c0028bca26da1ccd92b0c3249ca6c63ff4fb` — "quizzes" plural (was "quizs"), "1 credit" singular in CourseCards + VisibleCourses, "+ Add previous semester" label (was "Add previous SGPA"), empty-programme timetable message, removed duplicated "—" credits line in empty GPA summary, title-cased display name in Today greeting + You tab (`titleCaseName` in shared.tsx; stored name unchanged). No build run locally (no `node_modules`).
 - Fix-plan #1 done: removed `minLength={8}` from the login password field in `src/web/pages/Auth.tsx` only — register/reset still enforce 8. Commit `fcd6891e26147dbcef37339953843120a623d7a6` on `muse/studenthub-fixes`, verified by reading the file back from GitHub (2 `minLength` left, both register/reset). No build run locally (no `node_modules` in the snapshot).

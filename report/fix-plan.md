@@ -7,7 +7,7 @@ Small pieces, one commit each, on `muse/studenthub-fixes`. Jim reviews and merge
 1. ~~Login password: drop `minLength` on the login form only (`Auth.tsx`).~~ Done 12 Dec 2026, commit `fcd6891`.
 2. ~~Copy fixes in one commit:~~ Done 12 Dec 2026, commit `3163c00`. Copy fixes were: "quizs" pluralisation, "1 credits", "Add previous SGPA" label, empty-programme message, duplicated empty GPA summary lines, title-case display name.
 3. ~~Dead bell:~~ Done 12 Dec 2026, commit `9207d26` (empty-state toggle). Dead bell was: remove the button until notifications exist, or point it at a real empty state. (UI_Spec keeps the bell shape when it returns.)
-4. Delete the dead duplicate `DELETE /api/account` in `academic.ts` (auth.ts handler is the live one).
+4. ~~Delete the dead duplicate~~ Done 12 Dec 2026, commit `2218d7c`. Delete the dead duplicate `DELETE /api/account` in `academic.ts` (auth.ts handler is the live one).
 5. Cache `ensureProgramSchedule` per isolate after first success.
 6. CourseForm: inline error message instead of silent validation return.
 7. Teacher info: count from slots-derived courses so header matches entries; strip Dr/Mr/Ms from avatar initial.
