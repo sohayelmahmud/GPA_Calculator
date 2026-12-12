@@ -186,6 +186,11 @@ export function useData(userId: string | null) {
   );
   const canPersistGuest = useRef(!isAuthenticated);
   const syncingRef = useRef(false);
+  // Which owner the current `data` belongs to ('guest' or a userId).
+  // On login/logout/account-switch, `data` still holds the previous
+  // owner's blob for one render; without this guard the persist effect
+  // would save it into the new owner's cache.
+  const dataOwnerRef = useRef<string>(userId ?? 'guest');
 
   const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
     const current = loadQueue(uid);
@@ -259,6 +264,7 @@ export function useData(userId: string | null) {
 
   // Sync guest changes or cache logged-in user changes to localStorage
   useEffect(() => {
+    if (dataOwnerRef.current !== (userId ?? 'guest')) return;
     if (!userId) {
       if (!canPersistGuest.current) return;
       try {
@@ -274,11 +280,13 @@ export function useData(userId: string | null) {
   // Load cloud data on login (after flushing pending offline ops), or guest data on logout
   useEffect(() => {
     if (!userId) {
+      dataOwnerRef.current = 'guest';
       setData(loadGuestData());
       canPersistGuest.current = true;
       return;
     }
 
+    dataOwnerRef.current = userId;
     canPersistGuest.current = false;
     const cached = loadUserCache(userId);
     if (cached) setData(cached);
