@@ -276,3 +276,5 @@ html[data-theme="glass"][data-mode="dark"] .sheet-dialog {
   background-color: rgba(26,33,48,.42) !important;
   border-color: rgba(255,255,255,.14) !important;
 }
+html[data-mode="dark"] [class*="text-[#1c2f54]"] { color: #e6ebf2 !important; }
+html[data-mode="dark"] [class*="text-[#475467]"] { color: #9aa6b8 !important; }
