@@ -61,7 +61,7 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     case 'clock':
       return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
     case 'grip':
-      return <svg {...common} fill="currentColor" stroke="none"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>;
+      return <svg {...common} strokeWidth={2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     default:
