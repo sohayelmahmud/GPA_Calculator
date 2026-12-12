@@ -376,7 +376,7 @@ export async function saveRoutineOverride(input: {
   program: string;
   semester: number;
   section: string | null;
-  action: 'add' | 'edit' | 'drop';
+  action: 'add' | 'edit' | 'drop' | 'restore';
   courseCode: string;
   optionId?: string;
 }): Promise<void> {

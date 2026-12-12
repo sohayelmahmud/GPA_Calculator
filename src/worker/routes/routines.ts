@@ -546,7 +546,7 @@ const routineOverrideSchema = z.object({
     program: dayCodeSchema,
     semester: z.number().int().positive(),
     section: dayCodeSchema.nullable(),
-    action: z.enum(['add', 'edit', 'drop']),
+    action: z.enum(['add', 'edit', 'drop', 'restore']),
     courseCode: z.string().trim().min(1).max(30).transform((value) => value.toUpperCase()),
     optionId: z.string().trim().min(1).optional(),
 });
@@ -583,6 +583,18 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
 
     let selectedOption: { id: string } | null = null;
     const sectionShort = selectedSection?.section_short ?? `${program}-${semester}`;
+    if (action === 'restore') {
+        // Per-course restore: delete just this course's override row,
+        // back to the default routine for it.
+        await c.env.gpa_db
+            .prepare(
+                `DELETE FROM user_routine_overrides
+                 WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ? AND course_code = ?`,
+            )
+            .bind(c.get('user').id, term, program, semester, sectionShort, courseCode)
+            .run();
+        return c.json({ ok: true, action: 'restored' });
+    }
     if (action !== 'drop') {
         if (!optionId) return c.json({ error: 'Choose a course option.' }, 400);
         // Allow adding or editing options from any program or semester within the active term.

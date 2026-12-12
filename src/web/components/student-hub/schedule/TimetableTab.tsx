@@ -152,6 +152,7 @@ export default function TimetableTab({
   canEdit,
   onApplyRoutineOption,
   onDropRoutineGroup,
+  onRestoreRoutineGroup,
   onResetRoutine,
 }: {
   today: string;
@@ -165,6 +166,7 @@ export default function TimetableTab({
   canEdit: boolean;
   onApplyRoutineOption: (action: 'add' | 'edit', courseCode: string, optionId: string) => Promise<void>;
   onDropRoutineGroup: (courseCode: string) => Promise<void>;
+  onRestoreRoutineGroup: (courseCode: string) => Promise<void>;
   onResetRoutine: () => Promise<void>;
 }) {
   const [selectedDay, setSelectedDay] = useState<string>(() =>
@@ -290,22 +292,35 @@ export default function TimetableTab({
                       {option.sectionShort} · {status === 'default' ? 'Default routine' : status}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={busyAction || status === 'dropped'}
-                    onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
-                    className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
-                  >
-                    Change
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction || status === 'dropped' || !canEdit}
-                    onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
-                    className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
-                  >
-                    Drop
-                  </button>
+                  {status === 'dropped' ? (
+                    <button
+                      type="button"
+                      disabled={busyAction || !canEdit}
+                      onClick={() => void performAction(() => onRestoreRoutineGroup(option.courseCode))}
+                      className="rounded-md border border-emerald-200 px-2 py-1 text-[10px] font-semibold text-emerald-700 disabled:opacity-50"
+                    >
+                      Restore
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
+                        className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
+                      >
+                        Change
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction || !canEdit}
+                        onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
+                        className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
+                      >
+                        Drop
+                      </button>
+                    </>
+                  )}
                 </div>
               )) : (
                 <EmptyState>No course groups are configured for this timetable yet.</EmptyState>

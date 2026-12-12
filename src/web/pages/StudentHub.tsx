@@ -608,7 +608,7 @@ export default function StudentHub({
   };
 
   const applyRoutineOption = async (
-    action: 'add' | 'edit' | 'drop',
+    action: 'add' | 'edit' | 'drop' | 'restore',
     courseCode: string,
     optionId?: string,
   ) => {
@@ -667,6 +667,7 @@ export default function StudentHub({
           canEdit={Boolean(user)}
           onApplyRoutineOption={applyRoutineOption}
           onDropRoutineGroup={(courseCode) => applyRoutineOption('drop', courseCode)}
+          onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
         />
       )}
