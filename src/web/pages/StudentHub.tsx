@@ -141,7 +141,7 @@ export default function StudentHub({
   useEffect(() => {
     const handleInstallPrompt = (event: Event) => {
       event.preventDefault();
-      if (getStoredFlag(INSTALL_DISMISSED_KEY) || getStoredFlag(APP_INSTALLED_KEY)) return;
+      if (getStoredFlag(APP_INSTALLED_KEY)) return;
       setInstallPrompt(event as BeforeInstallPromptEvent);
     };
     const handleInstalled = () => {
@@ -469,8 +469,8 @@ export default function StudentHub({
     return hour * 60 + minute > nowMinutes;
   });
 
-  const installApp = async () => {
-    if (!installPrompt) return;
+  const installApp = async (): Promise<boolean> => {
+    if (!installPrompt) return false;
     try {
       await installPrompt.prompt();
       const { outcome } = await installPrompt.userChoice;
@@ -479,8 +479,10 @@ export default function StudentHub({
         setStoredFlag(APP_INSTALLED_KEY);
       }
       setInstallPrompt(null);
+      return true;
     } catch (error) {
       console.error('Unable to open the StudentHub install prompt:', error);
+      return false;
     }
   };
 
@@ -739,6 +741,9 @@ export default function StudentHub({
             });
           }}
           onSave={saveAcademicProfile}
+          canPromptInstall={Boolean(installPrompt)}
+          appInstalled={appInstalled}
+          onInstallApp={installApp}
         />
       )}
       {!isYouSubpage && (
