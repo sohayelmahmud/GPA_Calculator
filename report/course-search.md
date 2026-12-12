@@ -1,34 +1,30 @@
 # StudentHub — course search by name
 
-Tested 12 Dec 2026 on the test account (BCS, Semester 2, BCS-2A). There are two different course searches, and they behave very differently. Companion: [[overview]], [[bugs]].
+Tested live 12 Dec 2026 (test account BCS, Semester 2, BCS-2A), then read in source. Two different searches. Index: [README](./README.md).
 
-Known trade-off (Jim, 12 Dec 2026): the catalogue is incomplete — many courses are not listed yet, so search not finding a course is expected. The useful fix is a manual "add custom course" path (name + credits) when search finds nothing, instead of the current silent failure.
+## Known trade-off (Jim, 12 Dec 2026)
 
-## GPA → Add Course (works, with gaps)
+The course catalogue is incomplete — many courses are not listed yet because they could not all be listed. Search not finding a course is expected for now. A custom-course path matters more than catalogue completeness.
 
-- Searching "Object Oriented Programming" instantly returned one result: "CSC241 · Object Oriented Programming · 4(3+1) credit hours".
-- Partial search works: "Discrete" returned CSC102.
-- Selecting a result auto-fills name, credits and the lab flag. Adding works.
-- ==Duplicate allowed== — it added a second copy of a course already in Semester 2 with no warning, inflating total credits. (Deleted after the test.)
-- No fuzzy matching: "Discete Structurs" returned nothing, with no "no results" message.
-- Free-typed course names not picked from the suggestions silently fail on Add — no error shown.
+## GPA course search — works, scored matching
 
-Fixes:
+- Where: `src/web/components/gpa/CourseForm.tsx`. Instant suggestions while typing.
+- Matching is scored, not plain substring: exact acronym / alias / code (3) > prefix of acronym / alias / name / code (2) > substring of name / code (1). Top 15 shown. So "OOP" finds Object Oriented Programming via acronym, "Discrete" finds CSC102.
+- Data: `GET /api/preset-courses?program=…` (public), cached per programme in module memory; on failure falls back to the bundled BCS catalogue (`src/shared/cuiCourses.ts`, ~109 courses) with an error note.
+- Selecting a suggestion auto-fills name, credits, lab split and scheme. Live-verified: "Object Oriented Programming" → CSC241, credits/lab auto-filled.
+- Manual add of unlisted courses works — the form says "No catalog match. You can still add this course manually." Earlier live impression of silent failure is the validation path: `submitCourse` returns silently when credits are invalid or theory+lab ≠ total. Fix is an inline error message, not a new feature.
+- Gaps: duplicates allowed with no warning (live-verified, no check in UI/API/schema); no typo tolerance ("Objct" finds nothing — substring scoring only); Edit-course dropdown auto-opens over fields.
 
-- Block or warn on a course already in the semester (unique check on semester + course code).
-- Show a "No courses match …" empty state.
-- If the name is not a picked suggestion, say so instead of failing silently.
-- Consider simple fuzzy matching (contains on code + name, ignoring case and extra spaces) so small typos still find the course.
+## Timetable "Add a course" — built, empty without imported options
 
-## Timetable → Add a course (effectively dead)
+- Where: `src/web/components/student-hub/schedule/TimetableTab.tsx` editor + `POST/DELETE /api/studenthub/routine-overrides`.
+- Design: programme selection auto-adds the section's default options; editor searches all options in the active term by code/title substring, ranks them by clash count against current slots, and saves the choice as a per-user override (added / edited / dropped). Cross-programme and cross-semester options are allowed server-side.
+- Live behaviour: "No course groups are configured for this timetable yet." Cause in code: `GET /api/studenthub/schedule` falls back to the legacy template/slots path when there is no active routine term or no options, returning `options: []` and `groups: []`. So on the live deployment the new options data is not imported/active yet (or the test profile hit the legacy path). The feature exists; the data does not.
+- Dropped default courses: restore path exists through the editor groups (status `dropped`) once options data is live. Until then, Visible courses Drop/Restore is the working mechanism.
 
-- Because choosing a programme auto-adds every course, this search always says: "No course options configured for your program and semester yet."
-- Searching "Object Oriented Programming" or "Discrete Structures" found nothing.
-- Even after dropping Discrete Structures in Visible courses, it did not appear here. Dropped courses can only come back via Restore in Visible courses.
-- The message is misleading: options exist, they are just all added or dropped.
+## Suggestions (small, in fix-plan order)
 
-Fixes:
-
-- Search should cover all catalogue courses for the programme/semester, marking each as Added / Dropped / Not added, and let the user add or restore from here.
-- Correct empty message, e.g. "All courses for BCS Semester 2 are already in your timetable."
-- One search component shared by GPA and Timetable, so behaviour stays consistent.
+1. Inline validation message in CourseForm instead of silent return.
+2. Duplicate-course warning in GPA semester (same code or same normalised name) — warn, don't block, repeats are legitimate.
+3. Empty-editor message that says the timetable options are not imported yet, instead of "no course groups configured".
+4. One shared search component only if a third search appears — two searches with different data (catalogue vs options) do not justify the abstraction yet. Keep simple.

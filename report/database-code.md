@@ -1,47 +1,37 @@
 # StudentHub — database & code structure
 
-Observed from the outside, 12 Dec 2026 — no code was read. Companion: [[overview]], [[bugs]].
+Live exploration 12 Dec 2026, then full source read of the `studenthub` branch. Remote D1 was not queried — live-data claims are marked unverified. Index: [README](./README.md).
 
-## What the data model looks like
+## Stack as built
 
-- Users: name (stored lowercase, "jim"), email, roll number, hashed password, optional Google sign-in.
-- Programmes / semesters / sections: BAI, BCS, BCT, BDS, BSE × semesters 1–8 × sections.
-- Course catalogue: code, name, credit hours split theory+lab (e.g. 4(3+1)).
-- Timetable entries: day, time, room, teacher, class/lab.
-- Teachers: name, email, office, consultation hours.
-- User course visibility, including a dropped state.
-- GPA: semesters → courses → assessments (assignments/quizzes/mid/final) with weightings, theory and lab separately.
-- Privacy policy states Cloudflare hosting/database, Brevo for email codes, guest data in local storage — consistent with Workers + D1/KV.
-- No IDs in URLs; routing is only `/`, `/gpa`, `/auth` — a SPA with in-memory tab state.
+- Vite + React 19 + TypeScript + Tailwind 4, React Router 7. Single Cloudflare Worker (Hono 4) serving SPA assets + `/api/*`. D1 (`gpa-db`) with hand-written SQL — no ORM, despite IDEA.md mentioning Drizzle. Hand-rolled auth (PBKDF2 + sessions table) — no Better Auth. Dependencies are minimal: hono, react, react-dom, react-router-dom, uuid, zod.
+- Zod validates API input. `parseJsonResponse` pattern in `src/web/lib/studentHubApi.ts` standardises safe JSON handling; non-2xx is never treated as success there. Other fetch sites (App.tsx session check, CourseForm catalogue) hand-roll equivalents.
+- Numbers are plain floats (REAL), rounded only for display — deliberate design decision in `docs/IDEA.md`. Grade-scale float artefacts (3.660000085830689) are a display/input rounding fix, not a storage change. (An earlier draft of this report suggested integer hundredths; withdrawn — it conflicts with the design.)
 
-## Signs the data layer needs guardrails
+## Data model
 
-- Duplicate sections (BCS-1A/BCS-1B twice) → no unique constraint on (programme, semester, section).
-- "MTH092-MTH092" as a course name with 0 credits → catalogue seed/import accepts bad rows silently.
-- Grade point stored as 3.660000085830689 → floats persisted without rounding.
-- Duplicate course allowed in one GPA semester → no unique constraint on (user, semester, course).
-- "BCS-11A" label → semester and section concatenated as strings somewhere instead of kept as separate fields.
-- Teacher info "0 courses" above 8 entries → count stored or computed separately from the list it labels.
+Calculator core: `users`, `sessions`, `otp_codes`, `semesters`, `courses` (+ `code` added by 0003/runtime), `marks`, `grade_scale`, `previous_semesters`, `preset_courses` (aliases JSON), `messages`.
+Schedule legacy: `course_templates` (UNIQUE program+semester, `courses_json`), `routine_slots` (section nullable = shared).
+Schedule current: `routine_terms` (single active), `routine_sections`, `routine_options`, `routine_option_slots`, `user_routine_overrides` (added/edited/dropped per user) — migrations 0006–0007. `user_removed_courses` (0004) holds Visible-course removals.
+Runtime-created: `admin_config`, `roll_course_rules` (admin app; `/api/roll-rules` not mounted in this Worker).
 
-## Keeping the database manageable
+## Migrations vs runtime DDL
 
-- Put unique constraints in the schema, not just the UI: (programme, semester, section), (user, GPA semester, course code), course code as primary key in the catalogue.
-- Validate seed/import data with a script before it lands: every course has a name ≠ code, credits > 0, a day or an explicit "hybrid/no fixed day" flag. Fail loudly on bad rows instead of shipping them.
-- Store grade points as integer hundredths (366) or round to 2 decimals on write. Same for percentages and SGPA/CGPA — compute from integers, format at display.
-- Keep semester and section as separate fields everywhere; build labels like "BCS-2A" only at display time.
-- Derive counts from the list being shown (`list.length`), never from a separate counter that can drift.
-- Migrations + seed files in the repo, versioned, so the catalogue can be rebuilt from scratch. Foreign keys on; index user-owned tables by user id.
-- Keep the dropped-course pattern (visibility flag, not deletion) — it already works well. Apply the same soft-state idea elsewhere instead of hard deletes.
-- One display format for courses everywhere: "CSC241 · Object Oriented Programming". Timetable codes-only and GPA names-only will keep confusing users and future code.
+- Files: `0001` init → `0002` academic profile → `0003` program schedule → `0004` removed courses → `0005` Google/any-email → `0006` routine slot groups → `0007` dynamic program codes (drops the BCS/BSE/BAI/BDS CHECK via table rebuild).
+- `docs/Schema.md` only covers up to 0005 and calls 0002–0004 untracked; code and files have moved on. Which migrations are applied to remote D1 is unverified — Plan.md Phase 1 audit still stands.
+- `ensureProgramSchedule` (`src/worker/utils/programSchedule.ts`) recreates the schedule tables with `CREATE TABLE IF NOT EXISTS` on every schedule/availability/data request, plus a `PRAGMA table_info` check for `courses.code`. Shape now matches 0006/0007, so drift is smaller than docs claim, but there are still two sources of truth and ~12 DDL statements per request. Cache after first success per isolate; remove once migration state is verified.
+- 0007 table rebuild uses backup tables without `IF NOT EXISTS` — re-running it manually would fail; fine for a one-shot migration, worth knowing before any re-apply.
 
-## Keeping the code manageable
+## Code structure
 
-- Real routes for tabs (`/today`, `/timetable`, `/explore`, `/you`) so reload, back button and deep links work; add a 404 page instead of silently redirecting unknown paths to `/`.
-- One shared course-search component for GPA and Timetable (see [[course-search]]) — two implementations already behave differently.
-- Validate on both sides: client for fast feedback, server as the source of truth (marks obtained ≤ total, weightings sum to 100, no duplicate course). Never fail silently — every rejected action returns a message the UI shows.
-- Remove `minlength=8` from the login form; enforce password rules on sign-up/reset only.
-- Guest → account migration: on sign-in, offer to import local-storage guest data (programme, GPA semesters) instead of dropping it.
-- Onboarding: an account with no programme should be prompted to pick one, not left on empty screens.
-- Hide unfinished UI behind a feature flag until it works — dead buttons read as bugs. (Explore tab already does this: hidden by design until ready. The notifications bell does not.)
-- Cache programme/semester/section lists client-side after first fetch; they rarely change and currently cost multi-second waits.
-- A short smoke-test checklist for the critical flows (sign up, pick programme, drop/restore course, add GPA course, enter marks, sign out/in) run before each deploy would catch most of [[bugs]].
+- Worker routes split by domain: `routes/auth.ts` (~33 KB), `routes/academic.ts` (~26 KB), `routes/routines.ts` (~26 KB), `routes/presetCourses.ts`. Readable, but auth/academic/routines each mix several concerns (auth also owns profile + contact + account deletion).
+- Duplicate `DELETE /api/account` in auth.ts and academic.ts — auth mounts first and wins; academic copy is dead.
+- Frontend: `pages/StudentHub.tsx` (~27 KB) is the shell and state hub; tabs/components split under `components/student-hub/{nav,schedule,settings,you}` and `components/gpa/`. `hooks/useData.ts` owns GPA cache + offline queue. `lib/studentHubApi.ts` owns schedule/profile/removed-courses cache + pending-sync flags. Legacy GPA `Layout`/`Profile` still routed at `/profile`.
+- Section label formatting is reimplemented in three places with string prefix logic — source of the BCS-11A class of bug. One shared helper in `src/shared/` plus one canonical stored format.
+- Schedule endpoint returns all options for the active term (all programmes/semesters) to any caller including guests — enables cross-programme add; watch payload as catalogue grows.
+- No tests, no test script, no CI config in repo. `grade.ts` is pure and directly testable; IDEA.md test case (theory 82.0, lab 78.0, course 81.0%) is the obvious first test.
+
+## Data quality (live, unverified source table)
+
+- Duplicate BCS Semester 1 sections in picker; "MTH092-MTH092" 0 credits; HUM120 without a day. Bundled catalogue is clean, so these are imported rows (`course_templates` / `routine_*`), fixable in admin/import, not code.
+- Import scripts: `scripts/import-routine-data.mjs`, `scripts/seed-routine.mjs`; seed SQL files at repo root. Routine import is the path that activates the options model — until an active term with options exists live, the timetable editor stays empty.
