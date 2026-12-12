@@ -98,7 +98,7 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
 }) {
   const type = normalizeType(paper.type);
   return (
-    <div className="relative w-[118px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
+    <div className="relative w-full min-w-[104px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
       <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
         <PaperThumb paper={paper} />
         <span className="block px-2 py-1.5">
@@ -118,12 +118,12 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
   );
 }
 
-function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCounts }: {
+function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCounts, grid }: {
   papers: StudentHubPaper[]; onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void; showCourse?: boolean;
-  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>;
+  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>; grid?: boolean;
 }) {
   return (
-    <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className={grid ? 'grid grid-cols-3 gap-2 pb-1' : '-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}>
       {papers.map((paper) => (
         <PaperSquare key={paper.id} paper={paper} onOpen={(p) => onOpen(p, papers)} showCourse={showCourse}
           bookmarked={bookmarks.includes(paper.id)} onBookmark={onBookmark} pages={pageCounts[paper.id]} />
@@ -154,7 +154,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
           );
         })}
       </div>
-      <PaperRow papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
+      <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
 }
