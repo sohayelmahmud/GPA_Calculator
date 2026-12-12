@@ -4,13 +4,41 @@ After fix-plan #1-#10 merged (PR #1), not yet deployed. Known/fixed items not re
 IDOR/ownership clean. grade.ts logic: no bug found.
 
 ## High
-- ~~H1 OTP~~ Fixed 12 Dec 2026, commit `d14ff0c` on `muse/studenthub-round2`: register now deletes OTP on wrong guess like reset/change-email. Proper purpose+attempts columns still future work. H1 OTP brute-force oracle: register wrong OTP does not delete/count the code (reset does). Request reset OTP for victim, guess via register (400 wrong / 409 correct), recover code, reset victim password. Fix: delete on wrong guess in register now; purpose+attempts columns next.
-- ~~H2 Login~~ Fixed 12 Dec 2026: dataOwnerRef guard in useData persist effect. H2 Login overwrites account offline cache with guest data (useData persist effect, no owner guard). A->B switch leaks GPA cache.
-- ~~H3 Optimistic~~ Fixed 12 Dec 2026, commit `5e317a2`: 401/408/429 queued for retry in sendOrQueue and kept in flushQueue; other 4xx logged. Sync-error UI still future work. H3 Optimistic edits silently dropped on 401/4xx; no rollback/error shown.
-- ~~H4 Guest~~ Fixed 12 Dec 2026, commit `093e9fc`: guest data cleared only if user declined sync or sync response ok. H4 Guest->account sync failure still clears guest data (Auth.tsx) — permanent loss.
-- ~~H5 needsSection~~ Fixed 12 Dec 2026: profile save requires section (73957ff, also M18) + server returns no courses when needsSection, dropped excluded (40ecdaa). H5 needsSection returns whole catalogue as "your courses"; dropped groups linger in Visible.
-- ~~H6 Cross-programme~~ Fixed 12 Dec 2026: drop with no default option deletes the added override row; 404 only if neither default nor override. H6 Cross-programme added course cannot be dropped (404); only Reset-all.
-- H7 Override saved under section key schedule GET never reads; added course never appears.
+
+### H1 OTP brute-force oracle — FIXED 12 Dec 2026
+- Problem: register wrong OTP did not delete/count the code (reset/change-email did). Attacker requests a reset OTP for a victim, guesses via register (400 wrong / 409 correct, unlimited), recovers the code, resets the victim's password.
+- Fix: register deletes the OTP on a wrong guess, same as reset/change-email. One spot in `src/worker/routes/auth.ts`.
+- Commit: `d14ff0c` on `muse/studenthub-round2`.
+- Remaining: proper `purpose` + `attempts` columns on otp_codes (invalidate after 5) — future work.
+
+### H2 Login overwrites account cache with guest data — FIXED 12 Dec 2026
+- Problem: useData persist effect had no owner guard. On login, guest blob was saved into the account's offline cache before account data loaded; failed fetch then showed guest GPA as the account's. A->B account switch leaked cache the same way.
+- Fix: `dataOwnerRef` tracks whose data is loaded ('guest' or userId); persist effect refuses to save into a different owner's cache. `src/web/hooks/useData.ts`.
+- Commit: `833ee83`.
+
+### H3 Optimistic edits silently dropped on 401/4xx — FIXED 12 Dec 2026
+- Problem: session expires while app open -> edits look saved, server 401s, app drops them with no error/rollback. Reload loses the marks.
+- Fix: 401/408/429 edits go into the offline queue and retry after sign-in (`sendOrQueue` + `flushQueue`); other 4xx logged. `src/web/hooks/useData.ts`.
+- Commit: `5e317a2`.
+- Remaining: visible sync-error banner — future work.
+
+### H4 Guest data deleted on failed sync — FIXED 12 Dec 2026
+- Problem: register with guest sync on -> sync-guest fails -> status unchecked, `clearGuestData()` ran anyway. Data gone from both places.
+- Fix: clear guest data only if user declined sync or sync response is ok. `src/web/pages/Auth.tsx`.
+- Commit: `093e9fc`.
+
+### H5 needsSection returns whole catalogue as "your courses" — FIXED 12 Dec 2026
+- Problem: no section saved -> schedule `courses` built from every option in the active term (all programmes/semesters). You tab count and Visible Courses listed the whole catalogue. Dropped courses also lingered in Visible.
+- Fix (Jim's call, source first): profile save requires a section when sections exist — required select, Save disabled until picked, save-handler guard, null-section choice stays selected (`YouTab.tsx`, `StudentHub.tsx`, commit `73957ff`; also closes M18). Server guard for already-saved section-less profiles: `courses: []` when needsSection, dropped excluded (`routines.ts`, commit `40ecdaa`).
+
+### H6 Cross-programme added course cannot be dropped — FIXED 12 Dec 2026
+- Problem: Add allows any programme/semester, Drop only accepted own programme/semester -> 404. Only escape was Reset-all, wiping every override.
+- Fix: drop with no default option deletes the `added` override row; 404 only if neither default nor override exists. Default/edited drop unchanged (`dropped` override). `src/worker/routes/routines.ts`.
+- Commit: `9d84998`.
+
+### H7 Override saved under section key schedule GET never reads
+- Problem: template known, no routine sections imported -> POST stores `section_short = "BCS-2"`, GET reads `""`. Added course never appears, editor reports success.
+- Fix idea: derive sectionShort identically in GET and POST; reject supplied section when no choices exist.
 
 ## Medium (selected)
 - M1 No login throttling. M2 send-otp email bombing, Turnstile fails open if secret unset.
