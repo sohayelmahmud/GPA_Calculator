@@ -1,21 +1,28 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "studenthub",
-  "main": "src/worker/index.ts",
-  "compatibility_date": "2026-11-20",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": [
-      "/api/*"
-    ]
-  },
-  "d1_databases": [
-    {
-      "binding": "gpa_db",
-      "database_name": "gpa-db",
-      "database_id": "8ca6ea48-a0a3-4944-9aae-60865d0c1278"
-    }
-  ]
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "studenthub",
+	"main": "src/worker/index.ts",
+	"compatibility_date": "2026-11-20",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "gpa_db",
+			"database_name": "gpa-db",
+			"database_id": "8ca6ea48-a0a3-4944-9aae-60865d0c1278"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "studenthub_papers",
+			"id": "4f14daab50284ad4a37c85ba864c75b5",
+			"remote": true
+		}
+	]
 }
