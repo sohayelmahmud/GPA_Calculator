@@ -201,7 +201,7 @@ export default function StudentHub({
               || current.semester !== academicProfile.semester
             ) return current;
             if (availability.sectionChoices.length === 1) {
-              return { ...current, section: availability.sectionChoices[0].section ?? '' };
+              return { ...current, section: availability.sectionChoices[0].section ?? NULL_SECTION_SELECTION };
             }
             if (
               !availability.sectionChoices.some(
@@ -504,6 +504,11 @@ export default function StudentHub({
 
   const saveAcademicProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (activeSectionChoices.length > 0 && !academicProfile.section) {
+      setAcademicProfileError('Please select your section.');
+      return;
+    }
 
     setSavingAcademicProfile(true);
     setAcademicProfileError('');
