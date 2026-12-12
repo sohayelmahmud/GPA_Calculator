@@ -2,6 +2,14 @@
 
 All Muse work on StudentHub, newest first. Index: [README](./README.md) · Detail: [round-2](./archive/round-2.md) · [fix-plan](./archive/fix-plan.md) · [bugs](./archive/bugs.md) · [overview](./archive/overview.md)
 
+## 12 Dec 2026 — connected catalogue implemented
+
+- Dead tables removed after code check: `admin_config`, `roll_course_rules` (migration 0011).
+- Shared search `src/shared/courseSearch.ts` (code/name/alias, tests added, 37 total) used by GPA form + timetable Add.
+- Timetable options join `preset_courses` for title/credits/aliases; preset wins in `/api/preset-courses`; safe alias parsing.
+- FK migration 0012: `routine_slots`/`routine_options.course_code` → `preset_courses(code)`, 571 slots verified intact.
+- Deployed; live options 270, 0 `CODE - CODE` titles, `oop` alias on CSC241. Commit `004856b`.
+
 ## 12 Dec 2026 — course DB plan
 
 - Jim found Add search shows `CODE - CODE`, name search fails; GPA form alias search (`oop`) is the standard. Plan written: [course-db-plan.md](./course-db-plan.md) — preset as single catalogue, FK from slots/options, shared search, templates retired. Live DB checked: preset 133, slots 571, 0 orphans. Plan only, nothing changed.

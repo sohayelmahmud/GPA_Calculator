@@ -1,7 +1,7 @@
 # Course DB plan — one catalogue, connected tables
 
 Index: [README](./README.md) · [work-log](./work-log.md) · [round-3](./round-3.md)
-Status: PLAN ONLY (12 Dec 2026), nothing changed yet. Jim approved planning.
+Status: IMPLEMENTED 12 Dec 2026 (steps 1-3 + dead tables), deployed live. Remaining: templates drop after one release, import upsert, user-course FK.
 
 ## Problem (seen live)
 
