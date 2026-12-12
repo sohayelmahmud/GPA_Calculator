@@ -210,7 +210,7 @@ export default function YouTab({
             onClick={() => openSubpage('settings')}
             aria-label="Open settings"
             title="Settings"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:border-[#dce4f2] hover:bg-[#f7f8f5] hover:text-[#16336d]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dce4f2]"
           >
             <svg
               aria-hidden="true"
