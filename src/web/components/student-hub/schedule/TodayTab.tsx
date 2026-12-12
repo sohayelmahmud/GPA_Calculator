@@ -149,8 +149,8 @@ export default function TodayTab({
         <div className="flex items-center gap-2">
         <button type="button" aria-label="Toggle dark mode" title="Dark mode"
           onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]">
-          <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" />
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90">
+          <span key={mode} className="dark-icon-anim flex"><Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" /></span>
         </button>
         <button
           type="button"
