@@ -773,6 +773,12 @@ export default function StudentHub({
           allCourses={paperCourses}
           myCourses={visibleSchedule.courses}
           recent={recentPapers}
+          isAdmin={Boolean(user?.email && ['sohayelmahmud612@gmail.com', 'sohayel7461@gmail.com'].includes(user.email.toLowerCase()))}
+          onUploaded={() => {
+            void fetchStudentHubPapers(myCourseCodesKey.split(','))
+              .then((result) => { setPapers(result.papers); setPaperCourses(result.allCourses); })
+              .catch(() => {});
+          }}
           onOpenPaper={(paper) => {
             setRecentPapers(rememberRecentPaper(paper));
             setOpenPaper(paper);

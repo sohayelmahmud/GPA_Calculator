@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   fetchStudentHubPapers,
   type StudentHubPaper,
@@ -147,13 +147,41 @@ export default function PapersPage({
   myCourses,
   recent,
   onOpenPaper,
+  isAdmin,
+  onUploaded,
 }: {
   papers: StudentHubPaper[];
   allCourses: StudentHubPaperCourse[];
   myCourses: { code: string; name: string }[];
   recent: StudentHubPaper[];
   onOpenPaper: (p: StudentHubPaper) => void;
+  isAdmin?: boolean;
+  onUploaded?: () => void;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadMsg, setUploadMsg] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const handleFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    setUploadMsg('');
+    try {
+      const form = new FormData();
+      for (const file of files) form.append('files', file);
+      const res = await fetch('/api/admin/papers/upload', { method: 'POST', body: form });
+      const data = await res.json() as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? 'Upload failed');
+      const ok = data.results?.filter((r) => r.ok).length ?? 0;
+      const bad = data.results?.filter((r) => !r.ok) ?? [];
+      setUploadMsg(`${ok} uploaded${bad.length ? ` · skipped: ${bad.map((b) => b.file).join(', ')}` : ''}`);
+      if (ok > 0) onUploaded?.();
+    } catch (e) {
+      setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
@@ -179,10 +207,35 @@ export default function PapersPage({
 
   return (
     <main>
-      <header className="mb-4">
-        <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
-        <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals</p>
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
+          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals</p>
+        </div>
+        {isAdmin && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/pdf"
+              multiple
+              className="hidden"
+              onChange={(e) => void handleFiles(e.target.files)}
+            />
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="shrink-0 rounded-lg bg-[#16336d] px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60"
+            >
+              {uploading ? 'Uploading…' : 'Upload'}
+            </button>
+          </>
+        )}
       </header>
+      {uploadMsg && (
+        <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>
+      )}
 
       {recent.length > 0 && (
         <section className="mb-4">
