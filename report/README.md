@@ -2,7 +2,7 @@
 
 Last updated: 12 Dec 2026. Live: https://studenthub.cuisb.workers.dev
 Repo: `sohayelmahmud/GPA_Calculator`, branch `studenthub` (work goes straight here, no PR branch).
-Old reports are in [`archive/`](./archive/) — nothing deleted, full detail kept there.
+Full history: [work-log.md](./work-log.md). Old reports are in [`archive/`](./archive/) — nothing deleted, full detail kept there.
 
 ## First look — where things stand
 
@@ -58,7 +58,7 @@ Old reports are in [`archive/`](./archive/) — nothing deleted, full detail kep
 | [archive/codebase-map.md](./archive/codebase-map.md) | File map, API routes, data flow |
 | [archive/alignment.md](./archive/alignment.md) | Docs target vs code reality, by Plan phase |
 | [archive/fix-plan.md](./archive/fix-plan.md) | Round-1 fix pieces, ordered |
-| [archive/work-log.md](./archive/work-log.md) | Dated log of round-1 work |
+| [work-log.md](./work-log.md) | Full log of everything, newest first (root, not archived) |
 | [archive/round-2.md](./archive/round-2.md) | Round-2 High/Medium/Low: problem, fix, commit |
 | [archive/README.md](./archive/README.md) | Original report index |
 
