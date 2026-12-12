@@ -63,7 +63,7 @@ type BackButtonProps = { 'aria-label': string } & (
 );
 
 export function BackButton(props: BackButtonProps) {
-  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
+  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
   const icon = <Icon name="back" className="h-[18px] w-[18px]" />;
 
   if (props.to !== undefined) {

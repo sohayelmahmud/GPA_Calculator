@@ -26,7 +26,7 @@ function SettingsRow({ icon, title, detail, onClick }: SettingsRowProps) {
       onClick={onClick}
       className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#f7f8f5]"
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eef2fa] text-[#16336d]">
         <Icon name={icon} className="h-[18px] w-[18px]" />
       </span>
       <span className="min-w-0 flex-1">
@@ -255,7 +255,7 @@ export default function SettingsMenu({
               onClick={() => openPage('accountSecurity')}
             />
             <div className="flex items-center gap-3 px-3 py-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#f3f4f1] text-[#5e6876]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#f3f4f1] text-[#5e6876]">
                 <Icon name="mail" className="h-[18px] w-[18px]" />
               </span>
               <span className="min-w-0 flex-1">
@@ -274,7 +274,7 @@ export default function SettingsMenu({
             to="/auth"
             className="flex items-center gap-3 px-3 py-2.5 transition hover:bg-[#f7f8f5]"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eef2fa] text-[#16336d]">
               <Icon name="user" className="h-[18px] w-[18px]" />
             </span>
             <span className="min-w-0 flex-1">
