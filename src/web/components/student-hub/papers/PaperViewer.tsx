@@ -116,7 +116,17 @@ export default function PaperViewer({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <div ref={containerRef} />
         {status === 'loading' && (
-          <p className="py-10 text-center text-sm text-[#667085]">Loading paper…</p>
+          <div aria-label="Loading paper" className="mx-auto max-w-md animate-pulse space-y-2 px-1 py-2">
+            <div className="h-[70vh] rounded bg-white p-5">
+              <div className="mx-auto h-4 w-2/3 rounded bg-[#e7ebf2]" />
+              <div className="mx-auto mt-3 h-3 w-1/2 rounded bg-[#eef0ec]" />
+              <div className="mt-8 space-y-2.5">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="h-3 rounded bg-[#eef0ec]" style={{ width: `${92 - (i % 3) * 14}%` }} />
+                ))}
+              </div>
+            </div>
+          </div>
         )}
         {status === 'error' && (
           <p className="py-10 text-center text-sm text-[#667085]">

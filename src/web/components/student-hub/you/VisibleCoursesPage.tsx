@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StudentHubSchedule } from '@/types/studentHub';
-import { BackButton, Card, EmptyState } from '../shared';
+import { BackButton, Card, EmptyState, Skeleton } from '../shared';
 
 export default function VisibleCoursesPage({
   schedule,
@@ -49,7 +49,7 @@ export default function VisibleCoursesPage({
         </p>
       )}
 
-      {loading ? <EmptyState>Loading courses…</EmptyState> : error ? (
+      {loading ? <Skeleton rows={4} /> : error ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-sm text-red-800">{error}</p>
       ) : schedule.courses.length ? (
         <div className="space-y-2">

@@ -4,7 +4,7 @@ import {
   type StudentHubPaper,
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
-import { Card, Icon } from '../shared';
+import { Card, Icon, Skeleton } from '../shared';
 import { loadBookmarks, loadPageCounts, toggleBookmark } from './paperStore';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
@@ -215,7 +215,7 @@ function CourseCard({
             </p>
           </div>
           {papers === null ? (
-            <p className="py-2 text-xs text-[#667085]">Loading papers…</p>
+            <Skeleton rows={1} card />
           ) : papers.length === 0 ? (
             <div className="py-2 text-xs text-[#667085]">
               <p>No papers yet for {code}.</p>

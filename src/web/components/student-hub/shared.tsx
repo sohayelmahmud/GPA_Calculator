@@ -121,3 +121,18 @@ export function titleCaseName(name: string): string {
 export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
 }
+
+export function Skeleton({ rows = 3, card = false }: { rows?: number; card?: boolean }) {
+  return (
+    <div aria-label="Loading" className="animate-pulse space-y-2">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className={`rounded-xl border border-[#e7e8e3] bg-white ${card ? 'h-24' : 'p-3'}`}>
+          {!card && <>
+            <div className="h-3.5 w-2/3 rounded bg-[#e7ebf2]" />
+            <div className="mt-2 h-3 w-1/3 rounded bg-[#eef0ec]" />
+          </>}
+        </div>
+      ))}
+    </div>
+  );
+}

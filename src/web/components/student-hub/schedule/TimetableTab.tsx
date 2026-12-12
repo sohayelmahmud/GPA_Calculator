@@ -7,7 +7,7 @@ import type {
   StudentHubSchedule,
 } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from '../shared';
+import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -520,7 +520,7 @@ export default function TimetableTab({
       </div>
 
       {scheduleLoading ? (
-        <Card compact dense><EmptyState>Loading timetable…</EmptyState></Card>
+        <Skeleton rows={4} />
       ) : scheduleError ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{scheduleError}</p>
       ) : !schedule.slots.length ? (
