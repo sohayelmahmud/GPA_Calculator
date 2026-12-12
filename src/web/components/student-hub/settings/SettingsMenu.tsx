@@ -74,6 +74,7 @@ export default function SettingsMenu({
   const navigate = useNavigate();
 
   const handleLogout = async () => {
+    if (!confirm('Sign out of StudentHub?')) return;
     setLoggingOut(true);
     try {
       const response = await fetch('/api/auth/logout', {
