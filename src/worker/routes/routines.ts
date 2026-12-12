@@ -322,6 +322,12 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
     const options = new Map<string, RoutineOption>();
     const sharedSlots: typeof slotRows.results = [];
     const addSlot = (option: RoutineOption, slot: (typeof slotRows.results)[number]) => {
+        // Same class stored as section slot + shared slot: keep one copy.
+        // Exact duplicate, or shorter slot contained in a longer same-start slot.
+        const day = dayNames[normalizeShortDay(slot.day_of_week)] ?? slot.day_of_week;
+        const duplicate = option.slots.some((s) => s.day === day && s.from === slot.start_time && s.to >= slot.end_time);
+        if (duplicate) return;
+        option.slots = option.slots.filter((s) => !(s.day === day && s.from === slot.start_time && s.to <= slot.end_time));
         option.slots.push({
             day: dayNames[normalizeShortDay(slot.day_of_week)] ?? slot.day_of_week,
             from: slot.start_time,
