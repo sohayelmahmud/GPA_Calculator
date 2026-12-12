@@ -65,7 +65,7 @@ export const CUI_BCS_COURSES: PresetCourse[] = [
 
     // Domain Core
     { code: 'CSC312', name: 'Theory of Automata', credits: 3, hasLab: false, theoryCredits: 3, labCredits: 0, aliases: ['toa'] },
-    { code: 'CSC316', name: 'Advance Database Systems', credits: 3, hasLab: true, theoryCredits: 2, labCredits: 1, aliases: ['adb', 'adbms'] },
+    { code: 'CSC316', name: 'Advanced Database Systems', credits: 3, hasLab: true, theoryCredits: 2, labCredits: 1, aliases: ['adb', 'adbms'] },
     { code: 'CSC334', name: 'Parallel and Distributed Computing', credits: 3, hasLab: true, theoryCredits: 2, labCredits: 1, aliases: ['pdc'] },
     { code: 'CSC365', name: 'HCI and Computer Graphics', credits: 3, hasLab: true, theoryCredits: 2, labCredits: 1, aliases: ['hci', 'cg'] },
     { code: 'CSC441', name: 'Compiler Construction', credits: 3, hasLab: true, theoryCredits: 2, labCredits: 1, aliases: ['cc'] },

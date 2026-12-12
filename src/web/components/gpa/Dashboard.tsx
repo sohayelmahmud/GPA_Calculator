@@ -361,6 +361,10 @@ export default function Dashboard({
           <div className="text-center py-16 text-gray-600">
             <p className="text-lg mb-2">Welcome to GPA Calculator</p>
             <p className="text-sm">Start by adding a semester above</p>
+            <p className="mt-2 text-xs text-gray-500">
+              “+ Semester” is for a semester you are taking now, with courses and marks.
+              “Add previous semester” only records a finished semester’s credits and SGPA for your CGPA.
+            </p>
           </div>
         )
       )}

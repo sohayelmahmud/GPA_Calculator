@@ -97,6 +97,7 @@ function OptionCard({
   onChoose,
   disabled,
   actionLabel,
+  isCurrent = false,
 }: {
   option: RoutineOptionGroup;
   rank: number;
@@ -104,13 +105,19 @@ function OptionCard({
   onChoose: () => void;
   disabled: boolean;
   actionLabel: string;
+  isCurrent?: boolean;
 }) {
   const clashes = clashDetails.length;
   return (
     <article className="rounded-lg border border-[#e5e7eb] bg-white p-2.5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="truncate text-xs font-bold text-[#172235]">{option.sectionShort}</p>
+          <p className="truncate text-xs font-bold text-[#172235]">
+            {option.sectionShort}
+            {isCurrent && (
+              <span className="ml-1.5 rounded bg-[#eef2fa] px-1.5 py-0.5 text-[10px] font-semibold text-[#16336d]">Current</span>
+            )}
+          </p>
           <p className="mt-0.5 truncate text-[11px] leading-4 text-[#667085]">
             Theory: {option.theoryInstructor || 'Not listed'}
           </p>
@@ -134,13 +141,13 @@ function OptionCard({
         {option.weeklySlotCount} weekly {option.weeklySlotCount === 1 ? 'slot' : 'slots'}
       </p>
       <p className="mt-1 text-[10px] leading-4 text-[#475467]">
-        {option.slots.map((slot) => `${slot.day.slice(0, 3)}: ${slot.from}-${slot.to}`).join(', ')}
+        {option.slots.map((slot) => `${slot.day.slice(0, 3)}: ${formatStudentHubTime(slot.from)}–${formatStudentHubTime(slot.to)}`).join(', ')}
       </p>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#eef0ec] pt-2">
         {clashes ? (
           <ul className="text-[10px] font-medium text-amber-800">
             {clashDetails.map((d, i) => (
-              <li key={i}>· {d.courseName} — {d.day} {d.from}-{d.to}</li>
+              <li key={i}>· {d.courseName} — {d.day} {formatStudentHubTime(d.from)}–{formatStudentHubTime(d.to)}</li>
             ))}
           </ul>
         ) : (
@@ -149,10 +156,10 @@ function OptionCard({
         <button
           type="button"
           onClick={onChoose}
-          disabled={disabled}
+          disabled={disabled || isCurrent}
           className="shrink-0 rounded-md bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {actionLabel}
+          {isCurrent ? 'Current' : actionLabel}
         </button>
       </div>
     </article>
@@ -212,13 +219,19 @@ export default function TimetableTab({
   );
   const selectedSlots = schedule.slots
     .filter((slot) => slot.day_of_week === selectedDay)
-    .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    .sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
   const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
   const hasOverrides = schedule.hasOverrides
     ?? currentGroups.some((group) => group.status !== 'default');
+  const enrolledCodes = new Set(
+    currentGroups.filter((group) => group.status !== 'dropped').map((group) => group.option.courseCode.toUpperCase()),
+  );
+  const currentOptionId = currentGroups.find(
+    (group) => group.option.courseCode.toUpperCase() === selectedCourse && group.status !== 'dropped',
+  )?.option.id;
   const rankedOptions = (currentCourse?.options ?? [])
     .map((option) => ({
       option,
@@ -257,7 +270,12 @@ export default function TimetableTab({
         <div className="mt-0.5 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Timetable</h1>
-            <p className="mt-0.5 truncate text-xs font-medium text-[#667085]">{profileLine}</p>
+            <p className="mt-0.5 truncate text-xs font-medium text-[#667085]">
+              {profileLine}
+              {!canEdit && (
+                <span className="ml-1.5 rounded bg-[#eef2fa] px-1.5 py-0.5 text-[10px] font-semibold text-[#16336d]">Guest view</span>
+              )}
+            </p>
           </div>
           <div className="flex shrink-0 gap-1.5 pt-1">
             <button
@@ -314,7 +332,7 @@ export default function TimetableTab({
           </div>
 
           {editorMode === 'edit' && !selectedCourse ? (
-            <div className="space-y-2">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
               {currentGroups.length ? currentGroups.map(({ option, status }) => (
                 <div key={option.courseCode} className="flex items-center gap-2 rounded-lg border border-[#e5e7eb] bg-white p-2.5">
                   <div className="min-w-0 flex-1">
@@ -376,7 +394,7 @@ export default function TimetableTab({
               )}
             </div>
           ) : !selectedCourse ? (
-            <div className="space-y-2">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
               <input
                 type="search"
                 value={search}
@@ -398,6 +416,9 @@ export default function TimetableTab({
                     </span>
                     <span className="mt-0.5 block text-[10px] text-[#667085]">
                       {course.options.length} {course.options.length === 1 ? 'section' : 'sections'} · best fit first
+                      {enrolledCodes.has(course.code) && (
+                        <span className="ml-1.5 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">Enrolled</span>
+                      )}
                     </span>
                   </span>
                   <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
@@ -411,7 +432,7 @@ export default function TimetableTab({
               )}
             </div>
           ) : currentCourse ? (
-            <div className="space-y-2">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -435,6 +456,7 @@ export default function TimetableTab({
                   rank={rank}
                   clashDetails={clashDetails}
                   disabled={busyAction || !canEdit}
+                  isCurrent={option.id === currentOptionId}
                   actionLabel={editorMode === 'edit' ? 'Switch' : 'Add'}
                   onChoose={() =>
                     void performAction(() =>
@@ -521,10 +543,15 @@ export default function TimetableTab({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-[#172235]">{slot.course_code} - {getCourseName(slot, schedule)}</p>
                 <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                  {slot.slot_type ? (
+                    <span className="font-semibold text-[#16336d]">
+                      {slot.slot_type.toLowerCase() === 'lecture' ? 'Class' : slot.slot_type}
+                    </span>
+                  ) : null}
+                  {slot.slot_type && (slot.room || slot.teacher_name) ? ' · ' : ''}
                   {slot.room ? <span className="font-semibold text-[#16336d]">{slot.room}</span> : null}
                   {slot.room && slot.teacher_name ? ' · ' : ''}
                   {slot.teacher_name || ''}
-                  {!slot.room && !slot.teacher_name ? slot.slot_type : ''}
                 </p>
               </div>
             </div>
