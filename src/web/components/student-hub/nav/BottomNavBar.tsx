@@ -12,15 +12,17 @@ const tabs: { name: StudentHubTab; icon: string }[] = [
 export default function BottomNavBar({
   activeTab,
   visibleTabs,
+  userName,
   onTabSelect,
 }: {
   activeTab: StudentHubTab | null;
   visibleTabs?: StudentHubTab[];
+  userName?: string | null;
   onTabSelect: (tab: StudentHubTab) => void;
 }) {
   const tabsToShow = visibleTabs ?? tabs.map(({ name }) => name);
   return (
-    <nav aria-label="Main navigation" className="fixed bottom-[calc(env(safe-area-inset-bottom)+14px)] left-1/2 z-20 flex w-[min(calc(100%-40px),448px)] -translate-x-1/2 items-center justify-around rounded-xl border border-[#e7e8e3] bg-[#f7f8f6]/95 px-2 py-2 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
+    <nav aria-label="Main navigation" className="app-bottom-nav fixed bottom-[calc(env(safe-area-inset-bottom)+10px)] left-1/2 z-20 flex w-[min(calc(100%-40px),448px)] -translate-x-1/2 items-center justify-around rounded-xl border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
       {tabs.filter(({ name }) => tabsToShow.includes(name)).map(({ name, icon }) => {
         const selected = activeTab === name;
         return (
@@ -29,9 +31,15 @@ export default function BottomNavBar({
             type="button"
             onClick={() => onTabSelect(name)}
             aria-current={selected ? 'page' : undefined}
-            className={`flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-medium transition ${selected ? 'bg-[#e7ebf2] text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
+            className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-2 py-1 text-[10px] font-medium transition ${selected ? 'bg-[#e7ebf2] text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
           >
-            <Icon name={icon} className="h-[19px] w-[19px]" />
+            {name === 'You' && userName?.trim() ? (
+              <span className="flex h-[21px] w-[21px] items-center justify-center rounded-full bg-[#16336d] text-[11px] font-extrabold text-white">
+                {userName.trim().slice(0, 1).toUpperCase()}
+              </span>
+            ) : (
+              <Icon name={icon} className="h-[17px] w-[17px]" />
+            )}
             {name}
           </button>
         );

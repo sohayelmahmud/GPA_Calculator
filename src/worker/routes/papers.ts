@@ -129,3 +129,22 @@ paperRoutes.get('/api/admin/papers/usage', async (c) => {
 
 // GET /api/admin/whoami — tells the client whether to show admin UI
 paperRoutes.get('/api/admin/whoami', async (c) => c.json({ isAdmin: isAdmin(c) }));
+
+// POST /api/studenthub/papers/:id/report — anyone can flag a bad paper
+paperRoutes.post('/api/studenthub/papers/:id/report', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const body = await c.req.json().catch(() => ({})) as { reason?: string };
+    const reasons = ['Wrong term', 'Duplicate', 'Illegible', 'Wrong course', 'Other'];
+    const reason = reasons.includes(body.reason ?? '') ? body.reason : 'Other';
+    const row = await c.env.gpa_db
+        .prepare('SELECT course_code, term, type FROM papers WHERE id = ?').bind(id)
+        .first<{ course_code: string; term: string; type: string }>();
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    await c.env.gpa_db
+        .prepare('INSERT INTO messages (id, user_id, name, email, message, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
+        .bind(crypto.randomUUID(), 'Paper report',
+            `${reason}: ${row.course_code} ${row.term} ${row.type} (paper ${id})`, new Date().toISOString())
+        .run();
+    return c.json({ ok: true });
+});

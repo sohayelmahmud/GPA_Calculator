@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   fetchStudentHubPapers,
   type StudentHubPaper,
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
-import { Card, Icon } from '../shared';
+import { Card, Icon, Skeleton } from '../shared';
+import { loadBookmarks, loadPageCounts, toggleBookmark } from './paperStore';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
 
@@ -34,8 +35,7 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const TYPE_ORDER = ['Quiz', 'Mid', 'Final'] as const;
-const TYPE_LABEL: Record<string, string> = { Quiz: 'Quizzes', Mid: 'Mids', Final: 'Final', Terminal: 'Final' };
+const TYPE_ORDER = ['Final', 'Mid', 'Quiz'] as const;
 
 function termRank(term: string): number {
   const m = term.match(/^([A-Z]{2})(\d{2})$/);
@@ -48,29 +48,113 @@ function normalizeType(type: string): string {
   return type;
 }
 
-function PaperSquare({ paper, onOpen, showCourse }: { paper: StudentHubPaper; onOpen: (p: StudentHubPaper) => void; showCourse?: boolean }) {
+const TYPE_BADGE: Record<string, string> = {
+  Quiz: 'bg-emerald-100 text-emerald-800', Mid: 'bg-blue-100 text-blue-800', Final: 'bg-purple-100 text-purple-800',
+};
+const thumbCache = new Map<number, string>();
+function PaperThumb({ paper }: { paper: StudentHubPaper }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(thumbCache.get(paper.id) ?? null);
+  useEffect(() => {
+    if (src || !ref.current) return;
+    let cancelled = false;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) return;
+      io.disconnect();
+      (async () => {
+        try {
+          const pdfjs = await import('pdfjs-dist');
+          const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+          pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+          const data = await (await fetch(`/api/studenthub/papers/${paper.id}/file`)).arrayBuffer();
+          const doc = await pdfjs.getDocument({ data }).promise;
+          const page = await doc.getPage(1);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: 236 / base.width });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvas, viewport }).promise;
+          const url = canvas.toDataURL('image/jpeg', 0.72);
+          thumbCache.set(paper.id, url);
+          if (!cancelled) setSrc(url);
+        } catch { /* keep icon fallback */ }
+      })();
+    }, { rootMargin: '200px' });
+    io.observe(ref.current);
+    return () => { cancelled = true; io.disconnect(); };
+  }, [paper.id, src]);
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(paper)}
-      className="flex h-24 w-24 shrink-0 snap-start flex-col items-center justify-center gap-0.5 rounded-xl border border-[#d7e0f2] bg-[#f2f6fd] px-1 text-center transition hover:border-[#b9c9e8] hover:bg-[#e8effc]"
-    >
-      <Icon name="book" className="h-5 w-5 text-[#16336d]" />
-      <span className="text-sm font-bold text-[#172235]">{showCourse ? paper.courseCode : paper.term}</span>
-      <span className="whitespace-nowrap text-[10px] text-[#667085]">
-        {showCourse ? `${paper.term} ${normalizeType(paper.type)}` : (paper.title ?? normalizeType(paper.type))}
-        {paper.sizeBytes ? ` · ${formatSize(paper.sizeBytes)}` : ''}
-      </span>
-    </button>
+    <div ref={ref} className="flex h-[104px] w-full items-start justify-center overflow-hidden bg-white">
+      {src
+        ? <img src={src} alt="" className="w-full object-cover object-top" />
+        : <Icon name="book" className="mt-9 h-6 w-6 text-[#16336d]" />}
+    </div>
   );
 }
 
-function PaperRow({ papers, onOpen, showCourse }: { papers: StudentHubPaper[]; onOpen: (p: StudentHubPaper) => void; showCourse?: boolean }) {
+function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages }: {
+  paper: StudentHubPaper; onOpen: (p: StudentHubPaper) => void; showCourse?: boolean;
+  bookmarked: boolean; onBookmark?: (p: StudentHubPaper) => void; pages?: number;
+}) {
+  const type = normalizeType(paper.type);
   return (
-    <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="relative w-full min-w-[104px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
+      <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
+        <PaperThumb paper={paper} />
+        <span className="block px-2 py-1.5">
+          <span className="block truncate text-[13px] font-bold text-[#172235]">
+            {showCourse ? paper.courseCode : paper.term}{paper.title ? ` · ${paper.title}` : ''}
+          </span>
+          <span className="block text-[11px] text-[#667085]">
+            {[showCourse ? paper.term : null, pages ? `${pages}P` : null, paper.sizeBytes ? formatSize(paper.sizeBytes) : null].filter(Boolean).join(' - ')}
+          </span>
+        </span>
+      </button>
+      <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
+      {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
+        className={`absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/85 text-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
+        style={{ minHeight: 0 }}><Icon name="bookmark" className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} /></button>}
+    </div>
+  );
+}
+
+function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCounts, grid }: {
+  papers: StudentHubPaper[]; onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void; showCourse?: boolean;
+  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>; grid?: boolean;
+}) {
+  return (
+    <div className={grid ? 'grid grid-cols-3 gap-2 pb-1' : '-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'}>
       {papers.map((paper) => (
-        <PaperSquare key={paper.id} paper={paper} onOpen={onOpen} showCourse={showCourse} />
+        <PaperSquare key={paper.id} paper={paper} onOpen={(p) => onOpen(p, papers)} showCourse={showCourse}
+          bookmarked={bookmarks.includes(paper.id)} onBookmark={onBookmark} pages={pageCounts[paper.id]} />
       ))}
+    </div>
+  );
+}
+
+function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: {
+  papers: StudentHubPaper[];
+  onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
+  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>;
+}) {
+  const available = TYPE_ORDER.filter((type) => papers.some((p) => normalizeType(p.type) === type));
+  const [active, setActive] = useState<string>(available[0] ?? 'Final');
+  const list = papers.filter((p) => normalizeType(p.type) === active).sort((a, b) => termRank(b.term) - termRank(a.term));
+  return (
+    <div className="py-1.5">
+      <div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">
+        {available.map((type) => {
+          const n = papers.filter((p) => normalizeType(p.type) === type).length;
+          return (
+            <button key={type} type="button" onClick={() => setActive(type)}
+              className={`flex-1 rounded-full py-1.5 text-xs font-semibold ${active === type ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`}
+              style={{ minHeight: 0 }}>
+              {type} {n}
+            </button>
+          );
+        })}
+      </div>
+      <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
 }
@@ -82,15 +166,23 @@ function CourseCard({
   expanded,
   onToggle,
   onOpen,
+  bookmarks,
+  onBookmark,
+  pageCounts,
+  isAdmin,
+  onUploadClick,
 }: {
   code: string;
   name?: string;
   papers: StudentHubPaper[] | null;
   expanded: boolean;
   onToggle: () => void;
-  onOpen: (p: StudentHubPaper) => void;
+  onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
+  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void;
+  pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void;
 }) {
   const count = papers?.length;
+  const typeCounts = TYPE_ORDER.map((type) => ({ type, n: papers?.filter((p) => normalizeType(p.type) === type).length ?? 0 })).filter((x) => x.n > 0);
   return (
     <Card flush className="overflow-hidden">
       <button
@@ -108,32 +200,31 @@ function CourseCard({
             {name ? <span className="font-normal text-[#667085]"> · {name}</span> : null}
           </span>
           <span className="mt-0.5 block text-xs text-[#667085]">
-            {count === undefined || count === null ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}`}
+            {count === undefined || count === null ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
           </span>
         </span>
-        <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">{expanded ? '▾' : '›'}</span>
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 text-[#98a2b3] transition ${expanded ? 'rotate-90' : ''}`} />
       </button>
       {expanded && (
         <div className="border-t border-[#eef0ec] px-3 py-2">
+          <div className="mb-2 rounded-xl bg-[#16336d] px-3.5 py-3 text-white">
+            <p className="truncate text-sm font-bold">{code}{name ? ` · ${name}` : ''}</p>
+            <p className="mt-0.5 text-xs text-white/85">
+              {count ?? 0} {(count ?? 0) === 1 ? 'paper' : 'papers'}
+              {typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}
+            </p>
+          </div>
           {papers === null ? (
-            <p className="py-2 text-xs text-[#667085]">Loading papers…</p>
+            <Skeleton rows={1} card />
           ) : papers.length === 0 ? (
-            <p className="py-2 text-xs text-[#667085]">No papers yet for {code}.</p>
+            <div className="py-2 text-xs text-[#667085]">
+              <p>No papers yet for {code}.</p>
+              {isAdmin && onUploadClick && (
+                <button type="button" onClick={onUploadClick} className="mt-1.5 rounded-full bg-[#16336d] px-3 py-1 text-xs font-semibold text-white">Upload a paper</button>
+              )}
+            </div>
           ) : (
-            TYPE_ORDER.map((type) => {
-              const list = papers
-                .filter((p) => normalizeType(p.type) === type)
-                .sort((a, b) => termRank(b.term) - termRank(a.term));
-              if (list.length === 0) return null;
-              return (
-                <div key={type} className="py-1.5">
-                  <h3 className="mb-1.5 text-xs font-semibold text-[#344054]">
-                    {TYPE_LABEL[type]} - {list.length} {list.length === 1 ? 'paper' : 'papers'}
-                  </h3>
-                  <PaperRow papers={list} onOpen={onOpen} />
-                </div>
-              );
-            })
+            <SegmentedPapers papers={papers} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
           )}
         </div>
       )}
@@ -148,14 +239,18 @@ export default function PapersPage({
   recent,
   onOpenPaper,
   isAdmin,
+  canBookmark,
+  openCourse,
   onUploaded,
 }: {
   papers: StudentHubPaper[];
   allCourses: StudentHubPaperCourse[];
   myCourses: { code: string; name: string }[];
   recent: StudentHubPaper[];
-  onOpenPaper: (p: StudentHubPaper) => void;
+  onOpenPaper: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   isAdmin?: boolean;
+  canBookmark?: boolean;
+  openCourse?: { code: string; signal: number } | null;
   onUploaded?: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -183,7 +278,20 @@ export default function PapersPage({
     }
   };
   const [expanded, setExpanded] = useState<string | null>(null);
+  useEffect(() => {
+    if (openCourse?.code) setExpanded(openCourse.code.toUpperCase());
+  }, [openCourse]);
+  const [bookmarks, setBookmarks] = useState<number[]>(loadBookmarks);
+  const [pageCounts] = useState<Record<number, number>>(loadPageCounts);
+  const [toast, setToast] = useState('');
+  const handleBookmark = (paper: StudentHubPaper) => {
+    const on = toggleBookmark(paper.id);
+    setBookmarks(loadBookmarks());
+    setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
+    window.setTimeout(() => setToast(''), 1800);
+  };
   const [showAll, setShowAll] = useState(false);
+  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
 
   const myCodes = myCourses.map((c) => c.code.toUpperCase());
@@ -210,43 +318,52 @@ export default function PapersPage({
       <header className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals</p>
+          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals · {allCourses.reduce((s, c) => s + c.count, 0)} papers</p>
         </div>
-        {isAdmin && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/pdf"
-              multiple
-              className="hidden"
-              onChange={(e) => void handleFiles(e.target.files)}
-            />
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileInputRef.current?.click()}
-              className="shrink-0 rounded-lg bg-[#16336d] px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60"
-            >
-              {uploading ? 'Uploading…' : 'Upload'}
+        <div className="flex shrink-0 items-center gap-2">
+          {canBookmark && (
+            <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="bookmark" className="h-[20px] w-[20px]" />
+              {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
-          </>
-        )}
+          )}
+          {recent.length > 0 && (
+            <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
+              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="clock" className="h-[20px] w-[20px]" />
+            </button>
+          )}
+          {isAdmin && (
+            <>
+              <input ref={fileInputRef} type="file" accept="application/pdf" multiple className="hidden"
+                onChange={(e) => void handleFiles(e.target.files)} />
+              <button type="button" disabled={uploading} onClick={() => fileInputRef.current?.click()}
+                className="shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60">
+                {uploading ? 'Uploading…' : 'Upload'}
+              </button>
+            </>
+          )}
+        </div>
       </header>
-      {uploadMsg && (
-        <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>
-      )}
+      {toast && <p className="mb-3 rounded-md bg-[#172235] px-3 py-2 text-center text-xs font-semibold text-white">{toast}</p>}
+      {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
 
-      {recent.length > 0 && (
+      {view !== 'courses' && (
         <section className="mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">RECENTLY OPENED</h2>
-          <PaperRow papers={recent} onOpen={onOpenPaper} showCourse />
+          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${papers.filter((p) => bookmarks.includes(p.id)).length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
+          {(view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent).length ? (
+            <PaperRow grid papers={view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
+          ) : (
+            <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the star on a paper.</p>
+          )}
         </section>
       )}
 
-      {myWithPapers.length > 0 && (
+
+      {view === 'courses' && myWithPapers.length > 0 && (
         <section className="mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES</h2>
+          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
           <div className="space-y-2">
             {myWithPapers.map((course) => {
               const code = course.code.toUpperCase();
@@ -259,6 +376,8 @@ export default function PapersPage({
                   expanded={expanded === code}
                   onToggle={() => toggle(code)}
                   onOpen={onOpenPaper}
+                  bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
+                  isAdmin={isAdmin} onUploadClick={() => fileInputRef.current?.click()}
                 />
               );
             })}
@@ -266,7 +385,7 @@ export default function PapersPage({
         </section>
       )}
 
-      {otherCourses.length > 0 && (
+      {view === 'courses' && otherCourses.length > 0 && (
         <section>
           <button
             type="button"
@@ -275,7 +394,7 @@ export default function PapersPage({
             className="mb-2 flex w-full items-center justify-center gap-1 rounded-xl border border-[#d7e0f2] bg-white px-3 py-2.5 text-sm font-semibold text-[#16336d] transition hover:bg-[#f2f6fd]"
           >
             {showAll ? 'Hide all courses' : `Show all courses (${otherCourses.length})`}
-            <span aria-hidden="true">{showAll ? '▾' : '›'}</span>
+            <Icon name="chevron" className={`h-4 w-4 transition ${showAll ? 'rotate-90' : ''}`} />
           </button>
           {showAll && (<>
           <div className="space-y-2">
@@ -287,6 +406,8 @@ export default function PapersPage({
                 expanded={expanded === course.courseCode}
                 onToggle={() => toggle(course.courseCode)}
                 onOpen={onOpenPaper}
+                bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
+                isAdmin={isAdmin} onUploadClick={() => fileInputRef.current?.click()}
               />
             ))}
           </div>

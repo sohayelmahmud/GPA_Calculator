@@ -48,6 +48,7 @@ export default function YouTab({
   preferenceError,
   onRemoveCourse,
   onRestoreCourse,
+  onAddCourse,
   navigationTabs,
   navigationError,
   onNavigationTabsChange,
@@ -88,6 +89,7 @@ export default function YouTab({
   preferenceError: string;
   onRemoveCourse: (courseCode: string) => void;
   onRestoreCourse: (courseCode: string) => void;
+  onAddCourse?: () => void;
   navigationTabs: StudentHubTab[];
   navigationError: string;
   onNavigationTabsChange: (tabs: StudentHubTab[]) => void;
@@ -177,6 +179,7 @@ export default function YouTab({
         preferenceError={preferenceError}
         onRemoveCourse={onRemoveCourse}
         onRestoreCourse={onRestoreCourse}
+        onAddCourse={onAddCourse}
         onBack={() => navigate(-1)}
       />
     );
@@ -210,7 +213,7 @@ export default function YouTab({
             onClick={() => openSubpage('settings')}
             aria-label="Open settings"
             title="Settings"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:border-[#dce4f2] hover:bg-[#f7f8f5] hover:text-[#16336d]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dce4f2]"
           >
             <svg
               aria-hidden="true"
@@ -220,7 +223,7 @@ export default function YouTab({
               strokeWidth={1.85}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-5 w-5"
+              className="h-[22px] w-[22px]"
             >
               <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
               <circle cx="12" cy="12" r="3" />
@@ -447,7 +450,7 @@ export default function YouTab({
           to="/gpa"
           className="col-span-2 flex items-center gap-3 rounded-xl bg-[#16336d] p-3.5 text-left shadow-[0_10px_24px_rgba(22,51,109,0.18)] transition hover:bg-[#102958] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/15 text-white">
             <Icon name="sliders" />
           </span>
           <span className="min-w-0 flex-1">
@@ -462,7 +465,7 @@ export default function YouTab({
           onClick={() => setTabCustomizerOpen(true)}
           className="col-span-2 flex items-center gap-3 rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f1e7] text-[#7f5d22]">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#f5f1e7] text-[#7f5d22]">
             <Icon name="compass" />
           </span>
           <span className="min-w-0 flex-1">

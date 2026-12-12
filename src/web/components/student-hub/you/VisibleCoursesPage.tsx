@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StudentHubSchedule } from '@/types/studentHub';
-import { BackButton, Card, EmptyState } from '../shared';
+import { BackButton, Card, EmptyState, Skeleton } from '../shared';
 
 export default function VisibleCoursesPage({
   schedule,
@@ -10,6 +10,7 @@ export default function VisibleCoursesPage({
   preferenceError,
   onRemoveCourse,
   onRestoreCourse,
+  onAddCourse,
   onBack,
 }: {
   schedule: StudentHubSchedule;
@@ -19,6 +20,7 @@ export default function VisibleCoursesPage({
   preferenceError: string;
   onRemoveCourse: (courseCode: string) => void;
   onRestoreCourse: (courseCode: string) => void;
+  onAddCourse?: () => void;
   onBack: () => void;
 }) {
   const [recentlyRemovedCode, setRecentlyRemovedCode] = useState<string | null>(null);
@@ -32,6 +34,12 @@ export default function VisibleCoursesPage({
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Visible courses</h1>
           <p className="mt-0.5 text-sm text-[#667085]">{summary}</p>
         </div>
+        {onAddCourse && (
+          <button type="button" onClick={onAddCourse}
+            className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]">
+            + Add course
+          </button>
+        )}
       </header>
 
       {preferenceError && <p role="alert" className="mb-3 rounded-md bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{preferenceError}</p>}
@@ -41,7 +49,7 @@ export default function VisibleCoursesPage({
         </p>
       )}
 
-      {loading ? <EmptyState>Loading courses…</EmptyState> : error ? (
+      {loading ? <Skeleton rows={4} /> : error ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-sm text-red-800">{error}</p>
       ) : schedule.courses.length ? (
         <div className="space-y-2">
@@ -65,7 +73,7 @@ export default function VisibleCoursesPage({
                         onRemoveCourse(course.code);
                         setRecentlyRemovedCode(course.code);
                       }}
-                      className="shrink-0 rounded-md bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-100"
+                      className="shrink-0 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-100"
                     >
                       Drop
                     </button>
@@ -81,6 +89,13 @@ export default function VisibleCoursesPage({
         </div>
       ) : removedCourses.length ? <EmptyState>All configured courses are removed from your schedule.</EmptyState> : <EmptyState>No courses configured for this program and semester.</EmptyState>}
 
+      {onAddCourse && !loading && !error && (
+        <button type="button" onClick={onAddCourse}
+          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#102958]">
+          + Add course
+        </button>
+      )}
+
       {!loading && !error && removedCourses.length > 0 && (
         <details className="mt-3 rounded-lg border border-[#e7e8e3] bg-white px-3 py-2.5">
           <summary className="cursor-pointer text-sm font-medium text-[#5e6876]">Dropped courses ({removedCourses.length})</summary>
@@ -91,7 +106,7 @@ export default function VisibleCoursesPage({
                 <button type="button" onClick={() => {
                   onRestoreCourse(course.code);
                   if (recentlyRemovedCode === course.code) setRecentlyRemovedCode(null);
-                }} aria-label={`Restore ${course.code} to schedule`} className="shrink-0 rounded-md px-2 font-semibold text-[#16336d]">Restore</button>
+                }} aria-label={`Restore ${course.code} to schedule`} className="shrink-0 rounded-full px-2.5 py-1 font-semibold text-[#16336d]">Restore</button>
               </li>
             ))}
           </ul>

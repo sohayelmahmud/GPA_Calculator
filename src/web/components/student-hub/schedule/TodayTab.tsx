@@ -5,6 +5,7 @@ import ExamCard from '../exams/ExamCard';
 import PapersCard from '../papers/PapersCard';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
+import { loadMode, saveMode, type AppMode } from '@/lib/theme';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -60,6 +61,7 @@ export default function TodayTab({
   scheduleError,
   exams,
   paperCount,
+  nextExamPapers,
   onOpenPapers,
   onOpenTimetable,
 }: {
@@ -75,10 +77,12 @@ export default function TodayTab({
   scheduleError: string;
   exams: StudentHubExam[];
   paperCount: number;
+  nextExamPapers?: { courseCode: string; days: number; papers: number } | null;
   onOpenPapers: () => void;
   onOpenTimetable: () => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
+  const [mode, setMode] = useState<AppMode>(loadMode);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -142,16 +146,23 @@ export default function TodayTab({
             {today}
           </h1>
         </div>
+        <div className="flex items-center gap-2">
+        <button type="button" aria-label="Toggle dark mode" title="Dark mode"
+          onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]">
+          <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" />
+        </button>
         <button
           type="button"
           aria-label="Notifications"
           aria-expanded={showNotifications}
           title="No new notifications"
           onClick={() => setShowNotifications((prev) => !prev)}
-          className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#e4e6e1] bg-white text-[#344054] shadow-2xs"
+          className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
         >
-          <Icon name="bell" />
+          <Icon name="bell" className="h-[22px] w-[22px]" />
         </button>
+        </div>
       </header>
 
       {showNotifications && (
@@ -228,7 +239,7 @@ export default function TodayTab({
 
 
       <ExamCard exams={exams} />
-      <PapersCard count={paperCount} onOpen={onOpenPapers} />
+      <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">

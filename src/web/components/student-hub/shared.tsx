@@ -52,6 +52,16 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
       return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case 'download':
       return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
+    case 'star':
+      return <svg {...common} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="m12 3 2.7 5.5 6 .9-4.4 4.2 1.1 6L12 16.8l-5.4 2.8 1.1-6L3.3 9.4l6-.9L12 3Z" /></svg>;
+    case 'moon':
+      return <svg {...common}><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z" /></svg>;
+    case 'bookmark':
+      return <svg {...common} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>;
+    case 'clock':
+      return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
+    case 'flag':
+      return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     default:
       return null;
   }
@@ -63,8 +73,8 @@ type BackButtonProps = { 'aria-label': string } & (
 );
 
 export function BackButton(props: BackButtonProps) {
-  const className = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
-  const icon = <Icon name="back" className="h-5 w-5" />;
+  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]';
+  const icon = <Icon name="back" className="h-[18px] w-[18px]" />;
 
   if (props.to !== undefined) {
     return (
@@ -114,4 +124,19 @@ export function titleCaseName(name: string): string {
 
 export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
+}
+
+export function Skeleton({ rows = 3, card = false }: { rows?: number; card?: boolean }) {
+  return (
+    <div aria-label="Loading" className="animate-pulse space-y-2">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className={`rounded-xl border border-[#e7e8e3] bg-white ${card ? 'h-24' : 'p-3'}`}>
+          {!card && <>
+            <div className="h-3.5 w-2/3 rounded bg-[#e7ebf2]" />
+            <div className="mt-2 h-3 w-1/3 rounded bg-[#eef0ec]" />
+          </>}
+        </div>
+      ))}
+    </div>
+  );
 }

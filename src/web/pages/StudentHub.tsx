@@ -134,6 +134,9 @@ export default function StudentHub({
   const [papers, setPapers] = useState<StudentHubPaper[]>([]);
   const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
   const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
+  const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
+  const [openAddSignal, setOpenAddSignal] = useState(0);
+  const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -756,7 +759,30 @@ export default function StudentHub({
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
-          onOpenPapers={() => setActiveTab('Papers')}
+          nextExamPapers={(() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (!upcoming) return null;
+            return {
+              courseCode: upcoming.exam.courseCode,
+              days: upcoming.days,
+              papers: papers.filter((paper) => paper.courseCode === upcoming.exam.courseCode.toUpperCase()).length,
+            };
+          })()}
+          onOpenPapers={() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
+            setActiveTab('Papers');
+          }}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />
       )}
@@ -775,6 +801,7 @@ export default function StudentHub({
           onDropRoutineGroup={(courseCode) => applyRoutineOption('drop', courseCode)}
           onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
+          openAddSignal={openAddSignal}
         />
       )}
       {activeTab === 'Papers' && (
@@ -784,19 +811,22 @@ export default function StudentHub({
           myCourses={visibleSchedule.courses}
           recent={recentPapers}
           isAdmin={isAdmin}
+          canBookmark={Boolean(user)}
+          openCourse={openPaperCourse}
           onUploaded={() => {
             void fetchStudentHubPapers(myCourseCodesKey.split(','))
               .then((result) => { setPapers(result.papers); setPaperCourses(result.allCourses); })
               .catch(() => {});
           }}
-          onOpenPaper={(paper) => {
+          onOpenPaper={(paper, set) => {
             setRecentPapers(rememberRecentPaper(paper));
+            setOpenPaperSet(set);
             setOpenPaper(paper);
           }}
         />
       )}
       {activeTab === 'Explore' && <ExploreTab />}
-      {openPaper && <PaperViewer paper={openPaper} onBack={() => setOpenPaper(null)} />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={() => setOpenPaper(null)} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}
@@ -813,6 +843,7 @@ export default function StudentHub({
           preferenceError={coursePreferenceError}
           onRemoveCourse={(courseCode) => changeDroppedCourse(courseCode, true)}
           onRestoreCourse={(courseCode) => changeDroppedCourse(courseCode, false)}
+          onAddCourse={() => { setActiveTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
           navigationTabs={navigationTabs}
           navigationError={navigationError}
           onNavigationTabsChange={updateNavigationTabs}
@@ -859,6 +890,7 @@ export default function StudentHub({
         <BottomNavBar
           activeTab={activeTab}
           visibleTabs={navigationTabs}
+          userName={user?.name}
           onTabSelect={setActiveTab}
         />
       )}

@@ -1,16 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
+import { loadBookmarks, rememberPageCount, toggleBookmark } from './paperStore';
 
 // Renders PDF pages directly (pdf.js) — an <iframe> on Android Chrome
 // shows an extra "Open" tap instead of the document.
 export default function PaperViewer({
   paper,
+  set,
+  canBookmark,
+  onNavigate,
   onBack,
 }: {
   paper: StudentHubPaper;
+  set: StudentHubPaper[];
+  canBookmark?: boolean;
+  onNavigate: (p: StudentHubPaper) => void;
   onBack: () => void;
 }) {
+  const index = set.findIndex((p) => p.id === paper.id);
+  const [bookmarked, setBookmarked] = useState(() => loadBookmarks().includes(paper.id));
+  const [toast, setToast] = useState('');
+  const [reportOpen, setReportOpen] = useState(false);
+  const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
   const title = `${paper.courseCode} ${paper.term} ${paper.type}`;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -25,6 +37,7 @@ export default function PaperViewer({
         pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
         const data = await (await fetch(fileUrl)).arrayBuffer();
         const doc = await pdfjs.getDocument({ data }).promise;
+        rememberPageCount(paper.id, doc.numPages);
         const container = containerRef.current;
         if (!container || cancelled) return;
         container.innerHTML = '';
@@ -52,35 +65,42 @@ export default function PaperViewer({
     return () => {
       cancelled = true;
     };
-  }, [fileUrl]);
+  }, [fileUrl, paper.id]);
 
   const share = async () => {
     const url = `${window.location.origin}${fileUrl}`;
     try {
       if (navigator.share) await navigator.share({ title, url });
-      else await navigator.clipboard.writeText(url);
+      else { await navigator.clipboard.writeText(url); showToast('Link copied'); }
     } catch {
       // user cancelled share sheet
     }
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#eceee9]">
+    <div className="fixed inset-0 z-30 flex flex-col bg-[#eceee9] paper-viewer">
       <header className="flex items-center gap-2 border-b border-[#e7e8e3] bg-white px-3 py-2 pt-[calc(env(safe-area-inset-top)+8px)]">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to past papers"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="back" className="h-5 w-5" />
         </button>
         <h1 className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{title}</h1>
+        {canBookmark && <button type="button" aria-label="Bookmark paper"
+          onClick={() => { const on = toggleBookmark(paper.id); setBookmarked(on); showToast(on ? 'Saved to bookmarks' : 'Bookmark removed'); }}
+          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}>
+          <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
+        </button>}
+        <button type="button" aria-label="Report a problem" onClick={() => setReportOpen(true)}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm"><Icon name="flag" className="h-[18px] w-[18px]" /></button>
         <button
           type="button"
           onClick={share}
           aria-label="Share paper"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="share" className="h-5 w-5" />
         </button>
@@ -88,7 +108,7 @@ export default function PaperViewer({
           href={fileUrl}
           download={`${paper.courseCode}-${paper.term}-${paper.type}.pdf`}
           aria-label="Download paper"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="download" className="h-5 w-5" />
         </a>
@@ -96,7 +116,17 @@ export default function PaperViewer({
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
         <div ref={containerRef} />
         {status === 'loading' && (
-          <p className="py-10 text-center text-sm text-[#667085]">Loading paper…</p>
+          <div aria-label="Loading paper" className="mx-auto max-w-md animate-pulse space-y-2 px-1 py-2">
+            <div className="h-[70vh] rounded bg-white p-5">
+              <div className="mx-auto h-4 w-2/3 rounded bg-[#e7ebf2]" />
+              <div className="mx-auto mt-3 h-3 w-1/2 rounded bg-[#eef0ec]" />
+              <div className="mt-8 space-y-2.5">
+                {Array.from({ length: 8 }).map((_, i) => (
+                  <div key={i} className="h-3 rounded bg-[#eef0ec]" style={{ width: `${92 - (i % 3) * 14}%` }} />
+                ))}
+              </div>
+            </div>
+          </div>
         )}
         {status === 'error' && (
           <p className="py-10 text-center text-sm text-[#667085]">
@@ -107,6 +137,39 @@ export default function PaperViewer({
           </p>
         )}
       </div>
+      {set.length > 1 && index >= 0 && (
+        <footer className="flex items-center justify-between gap-2 border-t border-[#e7e8e3] bg-white px-3 py-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
+          <button type="button" disabled={index === 0} onClick={() => onNavigate(set[index - 1])}
+            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40"><span className="flex items-center gap-0.5"><Icon name="back" className="h-3.5 w-3.5" />Prev</span></button>
+          <span className="text-xs font-semibold text-[#667085]">{index + 1} of {set.length}</span>
+          <button type="button" disabled={index === set.length - 1} onClick={() => onNavigate(set[index + 1])}
+            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40"><span className="flex items-center gap-0.5">Next<Icon name="chevron" className="h-3.5 w-3.5" /></span></button>
+        </footer>
+      )}
+      {toast && <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">{toast}</p>}
+      {reportOpen && (
+        <div className="absolute inset-0 z-10 flex items-end bg-black/40" onClick={() => setReportOpen(false)}>
+          <div className="w-full rounded-t-2xl bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]" onClick={(e) => e.stopPropagation()}>
+            <h2 className="mb-3 text-sm font-bold text-[#172235]">Report a problem</h2>
+            <div className="space-y-2">
+              {['Wrong term', 'Duplicate', 'Illegible', 'Wrong course', 'Other'].map((reason) => (
+                <button key={reason} type="button"
+                  onClick={async () => {
+                    setReportOpen(false);
+                    try {
+                      await fetch(`/api/studenthub/papers/${paper.id}/report`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ reason }),
+                      });
+                      showToast('Report sent. Thanks!');
+                    } catch { showToast('Could not send report'); }
+                  }}
+                  className="block w-full rounded-lg border border-[#e4e6e1] px-3 py-2.5 text-left text-sm font-medium text-[#344054]">{reason}</button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

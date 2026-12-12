@@ -7,7 +7,7 @@ import type {
   StudentHubSchedule,
 } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from '../shared';
+import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -180,6 +180,7 @@ export default function TimetableTab({
   onDropRoutineGroup,
   onRestoreRoutineGroup,
   onResetRoutine,
+  openAddSignal,
 }: {
   today: string;
   todayDay: string;
@@ -194,6 +195,7 @@ export default function TimetableTab({
   onDropRoutineGroup: (courseCode: string) => Promise<void>;
   onRestoreRoutineGroup: (courseCode: string) => Promise<void>;
   onResetRoutine: () => Promise<void>;
+  openAddSignal?: number;
 }) {
   const [selectedDay, setSelectedDay] = useState<string>(() =>
     isValidWeekDay(todayDay) ? todayDay : studentHubWeekDays[0],
@@ -207,6 +209,10 @@ export default function TimetableTab({
   useEffect(() => {
     if (isValidWeekDay(todayDay)) setSelectedDay(todayDay);
   }, [todayDay]);
+
+  useEffect(() => {
+    if (openAddSignal) setEditorMode('add');
+  }, [openAddSignal]);
 
   const [weekReference, setWeekReference] = useState(() => new Date());
   useEffect(() => {
@@ -348,7 +354,7 @@ export default function TimetableTab({
                       type="button"
                       disabled={busyAction || !canEdit}
                       onClick={() => void performAction(() => onRestoreRoutineGroup(option.courseCode))}
-                      className="rounded-md border border-emerald-200 px-2 py-1 text-[10px] font-semibold text-emerald-700 disabled:opacity-50"
+                      className="rounded-full border border-emerald-200 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 disabled:opacity-50"
                     >
                       Restore
                     </button>
@@ -358,7 +364,7 @@ export default function TimetableTab({
                         type="button"
                         disabled={busyAction}
                         onClick={() => setSelectedCourse(option.courseCode.toUpperCase())}
-                        className="rounded-md border border-[#dce4f2] px-2 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
+                        className="rounded-full border border-[#dce4f2] px-2.5 py-1 text-[10px] font-semibold text-[#16336d] disabled:opacity-50"
                       >
                         Change
                       </button>
@@ -366,7 +372,7 @@ export default function TimetableTab({
                         type="button"
                         disabled={busyAction || !canEdit}
                         onClick={() => void performAction(() => onDropRoutineGroup(option.courseCode))}
-                        className="rounded-md border border-red-200 px-2 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
+                        className="rounded-full border border-red-200 px-2.5 py-1 text-[10px] font-semibold text-red-700 disabled:opacity-50"
                       >
                         Drop
                       </button>
@@ -387,7 +393,7 @@ export default function TimetableTab({
                       'Your timetable was reset to its default routine.',
                     );
                   }}
-                  className="w-full rounded-lg border border-[#dce4f2] bg-white px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-50"
+                  className="w-full rounded-full border border-[#dce4f2] bg-white px-3 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-50"
                 >
                   Reset to default routine
                 </button>
@@ -440,7 +446,7 @@ export default function TimetableTab({
                   style={{ minHeight: 0 }}
                   className="shrink-0 rounded-full border border-[#16336d]/30 bg-[#16336d]/5 px-2.5 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#16336d]/10"
                 >
-                  ‹ Courses
+                  <span className="flex items-center gap-0.5"><Icon name="back" className="h-3.5 w-3.5" />Courses</span>
                 </button>
                 <p className="min-w-0 truncate text-right text-[11px] font-semibold text-[#172235]">
                   {currentCourse.code} - {currentCourse.title}
@@ -514,7 +520,7 @@ export default function TimetableTab({
       </div>
 
       {scheduleLoading ? (
-        <Card compact dense><EmptyState>Loading timetable…</EmptyState></Card>
+        <Skeleton rows={4} />
       ) : scheduleError ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{scheduleError}</p>
       ) : !schedule.slots.length ? (

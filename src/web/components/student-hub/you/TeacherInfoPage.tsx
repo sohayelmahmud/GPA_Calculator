@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
-import { Card, EmptyState, Icon } from '../shared';
+import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 
 const badgeStyles = [
@@ -53,7 +53,7 @@ export default function TeacherInfoPage({
         </div>
       </header>
 
-      {loading ? <EmptyState>Loading teacher information…</EmptyState> : error ? (
+      {loading ? <Skeleton rows={4} /> : error ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-sm text-red-800">{error}</p>
       ) : teacherNames.length ? (
         <div className="space-y-2">
