@@ -5,6 +5,8 @@ import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
 import ExploreTab from '@/components/student-hub/explore/ExploreTab';
+import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/student-hub/papers/PapersPage';
+import PaperViewer from '@/components/student-hub/papers/PaperViewer';
 import FloatingInstallToast from '@/components/student-hub/install/FloatingInstallToast';
 import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
 import TodayTab from '@/components/student-hub/schedule/TodayTab';
@@ -131,6 +133,17 @@ export default function StudentHub({
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [papers, setPapers] = useState<StudentHubPaper[]>([]);
   const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
+  const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
+  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
+
+  // Phone back should close the paper viewer, not exit the app.
+  useEffect(() => {
+    if (!openPaper) return;
+    window.history.pushState({ paperViewer: true }, '');
+    const onPop = () => setOpenPaper(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [openPaper]);
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -387,7 +400,7 @@ export default function StudentHub({
   }, []);
 
   useEffect(() => {
-    if (!navigationTabs.includes(activeTab)) setActiveTab('Today');
+    if (activeTab !== 'Papers' && !navigationTabs.includes(activeTab)) setActiveTab('Today');
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
@@ -732,9 +745,8 @@ export default function StudentHub({
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
-          papers={papers}
-          paperCourses={paperCourses}
-          myCourseCodes={myCourseCodes}
+          paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
+          onOpenPapers={() => setActiveTab('Papers')}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />
       )}
@@ -755,7 +767,20 @@ export default function StudentHub({
           onResetRoutine={resetRoutine}
         />
       )}
+      {activeTab === 'Papers' && (
+        <PapersPage
+          papers={papers}
+          allCourses={paperCourses}
+          myCourses={visibleSchedule.courses}
+          recent={recentPapers}
+          onOpenPaper={(paper) => {
+            setRecentPapers(rememberRecentPaper(paper));
+            setOpenPaper(paper);
+          }}
+        />
+      )}
       {activeTab === 'Explore' && <ExploreTab />}
+      {openPaper && <PaperViewer paper={openPaper} onBack={() => setOpenPaper(null)} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}

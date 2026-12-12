@@ -4,6 +4,7 @@ import type { StudentHubTab } from '@/types/studentHub';
 const tabs: { name: StudentHubTab; icon: string }[] = [
   { name: 'Today', icon: 'sun' },
   { name: 'Timetable', icon: 'calendar' },
+  { name: 'Papers', icon: 'book' },
   { name: 'Explore', icon: 'compass' },
   { name: 'You', icon: 'user' },
 ];
