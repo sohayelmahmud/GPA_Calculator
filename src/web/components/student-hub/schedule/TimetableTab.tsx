@@ -8,6 +8,7 @@ import type {
 } from '@/types/studentHub';
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon } from '../shared';
+import { searchCourses } from '@shared/courseSearch';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -51,14 +52,16 @@ function getClashCount(option: RoutineOptionGroup, slots: RoutineSlot[], exclude
 function groupOptions(options: RoutineOptionGroup[]): Array<{
   code: string;
   title: string;
+  name: string;
+  aliases: string[];
   options: RoutineOptionGroup[];
 }> {
-  const courses = new Map<string, { code: string; title: string; options: RoutineOptionGroup[] }>();
+  const courses = new Map<string, { code: string; title: string; name: string; aliases: string[]; options: RoutineOptionGroup[] }>();
   for (const option of options) {
     const code = option.courseCode.toUpperCase();
     const existing = courses.get(code);
     if (existing) existing.options.push(option);
-    else courses.set(code, { code, title: option.courseTitle, options: [option] });
+    else courses.set(code, { code, title: option.courseTitle, name: option.courseTitle, aliases: option.aliases ?? [], options: [option] });
   }
   return [...courses.values()].sort((a, b) => a.code.localeCompare(b.code));
 }
@@ -195,9 +198,7 @@ export default function TimetableTab({
     .filter((slot) => slot.day_of_week === selectedDay)
     .sort((a, b) => a.start_time.localeCompare(b.start_time));
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
-  const matchingCourses = availableCourses.filter((course) =>
-    `${course.code} ${course.title}`.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
   const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
   const hasOverrides = currentGroups.some((group) => group.status !== 'default');
@@ -360,7 +361,7 @@ export default function TimetableTab({
                 type="search"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search course code or name"
+                placeholder="Search code, name or alias (oop, tnw…)"
                 aria-label="Search courses"
                 className="w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
               />

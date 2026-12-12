@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/grade.test.ts tests/portal.test.ts tests/previous-semester.test.ts tests/scheme.test.ts tests/semester-completion.test.ts tests/guest-sync.test.ts tests/grade-scale.test.ts"
+    "test": "node --test tests/grade.test.ts tests/portal.test.ts tests/previous-semester.test.ts tests/scheme.test.ts tests/semester-completion.test.ts tests/guest-sync.test.ts tests/grade-scale.test.ts tests/course-search.test.ts"
   },
   "dependencies": {
     "hono": "^4.13.19",

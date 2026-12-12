@@ -50,6 +50,7 @@ export interface RoutineOptionGroup {
   theoryInstructor: string;
   labInstructor: string;
   weeklySlotCount: number;
+  aliases?: string[];
   slots: RoutineOptionSlot[];
 }
 

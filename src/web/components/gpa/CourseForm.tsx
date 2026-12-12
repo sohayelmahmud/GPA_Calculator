@@ -1,3 +1,4 @@
+import { searchCourses } from '@shared/courseSearch';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import type { GradingScheme } from '@shared/types';
 import { SCHEME_PRESETS } from '@shared/types';
@@ -119,41 +120,10 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
     };
   }, [courseCacheKey, courseProgram]);
 
-  const filteredCourses = useMemo(() => {
-    const query = name.trim().toLowerCase();
-    if (!query) return [];
-
-    const matches = presetCourses
-      .map((c) => {
-        const acronym = c.name
-          .split(/\s+/)
-          .map((w) => w[0]?.toLowerCase() ?? '')
-          .join('');
-        const lowerName = c.name.toLowerCase();
-        const lowerCode = c.code.toLowerCase();
-        const aliases = c.aliases?.map((a) => a.toLowerCase()) ?? [];
-
-        let score = 0;
-        if (acronym === query || aliases.includes(query) || lowerCode === query) {
-          score = 3;
-        } else if (
-          acronym.startsWith(query) ||
-          aliases.some((a) => a.startsWith(query)) ||
-          lowerName.startsWith(query) ||
-          lowerCode.startsWith(query)
-        ) {
-          score = 2;
-        } else if (lowerName.includes(query) || lowerCode.includes(query)) {
-          score = 1;
-        }
-
-        return { course: c, score };
-      })
-      .filter((item) => item.score > 0)
-      .sort((a, b) => b.score - a.score);
-
-    return matches.map((m) => m.course).slice(0, 15);
-  }, [name, presetCourses]);
+  const filteredCourses = useMemo(
+    () => (name.trim() ? searchCourses(presetCourses, name, 15) : []),
+    [name, presetCourses],
+  );
 
   useEffect(() => {
     setActiveIndex(0);

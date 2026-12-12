@@ -24,9 +24,14 @@ type RoutineCourseRow = {
 
 function parseAliases(value: string | null): string[] {
     if (!value) return [];
-    const aliases: unknown = JSON.parse(value);
-    if (!Array.isArray(aliases)) throw new Error('Preset course aliases must be a JSON array.');
-    return aliases.filter((alias): alias is string => typeof alias === 'string');
+    try {
+        const aliases: unknown = JSON.parse(value);
+        return Array.isArray(aliases)
+            ? aliases.filter((alias): alias is string => typeof alias === 'string')
+            : [];
+    } catch {
+        return [];
+    }
 }
 
 function routineCourseFromRow(row: RoutineCourseRow): PresetCourse {
@@ -139,10 +144,12 @@ presetCourseRoutes.get('/api/preset-courses', async (c) => {
     ];
     const coursesByCode = new Map<string, PresetCourse>();
 
-    for (const course of presetCourses) {
+    // preset_courses is the catalogue: dynamic rows only fill gaps,
+    // never overwrite preset name/credits/aliases.
+    for (const course of dynamicCourses) {
         coursesByCode.set(course.code.toUpperCase(), course);
     }
-    for (const course of dynamicCourses) {
+    for (const course of presetCourses) {
         coursesByCode.set(course.code.toUpperCase(), course);
     }
 

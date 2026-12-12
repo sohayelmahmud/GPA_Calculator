@@ -40,6 +40,7 @@ type RoutineOptionRow = {
     to_time: string | null;
     slot_type: string | null;
     room: string | null;
+    preset_aliases?: string | null;
 };
 
 type RoutineOption = {
@@ -54,6 +55,7 @@ type RoutineOption = {
     theoryInstructor: string;
     labInstructor: string;
     weeklySlotCount: number;
+    aliases: string[];
     slots: Array<{ day: string; from: string; to: string; type: string; room: string }>;
 };
 
@@ -203,6 +205,16 @@ async function getSessionUserId(c: Context<AppContext>): Promise<string | null> 
     return row?.user_id ?? null;
 }
 
+function parsePresetAliases(value: string | null | undefined): string[] {
+    if (!value) return [];
+    try {
+        const parsed: unknown = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.filter((a): a is string => typeof a === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
 async function loadRoutineOptions(
     db: D1Database,
     term: string,
@@ -210,11 +222,15 @@ async function loadRoutineOptions(
     // Load all options for the active term across all programs and semesters from DB.
     const rows = await db
         .prepare(
-            `SELECT o.id, o.term, o.course_code, o.course_title, o.credit_hours,
+            `SELECT o.id, o.term, o.course_code,
+                    COALESCE(p.name, o.course_title) AS course_title,
+                    COALESCE(CAST(p.credits AS TEXT), o.credit_hours) AS credit_hours,
+                    p.aliases AS preset_aliases,
                     o.section_short, o.program, o.semester_no, o.theory_instructor,
                     o.lab_instructor, o.weekly_slot_count, s.slot_order, s.day,
                     s.from_time, s.to_time, s.slot_type, s.room
              FROM routine_options o
+             LEFT JOIN preset_courses p ON p.code = o.course_code
              LEFT JOIN routine_option_slots s ON s.option_id = o.id
              WHERE o.term = ?
              ORDER BY o.course_code, o.section_short, s.slot_order`,
@@ -238,6 +254,7 @@ async function loadRoutineOptions(
                 theoryInstructor: row.theory_instructor,
                 labInstructor: row.lab_instructor,
                 weeklySlotCount: row.weekly_slot_count,
+                aliases: parsePresetAliases(row.preset_aliases),
                 slots: [],
             };
             grouped.set(row.id, option);
@@ -273,6 +290,13 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
             course_code: string; day_of_week: string; start_time: string;
             end_time: string; room: string; teacher_name: string; slot_type: string;
         }>();
+    const presetRows = await db
+        .prepare('SELECT code, name, credits, aliases FROM preset_courses')
+        .all<{ code: string; name: string; credits: number; aliases: string | null }>();
+    const presetInfo = new Map(presetRows.results.map((row) => [
+        row.code.toUpperCase(),
+        { name: row.name, credits: row.credits, aliases: parsePresetAliases(row.aliases) },
+    ]));
     const templateRows = await db
         .prepare('SELECT program, semester, courses_json FROM course_templates')
         .all<{ program: string; semester: number; courses_json: string }>();
@@ -315,7 +339,8 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
         const id = `legacy:${slot.program}:${slot.semester}:${sectionShort}:${slot.course_code}`;
         let option = options.get(id);
         if (!option) {
-            const info = courseInfo.get(`${slot.program}:${slot.semester}:${slot.course_code}`);
+            const preset = presetInfo.get(slot.course_code.toUpperCase());
+            const info = preset ?? courseInfo.get(`${slot.program}:${slot.semester}:${slot.course_code}`);
             option = {
                 id,
                 term: LEGACY_TERM,
@@ -328,6 +353,7 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
                 theoryInstructor: '',
                 labInstructor: '',
                 weeklySlotCount: 0,
+                aliases: preset?.aliases ?? [],
                 slots: [],
             };
             options.set(id, option);
