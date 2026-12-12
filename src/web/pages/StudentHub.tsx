@@ -758,6 +758,20 @@ export default function StudentHub({
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
+          nextExamPapers={(() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (!upcoming) return null;
+            return {
+              courseCode: upcoming.exam.courseCode,
+              days: upcoming.days,
+              papers: papers.filter((paper) => paper.courseCode === upcoming.exam.courseCode.toUpperCase()).length,
+            };
+          })()}
           onOpenPapers={() => setActiveTab('Papers')}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />

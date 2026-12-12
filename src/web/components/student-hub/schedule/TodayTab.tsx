@@ -61,6 +61,7 @@ export default function TodayTab({
   scheduleError,
   exams,
   paperCount,
+  nextExamPapers,
   onOpenPapers,
   onOpenTimetable,
 }: {
@@ -76,6 +77,7 @@ export default function TodayTab({
   scheduleError: string;
   exams: StudentHubExam[];
   paperCount: number;
+  nextExamPapers?: { courseCode: string; days: number; papers: number } | null;
   onOpenPapers: () => void;
   onOpenTimetable: () => void;
 }) {
@@ -237,7 +239,7 @@ export default function TodayTab({
 
 
       <ExamCard exams={exams} />
-      <PapersCard count={paperCount} onOpen={onOpenPapers} />
+      <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
