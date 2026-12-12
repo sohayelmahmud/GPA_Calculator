@@ -245,3 +245,9 @@ html[data-theme="glass"] [class*="bg-[#f3f4f1]"] { background-color: transparent
 html[data-mode="dark"] [class*="bg-gray-50"], html[data-mode="dark"] [class*="bg-gray-100"] { background-color: rgba(255,255,255,.07) !important; }
 html[data-mode="dark"] [class*="text-gray-"] { color: #c3ccd9 !important; }
 html[data-mode="dark"] [class*="border-gray-"] { border-color: #2a3345 !important; }
+html[data-theme="glass"] .sheet-dialog {
+  background: rgba(248, 249, 247, 0.92) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background: rgba(20, 27, 40, 0.94) !important; }
