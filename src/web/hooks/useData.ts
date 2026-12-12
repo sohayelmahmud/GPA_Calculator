@@ -332,6 +332,19 @@ export function useData(userId: string | null) {
     saveUserCache(userId, data);
   }, [data, userId]);
 
+  // Guest data in another tab: adopt its changes instead of letting
+  // this tab's stale blob overwrite them on the next edit.
+  useEffect(() => {
+    if (userId) return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== GUEST_STORAGE_KEY) return;
+      dataOwnerRef.current = 'guest';
+      setData(loadGuestData());
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [userId]);
+
   // Load cloud data on login (after flushing pending offline ops), or guest data on logout
   useEffect(() => {
     if (!userId) {
