@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v1';
+const CACHE_NAME = 'studenthub-shell-v2';
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
