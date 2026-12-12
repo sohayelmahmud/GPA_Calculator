@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import SheetDialog from './SheetDialog';
 import { Icon } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
@@ -26,11 +26,20 @@ export default function TabBarCustomizerSheet({
     const rest = (['Timetable', 'Papers', 'Explore'] as StudentHubTab[]).filter((tab) => !(middle as StudentHubTab[]).includes(tab));
     return ['Today', ...middle, ...rest, 'You'];
   });
-  const move = (name: StudentHubTab, dir: -1 | 1) => setOrder((cur) => {
-    const i = cur.indexOf(name); const j = i + dir;
-    if (j <= 0 || j >= cur.length - 1) return cur;
-    const next = [...cur]; [next[i], next[j]] = [next[j], next[i]]; return next;
-  });
+  const dragRef = useRef<{ name: StudentHubTab; startY: number } | null>(null);
+  const [dragging, setDragging] = useState<StudentHubTab | null>(null);
+  const onDragMove = (clientY: number) => {
+    const drag = dragRef.current; if (!drag) return;
+    const dy = clientY - drag.startY;
+    if (Math.abs(dy) < 56) return;
+    const dir = dy > 0 ? 1 : -1;
+    setOrder((cur) => {
+      const i = cur.indexOf(drag.name); const j = i + dir;
+      if (j <= 0 || j >= cur.length - 1) return cur;
+      const next = [...cur]; [next[i], next[j]] = [next[j], next[i]]; return next;
+    });
+    drag.startY = clientY;
+  };
 
   return (
     <SheetDialog title="Tab bar" description="Customize the tabs at the bottom of your screen." onClose={onClose}>
@@ -38,7 +47,7 @@ export default function TabBarCustomizerSheet({
         {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, icon, detail, required }) => (
           <label
             key={name}
-            className="flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3"
+            className={`flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3 transition ${dragging === name ? 'scale-[1.02] shadow-lg' : ''}`}
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
               <Icon name={icon} className="h-4 w-4" />
@@ -48,13 +57,15 @@ export default function TabBarCustomizerSheet({
               <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
             </span>
             {!required && (
-              <span className="flex shrink-0 flex-col">
-                <button type="button" aria-label={`Move ${name} up`} onClick={(e) => { e.preventDefault(); move(name, -1); }} className="flex h-6 w-7 items-center justify-center text-[#667085]" style={{ minHeight: 0 }}>
-                  <Icon name="chevron" className="h-4 w-4 -rotate-90" />
-                </button>
-                <button type="button" aria-label={`Move ${name} down`} onClick={(e) => { e.preventDefault(); move(name, 1); }} className="flex h-6 w-7 items-center justify-center text-[#667085]" style={{ minHeight: 0 }}>
-                  <Icon name="chevron" className="h-4 w-4 rotate-90" />
-                </button>
+              <span
+                role="button" aria-label={`Drag to rearrange ${name}`}
+                className={`flex h-10 w-8 shrink-0 touch-none items-center justify-center text-[#98a2b3] ${dragging === name ? 'text-[#16336d]' : ''}`}
+                onPointerDown={(e) => { e.preventDefault(); dragRef.current = { name, startY: e.clientY }; setDragging(name); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+                onPointerMove={(e) => onDragMove(e.clientY)}
+                onPointerUp={() => { dragRef.current = null; setDragging(null); }}
+                onPointerCancel={() => { dragRef.current = null; setDragging(null); }}
+              >
+                <Icon name="grip" className="h-5 w-5" />
               </span>
             )}
             <input
