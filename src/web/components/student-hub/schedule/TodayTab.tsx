@@ -142,7 +142,7 @@ export default function TodayTab({
           <p className="text-xs font-medium text-[#667085]">
             {greeting}, {name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}
           </p>
-          <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
+          <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
             {today}
           </h1>
         </div>

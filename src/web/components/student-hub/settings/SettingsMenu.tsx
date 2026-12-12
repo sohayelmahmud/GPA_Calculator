@@ -182,7 +182,7 @@ export default function SettingsMenu({
       <header className="flex items-center gap-3">
         <BackButton onClick={onBack} aria-label="Back to You" />
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.03em] text-[#172235]">Settings</h1>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Settings</h1>
           <p className="mt-0.5 text-xs text-[#667085]">Preferences, support, and account access.</p>
         </div>
       </header>

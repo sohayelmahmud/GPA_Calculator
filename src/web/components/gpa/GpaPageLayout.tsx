@@ -16,7 +16,7 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
         <header className="sticky top-0 z-10 border-b border-[#e7e8e3] bg-[#f3f4f1]/95 px-5 py-2 backdrop-blur sm:px-6">
           <div className="flex items-center gap-2">
             <BackButton to="/" aria-label="Back to Student Hub" />
-            <h1 className="truncate text-base font-semibold tracking-[-0.02em] text-[#172235]">
+            <h1 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#172235]">
               GPA &amp; Marks Calculator
             </h1>
           </div>
