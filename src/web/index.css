@@ -253,3 +253,5 @@ html[data-theme="glass"] .sheet-dialog {
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background: rgba(20, 27, 40, 0.94) !important; }
 
 button[class*="h-9"][class*="w-9"] { min-height: 0; min-width: 0; }
+html[data-mode="dark"] [class*="bg-[#e8edf7]"] { background-color: rgba(147,178,255,.16) !important; color: #c9d8fb !important; }
+html[data-mode="dark"] [class*="bg-[#eef2fa]"] { background-color: rgba(147,178,255,.14) !important; }
