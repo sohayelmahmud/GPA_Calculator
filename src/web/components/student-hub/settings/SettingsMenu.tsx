@@ -74,7 +74,19 @@ export default function SettingsMenu({
   const navigate = useNavigate();
 
   const handleLogout = async () => {
-    if (!confirm('Sign out of StudentHub?')) return;
+    // Warn if offline edits are still queued: signing out discards them.
+    let queuedEdits = 0;
+    try {
+      const rawQueue = user ? localStorage.getItem(`gpa_calc_queue_${user.id}`) : null;
+      const parsedQueue: unknown = rawQueue ? JSON.parse(rawQueue) : [];
+      queuedEdits = Array.isArray(parsedQueue) ? parsedQueue.length : 0;
+    } catch {
+      queuedEdits = 0;
+    }
+    const message = queuedEdits > 0
+      ? `You have ${queuedEdits} unsaved change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
+      : 'Sign out of StudentHub?';
+    if (!confirm(message)) return;
     setLoggingOut(true);
     try {
       const response = await fetch('/api/auth/logout', {
@@ -84,10 +96,14 @@ export default function SettingsMenu({
       });
       if (!response.ok) throw new Error('Unable to close the server session.');
     } catch (error) {
+      // Stay signed in: pretending to sign out while the session cookie
+      // is still valid resurrects the account on a shared device.
       console.error('Unable to close the server session:', error);
-    } finally {
-      onLogout();
+      alert('Sign out failed. You are still signed in — check your connection and try again.');
+      setLoggingOut(false);
+      return;
     }
+    onLogout();
   };
 
   if (page === 'gradeScale') {
