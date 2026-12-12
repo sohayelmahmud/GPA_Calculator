@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
+import ExamCard from '../exams/ExamCard';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 
@@ -44,20 +45,6 @@ function formatHeroTimeRange(start: string, end: string): string {
 }
 
 
-function formatExamDate(iso: string): string {
-  const d = new Date(`${iso}T00:00:00`);
-  return new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(d);
-}
-
-function examDaysLabel(iso: string): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const examDay = new Date(`${iso}T00:00:00`);
-  const days = Math.round((examDay.getTime() - today.getTime()) / 86_400_000);
-  if (days <= 0) return 'today';
-  if (days === 1) return 'tomorrow';
-  return `in ${days} days`;
-}
 
 export default function TodayTab({
   greeting,
@@ -87,7 +74,6 @@ export default function TodayTab({
   onOpenTimetable: () => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showAllExams, setShowAllExams] = useState(false);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -119,9 +105,6 @@ export default function TodayTab({
         .sort((a, b) => a.startMins - b.startMins)[0];
   const upcomingLabel = upcomingSlot ? 'Tomorrow' : '';
   const heroMetaTypography = 'text-xs font-bold';
-
-  const todayIso = new Date().toLocaleDateString('en-CA');
-  const nextExam = exams.find((exam) => exam.date >= todayIso);
 
   const restSlots = remainingSlots.filter(
     (slot) => slot.id !== nextSlot?.id && slot.id !== activeSlot?.id
@@ -239,55 +222,7 @@ export default function TodayTab({
       </section>
 
 
-      {nextExam && (
-        <Card compact dense className="mt-2">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#172235]">
-              Next exam · {examDaysLabel(nextExam.date)}
-            </h2>
-            {exams.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setShowAllExams((prev) => !prev)}
-                className="inline-flex items-center gap-1 rounded-md px-2 text-xs font-semibold text-[#16336d]"
-              >
-                {showAllExams ? 'Hide' : `All ${exams.length} exams`}
-              </button>
-            )}
-          </div>
-          <div className="mt-2 space-y-2">
-            {(showAllExams ? exams : [nextExam]).map((exam) => {
-              const past = exam.date < todayIso;
-              return (
-                <div key={exam.courseCode} className={`flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
-                  <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
-                    {formatExamDate(exam.date)}
-                    <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                      {formatStudentHubTime(exam.startTime)}
-                    </span>
-                  </div>
-                  <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#b8864b]" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-[#172235]">
-                      {exam.courseCode} · {exam.courseTitle}
-                    </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                      {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}
-                      {exam.teacher ? ` · ${exam.teacher}` : ''}
-                    </p>
-                    {exam.rooms.length > 0 && (
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
-                        <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
-                        {exam.rooms.join(' / ')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
+      <ExamCard exams={exams} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
