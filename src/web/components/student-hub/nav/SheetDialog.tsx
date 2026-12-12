@@ -70,15 +70,15 @@ export default function SheetDialog({
         aria-modal="true"
         aria-labelledby="studenthub-sheet-title"
         aria-describedby="studenthub-sheet-description"
-        className="flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-white/70 bg-[#f3f4f1] shadow-[0_20px_60px_rgba(23,34,53,0.28)] sm:max-h-[680px]"
+        className="sheet-dialog flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-xl border border-white/70 bg-[#f3f4f1] shadow-[0_20px_60px_rgba(23,34,53,0.28)] sm:max-h-[680px]"
       >
         <header className="flex items-start justify-between gap-3 border-b border-[#e4e6e1] bg-white px-3 py-3">
           <div>
             <h2 id="studenthub-sheet-title" className="text-lg font-semibold text-[#172235]">{title}</h2>
             <p id="studenthub-sheet-description" className="mt-1 text-sm text-[#667085]">{description}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-[#f3f4f1] text-[#5e6876] transition hover:bg-[#e9ebe6]">
-            <Icon name="close" className="h-4 w-4" />
+          <button type="button" onClick={onClose} aria-label="Close" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dbe4f5]" style={{ minHeight: 0, minWidth: 0 }}>
+            <Icon name="close" className="h-[18px] w-[18px]" />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-3">

@@ -227,3 +227,15 @@ html[data-mode="dark"] button[class*="text-[#16336d]"] { color: #a9c2f5 !importa
 html[data-mode="dark"] button[class*="bg-[#16336d]"] { color: #ffffff !important; }
 
 button.rounded-full:not(.w-full) { min-height: 0; }
+
+html[data-mode="dark"] .sheet-dialog { background: #141b28 !important; border-color: rgba(255,255,255,.12) !important; }
+html[data-theme="glass"][data-mode="dark"] .sheet-dialog {
+  background: rgba(20, 27, 40, 0.82) !important;
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+html[data-mode="dark"] .sheet-dialog header { background: transparent !important; border-color: rgba(255,255,255,.10) !important; }
+html[data-mode="dark"] .sheet-dialog label[class*="bg-white"] {
+  background: rgba(255,255,255,.06) !important; border-color: rgba(255,255,255,.10) !important;
+}
+html[data-mode="dark"] .sheet-dialog input[type="checkbox"] { color-scheme: dark; }
