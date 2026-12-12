@@ -6,7 +6,7 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 ## High
 - ~~H1 OTP~~ Fixed 12 Dec 2026, commit `d14ff0c` on `muse/studenthub-round2`: register now deletes OTP on wrong guess like reset/change-email. Proper purpose+attempts columns still future work. H1 OTP brute-force oracle: register wrong OTP does not delete/count the code (reset does). Request reset OTP for victim, guess via register (400 wrong / 409 correct), recover code, reset victim password. Fix: delete on wrong guess in register now; purpose+attempts columns next.
 - ~~H2 Login~~ Fixed 12 Dec 2026: dataOwnerRef guard in useData persist effect. H2 Login overwrites account offline cache with guest data (useData persist effect, no owner guard). A->B switch leaks GPA cache.
-- H3 Optimistic edits silently dropped on 401/4xx; no rollback/error shown.
+- ~~H3 Optimistic~~ Fixed 12 Dec 2026, commit `5e317a2`: 401/408/429 queued for retry in sendOrQueue and kept in flushQueue; other 4xx logged. Sync-error UI still future work. H3 Optimistic edits silently dropped on 401/4xx; no rollback/error shown.
 - ~~H4 Guest~~ Fixed 12 Dec 2026, commit `093e9fc`: guest data cleared only if user declined sync or sync response ok. H4 Guest->account sync failure still clears guest data (Auth.tsx) — permanent loss.
 - H5 needsSection returns whole catalogue as "your courses"; dropped groups linger in Visible.
 - H6 Cross-programme added course cannot be dropped (404); only Reset-all.
