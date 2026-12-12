@@ -45,7 +45,9 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - M1 No login throttling. M2 send-otp email bombing, Turnstile fails open if secret unset.
 - M3 Delete/email-change/set-password session-only, no re-auth; sessions not revoked.
 - M4 sync-guest validation gaps: obtained>max, grade scale duplicates on re-sync, unchecked references.
-- M5 Unbounded payloads. M6/M7 Portal import parser loses/misfiles rows then destructively replaces marks.
+- M5 Unbounded payloads.
+- ~~M7 Portal parser misfiles lab rows~~ FIXED 12 Dec 2026, commit `b2913c5`: added 'lab quizzes' + 'lab final marks' to SECTION_MAP; unknown heading-shaped lines reset section with a warning instead of inheriting previous section.
+- ~~M6 Portal mobile paste loses rows~~ FIXED 12 Dec 2026, commit `3e08fa9`: mobile row emits as soon as title+obtained+max complete (was: waited for a 4th line, consuming next title, losing last row); date lines skipped; dead waitingForMobileDate removed. Import confirms before replacing marks when parse warnings exist. Tests: `tests/portal.test.ts`, 6 cases, `npm test` 14/14 passing.
 - M8 Decimal marks can't be typed into existing row (0.5 -> 5). M9 Scheme weights unvalidated (300% possible).
 - M10 Previous-semester blank SGPA adds 0.00 semester; SGPA 99 accepted.
 - M11 Ungraded course makes semester look completed; selected semester excluded from Current CGPA.
