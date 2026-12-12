@@ -630,7 +630,7 @@ export default function StudentHub({
     if (!currentProgram || !currentSemester) {
       throw new Error('Choose a program and semester before resetting the timetable.');
     }
-    await resetRoutineOverrides(currentProgram, currentSemester);
+    await resetRoutineOverrides(currentProgram, currentSemester, currentSection ?? null);
     await refreshScheduleAfterRoutineChange();
   };
 

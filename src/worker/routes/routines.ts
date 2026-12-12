@@ -664,9 +664,24 @@ routineRoutes.delete('/api/studenthub/routine-overrides', async (c) => {
     }
     const term = await getActiveTerm(c.env.gpa_db);
     if (term) {
+        // Reset only the current section's overrides, not every section's.
+        const rawSection = c.req.query('section');
+        const parsedSection = rawSection ? dayCodeSchema.safeParse(rawSection) : null;
+        const section = parsedSection?.success ? parsedSection.data : null;
+        const sectionChoices = await getSectionChoices(c.env.gpa_db, term, program, semester);
+        if (sectionChoices.length > 1 && !section) {
+            return c.json({ error: 'Select your section before resetting the timetable.' }, 400);
+        }
+        const selectedSection = section
+            ? sectionChoices.find((choice) => choice.section_code === section)
+            : sectionChoices[0];
+        if (section && !selectedSection) {
+            return c.json({ error: 'That section is not available for this program and semester.' }, 400);
+        }
+        const sectionShort = selectedSection?.section_short ?? formatSectionShort(program, semester, null);
         await c.env.gpa_db
-            .prepare('DELETE FROM user_routine_overrides WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ?')
-            .bind(c.get('user').id, term, program, semester)
+            .prepare('DELETE FROM user_routine_overrides WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ?')
+            .bind(c.get('user').id, term, program, semester, sectionShort)
             .run();
     }
     return c.json({ ok: true });
