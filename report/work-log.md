@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #5 done: `ensureProgramSchedule` cached per isolate (module-level promise, cleared on failure so next request retries). DDL runs once per worker instance instead of ~12 statements per request. Commit `d3762e585f52f6f97d6473559b335a7b62bbb39e`. No build run locally (no `node_modules`).
 - Fix-plan #4 done: removed dead duplicate `DELETE /api/account` from `academic.ts` (+ its now-unused `deleteCookie` import). Live handler in `auth.ts` unchanged, so account deletion behaviour is identical. Commit `2218d7c51f06affae50e86604da0c37a856585e3`. No build run locally (no `node_modules`).
 - Fix-plan #3 done: notifications bell in TodayTab now toggles a "No notifications yet." empty state (was dead UI, no onClick). Bell/layout kept per UI_Spec. Commit `9207d265729f682e6a7a81c3ee90c6ee5dfa9fa2`. No build run locally (no `node_modules`).
 - Fix-plan #2 done: copy fixes in one commit `3163c0028bca26da1ccd92b0c3249ca6c63ff4fb` — "quizzes" plural (was "quizs"), "1 credit" singular in CourseCards + VisibleCourses, "+ Add previous semester" label (was "Add previous SGPA"), empty-programme timetable message, removed duplicated "—" credits line in empty GPA summary, title-cased display name in Today greeting + You tab (`titleCaseName` in shared.tsx; stored name unchanged). No build run locally (no `node_modules`).
