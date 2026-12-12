@@ -236,6 +236,8 @@ export function useData(userId: string | null) {
   // and count them so a stale refetch cannot overwrite newer edits (M13).
   const mutationChainRef = useRef<Promise<void>>(Promise.resolve());
   const mutationCountRef = useRef(0);
+  const dataRef = useRef(data);
+  dataRef.current = data;
 
   const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
     const current = loadQueue(uid);
@@ -635,9 +637,13 @@ export function useData(userId: string | null) {
       }) as { semesterId: string | null };
       if (!response.semesterId) return;
       selectSemester(response.semesterId);
+      await mutationChainRef.current;
+      await flushQueue(userId);
       const refreshed = await apiRequest('/api/data') as AppData;
-      setData(refreshed);
-      saveUserCache(userId, refreshed);
+      if (loadQueue(userId).length === 0) {
+        setData(refreshed);
+        saveUserCache(userId, refreshed);
+      }
       return;
     }
 
@@ -646,7 +652,9 @@ export function useData(userId: string | null) {
     );
     if (!response.ok) throw new Error('Unable to load program course template');
     const result = await response.json() as { courses: ProgramCourse[] };
-    const currentData = loadGuestData();
+    // Current state, not storage: a quota-failed persist would
+    // otherwise discard newer work.
+    const currentData = dataRef.current;
     const existingId = chooseSemester(currentData, result.courses, semesterNumber);
     if (existingId) {
       selectSemester(existingId);
@@ -680,7 +688,7 @@ export function useData(userId: string | null) {
     };
     setData(nextData);
     selectSemester(semesterId);
-  }, [userId]);
+  }, [userId, flushQueue]);
 
   const updatePreviousSemesters = useCallback(
     (previousSemesters: PreviousSemester[]) => {
