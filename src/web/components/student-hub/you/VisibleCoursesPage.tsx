@@ -34,6 +34,12 @@ export default function VisibleCoursesPage({
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Visible courses</h1>
           <p className="mt-0.5 text-sm text-[#667085]">{summary}</p>
         </div>
+        {onAddCourse && (
+          <button type="button" onClick={onAddCourse}
+            className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]">
+            + Add course
+          </button>
+        )}
       </header>
 
       {preferenceError && <p role="alert" className="mb-3 rounded-md bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{preferenceError}</p>}
