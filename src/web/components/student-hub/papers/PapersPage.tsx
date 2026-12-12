@@ -207,6 +207,13 @@ function CourseCard({
       </button>
       {expanded && (
         <div className="border-t border-[#eef0ec] px-3 py-2">
+          <div className="mb-2 rounded-xl bg-[#16336d] px-3.5 py-3 text-white">
+            <p className="truncate text-sm font-bold">{code}{name ? ` · ${name}` : ''}</p>
+            <p className="mt-0.5 text-xs text-white/85">
+              {count ?? 0} {(count ?? 0) === 1 ? 'paper' : 'papers'}
+              {typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}
+            </p>
+          </div>
           {papers === null ? (
             <p className="py-2 text-xs text-[#667085]">Loading papers…</p>
           ) : papers.length === 0 ? (
