@@ -91,6 +91,14 @@ function compareShortDays(a: string, b: string): number {
     return a.localeCompare(b);
 }
 
+// Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
+function formatSectionShort(program: string, semester: number, section: string | null): string {
+    const clean = section?.trim().toUpperCase() || '';
+    if (!clean) return `${program}-${semester}`;
+    const suffix = clean.startsWith(String(semester)) ? clean : `${semester}${clean}`;
+    return `${program}-${suffix}`;
+}
+
 async function getActiveTerm(db: D1Database): Promise<string | null> {
     const row = await db
         .prepare('SELECT name FROM routine_terms WHERE is_active = 1 LIMIT 1')
@@ -191,7 +199,7 @@ async function getSectionChoices(
     return legacy.results.map(({ section }) => {
         const sectionCode = section?.trim().toUpperCase() || null;
         return {
-            section_short: `${program}-${semester}${sectionCode ?? ''}`,
+            section_short: formatSectionShort(program, semester, section),
             section_code: sectionCode,
         };
     });
@@ -309,7 +317,7 @@ async function getLegacySchedule(
             return {
                 ...slot,
                 day_of_week: shortDay,
-                section_short: `${program}-${semester}${slot.section ?? ''}`,
+                section_short: formatSectionShort(program, semester, slot.section),
                 course: courses.find((course) => String(course.code).toUpperCase() === slot.course_code),
             };
         })

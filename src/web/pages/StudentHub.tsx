@@ -53,6 +53,14 @@ import {
 export type { StudentHubTab } from '@/types/studentHub';
 export { default as StudentHubNavigation } from '@/components/student-hub/nav/BottomNavBar';
 
+// Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
+function formatProfileLine(program: string, semester: number, section: string | null | undefined): string {
+  const cleanSection = section?.trim().toUpperCase() || '';
+  if (!cleanSection) return `${program}-${semester}`;
+  const suffix = cleanSection.startsWith(String(semester)) ? cleanSection : `${semester}${cleanSection}`;
+  return `${program}-${suffix}`;
+}
+
 export default function StudentHub({
   user,
   data,
@@ -251,7 +259,7 @@ export default function StudentHub({
     (choice) => choice.section === (currentSection?.trim() || null),
   )?.short;
   const academicProfileLine = currentProgram && currentSemester
-    ? `${selectedSectionShort ?? `${currentProgram}-${currentSemester}${currentSection ?? ''}`}`
+    ? (selectedSectionShort ?? formatProfileLine(currentProgram, currentSemester, currentSection))
     : 'Program and semester not set';
   const droppedCoursesStorageKey = getDroppedCoursesStorageKey(
     user?.id ?? null,
