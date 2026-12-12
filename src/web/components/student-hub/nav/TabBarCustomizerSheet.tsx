@@ -6,6 +6,7 @@ import type { StudentHubTab } from '@/types/studentHub';
 const tabChoices: Array<{ name: StudentHubTab; icon: string; detail: string; required?: boolean }> = [
   { name: 'Today', icon: 'sun', detail: 'Your daily overview', required: true },
   { name: 'Timetable', icon: 'calendar', detail: 'Weekly class schedule' },
+  { name: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals' },
   { name: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
   { name: 'You', icon: 'user', detail: 'Profile and settings', required: true },
 ];
