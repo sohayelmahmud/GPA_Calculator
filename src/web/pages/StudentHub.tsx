@@ -862,6 +862,7 @@ export default function StudentHub({
         <BottomNavBar
           activeTab={activeTab}
           visibleTabs={navigationTabs}
+          userName={user?.name}
           onTabSelect={setActiveTab}
         />
       )}
