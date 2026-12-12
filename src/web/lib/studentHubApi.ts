@@ -350,7 +350,14 @@ export async function fetchStudentHubAvailability(
   if (program) query.set('program', program);
   if (semester) query.set('semester', String(semester));
   const suffix = query.size ? `?${query.toString()}` : '';
-  const response = await fetch(`/api/studenthub/availability${suffix}`);
+  // The availability endpoint can 500 transiently (D1 contention on a
+  // cold isolate); one quiet retry keeps the profile form from
+  // blaming the user's connection for a server hiccup.
+  let response = await fetch(`/api/studenthub/availability${suffix}`);
+  if (response.status >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    response = await fetch(`/api/studenthub/availability${suffix}`);
+  }
   const result = await parseJsonResponse<
     Partial<Omit<StudentHubAvailability, 'sectionChoices'>> & { sectionChoices?: unknown }
   >(
