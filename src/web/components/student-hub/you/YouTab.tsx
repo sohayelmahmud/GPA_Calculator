@@ -207,13 +207,6 @@ export default function YouTab({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setTabCustomizerOpen(true)}
-            className="rounded-lg border border-[#e4e6e1] bg-white px-2.5 py-2 text-xs font-semibold text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
-          >
-            Edit tabs
-          </button>
-          <button
-            type="button"
             onClick={() => openSubpage('settings')}
             aria-label="Open settings"
             title="Settings"
@@ -463,6 +456,21 @@ export default function YouTab({
           </span>
           <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
         </Link>
+
+        <button
+          type="button"
+          onClick={() => setTabCustomizerOpen(true)}
+          className="col-span-2 flex items-center gap-3 rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#f5f1e7] text-[#7f5d22]">
+            <Icon name="compass" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-[#172235]">Edit tabs</span>
+            <span className="mt-0.5 block text-xs text-[#667085]">Choose which tabs show below</span>
+          </span>
+          <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
+        </button>
 
       </div>
 
