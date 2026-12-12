@@ -43,6 +43,7 @@ export default function YouTab({
   semesterOptions,
   sectionChoices,
   availabilityLoading,
+  availabilityError,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -78,6 +79,7 @@ export default function YouTab({
   semesterOptions: number[];
   sectionChoices: RoutineSectionChoice[];
   availabilityLoading: boolean;
+  availabilityError: string;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
   const location = useLocation();
@@ -291,6 +293,9 @@ export default function YouTab({
 
             {availabilityLoading && (
               <p className="text-[11px] text-[#667085]">Loading available semesters and sections…</p>
+            )}
+            {availabilityError && (
+              <p role="alert" className="text-xs text-red-600">{availabilityError}</p>
             )}
             {error && (
               <p role="alert" className="text-xs text-red-600">

@@ -120,6 +120,7 @@ export default function StudentHub({
     sectionChoices: RoutineSectionChoice[];
   }>({ key: '', semesters: [], sectionChoices: [] });
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -166,7 +167,10 @@ export default function StudentHub({
         setHasConfiguredAvailability(programs.length > 0);
       })
       .catch((error: unknown) => {
-        if (!cancelled) console.error('Unable to load timetable program availability:', error);
+        if (!cancelled) {
+          console.error('Unable to load timetable program availability:', error);
+          setAvailabilityError('Could not load programmes. Check your connection and reopen this tab.');
+        }
       });
     return () => {
       cancelled = true;
@@ -185,6 +189,7 @@ export default function StudentHub({
     const key = `${academicProfile.program}-${validSemester ?? ''}`;
     let cancelled = false;
     setAvailabilityLoading(true);
+    setAvailabilityError('');
     void fetchStudentHubAvailability(academicProfile.program, validSemester)
       .then((availability) => {
         if (cancelled) return;
@@ -224,6 +229,7 @@ export default function StudentHub({
       .catch((error: unknown) => {
         if (!cancelled) {
           console.error('Unable to load timetable sections:', error);
+          setAvailabilityError('Could not load semesters/sections. Check your connection and try again.');
           setProfileAvailability({ key, semesters: [], sectionChoices: [] });
         }
       })
@@ -710,6 +716,7 @@ export default function StudentHub({
               : []
           }
           availabilityLoading={availabilityLoading}
+          availabilityError={availabilityError}
           editing={editingAcademicProfile}
           academicProfile={academicProfile}
           saving={savingAcademicProfile}
