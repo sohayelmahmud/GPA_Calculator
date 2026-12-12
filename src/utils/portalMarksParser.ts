@@ -17,11 +17,18 @@ export interface PortalParseResult {
 const SECTION_MAP: Record<string, { part: MarkPart; kind: MarkKind } | undefined> = {
   quizzes: { part: 'theory', kind: 'quiz' },
   assignments: { part: 'theory', kind: 'assignment' },
+  'lab quizzes': { part: 'lab', kind: 'quiz' },
   'lab assignments': { part: 'lab', kind: 'assignment' },
   'midterm marks': { part: 'theory', kind: 'mid' },
   'lab midterm marks': { part: 'lab', kind: 'mid' },
   'final marks': { part: 'theory', kind: 'final' },
+  'lab final marks': { part: 'lab', kind: 'final' },
 };
+
+// Heading-shaped lines that are not in SECTION_MAP. Without this, rows
+// under an unrecognised heading inherit the previous section and get
+// misfiled (e.g. lab final parsed as lab mid).
+const UNKNOWN_HEADING = /^(lab )?(quizzes|assignments|midterm|final)( marks)?$/;
 
 function normalizeSectionName(value: string): string {
   return value.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
@@ -96,6 +103,16 @@ export function parsePortalMarks(text: string, hasLab: boolean): PortalParseResu
     if (!line) continue;
 
     const normalized = normalizeSectionName(line);
+    if (UNKNOWN_HEADING.test(normalized) && !SECTION_MAP[normalized]) {
+      warnings.push(`Skipped unrecognised section "${line}".`);
+      section = null;
+      sectionName = '';
+      mobileTitle = null;
+      mobileObtained = null;
+      mobileMax = null;
+      waitingForMobileDate = false;
+      continue;
+    }
     if (SECTION_MAP[normalized]) {
       section = SECTION_MAP[normalized]!;
       sectionName = normalized;
