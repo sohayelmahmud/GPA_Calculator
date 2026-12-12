@@ -148,3 +148,40 @@ paperRoutes.post('/api/studenthub/papers/:id/report', async (c) => {
         .run();
     return c.json({ ok: true });
 });
+
+// Saved papers per account (DB, follows the user across devices)
+paperRoutes.get('/api/studenthub/papers/saved', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS user_saved_papers (
+      user_id TEXT NOT NULL, paper_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, paper_id))`).run();
+    const rows = await c.env.gpa_db
+        .prepare('SELECT paper_id FROM user_saved_papers WHERE user_id = ? ORDER BY created_at DESC')
+        .bind(user.id).all<{ paper_id: number }>();
+    return c.json({ saved: rows.results.map((r) => r.paper_id) });
+});
+
+paperRoutes.post('/api/studenthub/papers/:id/save', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    await c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS user_saved_papers (
+      user_id TEXT NOT NULL, paper_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, paper_id))`).run();
+    const existing = await c.env.gpa_db
+        .prepare('SELECT paper_id FROM user_saved_papers WHERE user_id = ? AND paper_id = ?')
+        .bind(user.id, id).first();
+    if (existing) {
+        await c.env.gpa_db.prepare('DELETE FROM user_saved_papers WHERE user_id = ? AND paper_id = ?')
+            .bind(user.id, id).run();
+        return c.json({ saved: false });
+    }
+    const paper = await c.env.gpa_db.prepare('SELECT id FROM papers WHERE id = ?').bind(id).first();
+    if (!paper) return c.json({ error: 'Not found' }, 404);
+    await c.env.gpa_db
+        .prepare('INSERT OR IGNORE INTO user_saved_papers (user_id, paper_id, created_at) VALUES (?, ?, ?)')
+        .bind(user.id, id, new Date().toISOString()).run();
+    return c.json({ saved: true });
+});

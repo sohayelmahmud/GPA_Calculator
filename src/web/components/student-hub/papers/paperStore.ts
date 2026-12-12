@@ -13,3 +13,23 @@ export function loadPageCounts(): Record<number, number> { const v = read<Record
 export function rememberPageCount(id: number, pages: number) {
   try { localStorage.setItem(PAGES_KEY, JSON.stringify({ ...loadPageCounts(), [id]: pages })); } catch {}
 }
+
+export async function fetchSavedPapers(): Promise<number[] | null> {
+  try {
+    const res = await fetch('/api/studenthub/papers/saved', { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = await res.json() as { saved?: number[] };
+    return Array.isArray(data.saved) ? data.saved : [];
+  } catch { return null; }
+}
+export async function toggleSavedPaper(id: number): Promise<boolean | null> {
+  try {
+    const res = await fetch(`/api/studenthub/papers/${id}/save`, { method: 'POST', credentials: 'include' });
+    if (!res.ok) return null;
+    const data = await res.json() as { saved?: boolean };
+    return Boolean(data.saved);
+  } catch { return null; }
+}
+export function setLocalBookmarks(ids: number[]) {
+  try { localStorage.setItem(BOOKMARK_KEY, JSON.stringify(ids)); } catch {}
+}

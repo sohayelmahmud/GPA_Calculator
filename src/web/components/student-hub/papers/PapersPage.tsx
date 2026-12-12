@@ -5,7 +5,7 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
-import { loadBookmarks, loadPageCounts, toggleBookmark } from './paperStore';
+import { fetchSavedPapers, loadBookmarks, loadPageCounts, setLocalBookmarks, toggleBookmark, toggleSavedPaper } from './paperStore';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
 
@@ -282,11 +282,22 @@ export default function PapersPage({
     if (openCourse?.code) setExpanded(openCourse.code.toUpperCase());
   }, [openCourse]);
   const [bookmarks, setBookmarks] = useState<number[]>(loadBookmarks);
+  useEffect(() => {
+    if (!canBookmark) return;
+    void fetchSavedPapers().then(async (saved) => {
+      if (!saved) return;
+      const local = loadBookmarks().filter((id) => !saved.includes(id));
+      for (const id of local) await toggleSavedPaper(id);
+      const merged = [...saved, ...local];
+      setBookmarks(merged); setLocalBookmarks(merged);
+    });
+  }, [canBookmark]);
   const [pageCounts] = useState<Record<number, number>>(loadPageCounts);
   const [toast, setToast] = useState('');
   const handleBookmark = (paper: StudentHubPaper) => {
     const on = toggleBookmark(paper.id);
     setBookmarks(loadBookmarks());
+    if (canBookmark) void toggleSavedPaper(paper.id);
     setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
     window.setTimeout(() => setToast(''), 1800);
   };
