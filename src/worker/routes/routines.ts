@@ -332,13 +332,22 @@ async function getLegacySchedule(
     const visibleCourses = splitNeedsSection
         ? []
         : courses.filter((course) => slots.some((slot) => slot.course_code === String(course.code).toUpperCase()));
+    // No template courses but slots exist: synthesise entries from slot
+    // codes so You/Visible Courses are not empty over a full timetable.
+    const slotCourseCodes = [...new Set(slots.map((slot) => slot.course_code))];
+    const synthesisedCourses = visibleCourses.length === 0 && !splitNeedsSection
+        ? slotCourseCodes.map((code) => ({ code, name: code, credits: 0, has_lab: false }))
+        : [];
     return {
-        courses: visibleCourses.map((course) => ({
-            code: String(course.code ?? ''),
-            name: String(course.name ?? course.title ?? ''),
-            credits: Number(course.credits ?? 0),
-            has_lab: Boolean(course.has_lab),
-        })),
+        courses: [
+            ...visibleCourses.map((course) => ({
+                code: String(course.code ?? ''),
+                name: String(course.name ?? course.title ?? ''),
+                credits: Number(course.credits ?? 0),
+                has_lab: Boolean(course.has_lab),
+            })),
+            ...synthesisedCourses,
+        ],
         slots,
         term,
         options: [],
