@@ -34,19 +34,35 @@ function timeInMinutes(value: string): number {
   return hours * 60 + minutes;
 }
 
-function getClashCount(option: RoutineOptionGroup, slots: RoutineSlot[], excludedCourseCode = ''): number {
+interface ClashDetail { courseName: string; day: string; from: string; to: string }
+
+function getClashDetails(
+  option: RoutineOptionGroup,
+  slots: RoutineSlot[],
+  schedule: StudentHubSchedule,
+  excludedCourseCode = '',
+): ClashDetail[] {
   const otherSlots = slots.filter(
     (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase(),
   );
-  return option.slots.reduce((count, candidate) => {
-    const clash = otherSlots.some(
+  const details: ClashDetail[] = [];
+  for (const candidate of option.slots) {
+    const hit = otherSlots.find(
       (slot) =>
         slot.day_of_week === candidate.day.slice(0, 3)
         && timeInMinutes(candidate.from) < timeInMinutes(slot.end_time)
         && timeInMinutes(candidate.to) > timeInMinutes(slot.start_time),
     );
-    return count + Number(clash);
-  }, 0);
+    if (hit) {
+      details.push({
+        courseName: getCourseName(hit, schedule),
+        day: candidate.day.slice(0, 3),
+        from: candidate.from,
+        to: candidate.to,
+      });
+    }
+  }
+  return details;
 }
 
 function groupOptions(options: RoutineOptionGroup[]): Array<{
@@ -77,18 +93,19 @@ function getCourseName(slot: RoutineSlot, schedule: StudentHubSchedule): string 
 function OptionCard({
   option,
   rank,
-  clashes,
+  clashDetails,
   onChoose,
   disabled,
   actionLabel,
 }: {
   option: RoutineOptionGroup;
   rank: number;
-  clashes: number;
+  clashDetails: ClashDetail[];
   onChoose: () => void;
   disabled: boolean;
   actionLabel: string;
 }) {
+  const clashes = clashDetails.length;
   return (
     <article className="rounded-lg border border-[#e5e7eb] bg-white p-2.5">
       <div className="flex items-start justify-between gap-2">
@@ -116,18 +133,13 @@ function OptionCard({
       <p className="mt-1 text-[10px] font-medium text-[#667085]">
         {option.weeklySlotCount} weekly {option.weeklySlotCount === 1 ? 'slot' : 'slots'}
       </p>
-      <ul className="mt-1 space-y-0.5">
-        {option.slots.map((slot, index) => (
-          <li key={`${slot.day}-${slot.from}-${slot.to}-${index}`} className="text-[10px] leading-4 text-[#475467]">
-            {slot.day} · {slot.from} – {slot.to}
-            {slot.room ? ` · ${slot.room}` : ''}
-          </li>
-        ))}
-      </ul>
+      <p className="mt-1 text-[10px] leading-4 text-[#475467]">
+        {option.slots.map((slot) => `${slot.day.slice(0, 3)}: ${slot.from}-${slot.to}`).join(', ')}
+      </p>
       <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#eef0ec] pt-2">
         <p className={`text-[10px] font-medium ${clashes ? 'text-amber-800' : 'text-emerald-700'}`}>
           {clashes
-            ? `${clashes} clash${clashes === 1 ? '' : 'es'} with your current classes`
+            ? clashDetails.map((d) => `1 clash with ${d.courseName} on ${d.day}: ${d.from}-${d.to}`).join('; ')
             : 'No clashes with your current classes'}
         </p>
         <button
@@ -207,9 +219,9 @@ export default function TimetableTab({
       option,
       // Always exclude the course itself: in add mode too, a course
       // already in the timetable must not clash with its own slots.
-      clashes: getClashCount(option, schedule.slots, currentCourse?.code ?? ''),
+      clashDetails: getClashDetails(option, schedule.slots, schedule, currentCourse?.code ?? ''),
     }))
-    .sort((a, b) => a.clashes - b.clashes || a.option.weeklySlotCount - b.option.weeklySlotCount)
+    .sort((a, b) => a.clashDetails.length - b.clashDetails.length || a.option.weeklySlotCount - b.option.weeklySlotCount)
     .map((item, index) => ({ ...item, rank: index + 1 }));
 
   const closeEditor = () => {
@@ -407,12 +419,12 @@ export default function TimetableTab({
               <p className="text-[10px] text-[#667085]">
                 {currentCourse.options.length} {currentCourse.options.length === 1 ? 'section' : 'sections'} · best fit first
               </p>
-              {rankedOptions.map(({ option, clashes, rank }) => (
+              {rankedOptions.map(({ option, clashDetails, rank }) => (
                 <OptionCard
                   key={option.id}
                   option={option}
                   rank={rank}
-                  clashes={clashes}
+                  clashDetails={clashDetails}
                   disabled={busyAction || !canEdit}
                   actionLabel={editorMode === 'edit' ? 'Switch' : 'Add'}
                   onChoose={() =>

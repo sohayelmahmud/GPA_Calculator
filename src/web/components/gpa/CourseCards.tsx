@@ -408,20 +408,20 @@ export function DetailedCourseCard({
       >
         <div className="flex items-start justify-between gap-1.5">
           <div className="min-w-0 flex-1">
-            <h3 className="font-semibold text-base sm:text-lg break-words">{course.name}</h3>
+            <h3 className="truncate font-semibold text-base sm:text-lg" title={course.name}>{course.name}</h3>
             <p className="text-xs text-gray-600">
               {course.credits} credit{course.credits === 1 ? '' : 's'}{course.has_lab && ` (${course.theory_credits}T + ${course.lab_credits}L)`}
             </p>
           </div>
 
-          <div className="shrink-0 flex items-center justify-end gap-0">
+          <div className="shrink-0 flex items-center justify-end gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-1">
             {isExpanded && (
               <>
                 <button
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -443,7 +443,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Delete course"
                   title="Delete course"
-                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDeleteCourse();
@@ -462,7 +462,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="inline-flex items-center justify-center rounded px-0.5 py-0 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {
@@ -492,7 +492,7 @@ export function DetailedCourseCard({
               type="button"
               aria-label={isExpanded ? 'Collapse course' : 'Expand course'}
               title={isExpanded ? 'Collapse course' : 'Expand course'}
-              className="inline-flex items-center justify-center rounded px-0.5 py-0 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center rounded-full p-1 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!editing) setExpanded((prev) => !prev);
