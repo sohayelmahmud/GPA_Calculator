@@ -69,3 +69,63 @@ paperRoutes.get('/api/studenthub/papers/:id/file', async (c) => {
         },
     });
 });
+
+function isAdmin(c: { env: { ADMIN_EMAILS?: string }; get: (k: 'user') => { email: string | null } }): boolean {
+    const allowed = (c.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const email = c.get('user')?.email?.toLowerCase();
+    return Boolean(email && allowed.includes(email));
+}
+const uploadPattern = /^([A-Z]{2,4}\d{3}[A-Z]?)-([A-Z]{2}\d{2})-([A-Za-z]+\d?)(?:-([A-Za-z]+\d?))?\.pdf$/i;
+
+// POST /api/admin/papers/upload (multipart, field "files") — owner only.
+// Filename carries the metadata: CODE-TERM-TYPE[-Suffix].pdf
+paperRoutes.post('/api/admin/papers/upload', async (c) => {
+    if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
+    if (!c.env.PAPERS) return c.json({ error: 'Papers storage not configured' }, 503);
+    const form = await c.req.formData();
+    const files = form.getAll('files').filter((f): f is File => f instanceof File);
+    if (files.length === 0) return c.json({ error: 'No files' }, 400);
+    const results: { file: string; ok: boolean; message: string }[] = [];
+    for (const file of files) {
+        const m = file.name.match(uploadPattern);
+        if (!m) {
+            results.push({ file: file.name, ok: false, message: 'Name must be CODE-TERM-TYPE.pdf' });
+            continue;
+        }
+        if (file.size > 10 * 1024 * 1024) {
+            results.push({ file: file.name, ok: false, message: 'Over 10 MB limit' });
+            continue;
+        }
+        const code = m[1].toUpperCase();
+        const term = m[2].toUpperCase();
+        let type = m[3][0].toUpperCase() + m[3].slice(1).toLowerCase();
+        let title: string | null = m[4] ? m[4][0].toUpperCase() + m[4].slice(1).toLowerCase() : null;
+        const quiz = type.match(/^Quiz(\d)$/);
+        if (quiz) { title = `Q${quiz[1]}`; type = 'Quiz'; }
+        const key = `${code}/${term}-${type}${title ? '-' + title.replace(/\s+/g, '') : ''}`;
+        await c.env.PAPERS.put(key, await file.arrayBuffer());
+        await c.env.gpa_db
+            .prepare(
+                `INSERT INTO papers (course_code, term, type, title, file_key, size_bytes)
+                 VALUES (?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(file_key) DO UPDATE SET size_bytes = excluded.size_bytes, title = excluded.title`,
+            )
+            .bind(code, term, type, title, key, file.size)
+            .run();
+        results.push({ file: file.name, ok: true, message: key });
+    }
+    return c.json({ results });
+});
+
+// GET /api/admin/papers/usage — owner only, total stored size
+paperRoutes.get('/api/admin/papers/usage', async (c) => {
+    if (!isAdmin(c)) return c.json({ error: 'Forbidden' }, 403);
+    const row = await c.env.gpa_db
+        .prepare('SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes), 0) AS bytes FROM papers')
+        .first<{ n: number; bytes: number }>();
+    return c.json({ count: row?.n ?? 0, bytes: row?.bytes ?? 0 });
+});
+
+
+// GET /api/admin/whoami — tells the client whether to show admin UI
+paperRoutes.get('/api/admin/whoami', async (c) => c.json({ isAdmin: isAdmin(c) }));

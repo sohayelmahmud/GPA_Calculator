@@ -135,6 +135,16 @@ export default function StudentHub({
   const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
   const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    if (!user) { setIsAdmin(false); return; }
+    let cancelled = false;
+    void fetch('/api/admin/whoami')
+      .then(async (r): Promise<{ isAdmin?: boolean }> => (r.ok ? await r.json() : { isAdmin: false }))
+      .then((d: { isAdmin?: boolean }) => { if (!cancelled) setIsAdmin(Boolean(d.isAdmin)); })
+      .catch(() => { if (!cancelled) setIsAdmin(false); });
+    return () => { cancelled = true; };
+  }, [user]);
 
   // Phone back should close the paper viewer, not exit the app.
   useEffect(() => {
@@ -773,6 +783,12 @@ export default function StudentHub({
           allCourses={paperCourses}
           myCourses={visibleSchedule.courses}
           recent={recentPapers}
+          isAdmin={isAdmin}
+          onUploaded={() => {
+            void fetchStudentHubPapers(myCourseCodesKey.split(','))
+              .then((result) => { setPapers(result.papers); setPaperCourses(result.allCourses); })
+              .catch(() => {});
+          }}
           onOpenPaper={(paper) => {
             setRecentPapers(rememberRecentPaper(paper));
             setOpenPaper(paper);
