@@ -1,5 +1,8 @@
 # Work log — everything
 
+- 12 Dec 2026 evening: PR #3 (leak fixes H3/H4/M18 + round-3 worth-fixing + batch 2), PR #4 (live UX batch, Today hero night rule, profile card, availability Retry), PR #5 (availability auto-retry on 5xx; root cause intermittent endpoint 500s from D1 contention, not user network) merged and deployed, verified live 21:56 PKT. Deploy lesson: wrangler neither pulls nor builds. Feature branch is now `muse/new-feat`; first commit removes You Settings tile, GPA becomes full-width horizontal card. Exam datesheet feature planned from Jim's Terminal FA26 v1.3 PDF — see exam-datesheet-plan.md. Archived round-3.md and course-db-plan.md (done) into report/archive/.
+
+
 All Muse work on StudentHub, newest first. Index: [README](./README.md) · Detail: [round-2](./archive/round-2.md) · [fix-plan](./archive/fix-plan.md) · [bugs](./archive/bugs.md) · [overview](./archive/overview.md)
 
 ## 12 Dec 2026 — connected catalogue implemented
