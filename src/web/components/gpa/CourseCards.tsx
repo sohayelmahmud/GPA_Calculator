@@ -3,7 +3,7 @@ import type { AppData, Course, CourseResult, MarkKind, MarkPart } from '@shared/
 import { round2, calcSgpaGradeStepImpact } from '@shared/grade';
 import CourseForm from './CourseForm';
 import DecimalInput from './DecimalInput';
-import { parsePortalMarks, type ParsedPortalMark } from '../../../utils/portalMarksParser';
+import { parsePortalMarks, type ParsedPortalMark } from '@shared/portalMarksParser';
 
 interface DetailedCourseCardProps {
   course: Course;

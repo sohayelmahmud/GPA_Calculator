@@ -1,4 +1,4 @@
-import { Icon } from './shared';
+import { Icon } from '../shared';
 
 export default function FloatingInstallToast({
   onInstall,

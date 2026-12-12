@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { clearGuestData, hasGuestData, loadGuestData } from '@/hooks/useData';
-import TurnstileWidget from '@/components/TurnstileWidget';
+import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import type { AuthUser } from '@shared/types';
 
 export type { AuthUser } from '@shared/types';

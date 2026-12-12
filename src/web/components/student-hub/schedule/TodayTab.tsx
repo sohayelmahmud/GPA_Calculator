@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { formatStudentHubTime } from '@/lib/studentHubApi';
+import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
+import ExamCard from '../exams/ExamCard';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 
@@ -43,6 +44,8 @@ function formatHeroTimeRange(start: string, end: string): string {
   return `${startFormatted} – ${endFormatted}`;
 }
 
+
+
 export default function TodayTab({
   greeting,
   name,
@@ -54,6 +57,7 @@ export default function TodayTab({
   schedule,
   scheduleLoading,
   scheduleError,
+  exams,
   onOpenTimetable,
 }: {
   greeting: string;
@@ -66,6 +70,7 @@ export default function TodayTab({
   schedule: StudentHubSchedule;
   scheduleLoading: boolean;
   scheduleError: string;
+  exams: StudentHubExam[];
   onOpenTimetable: () => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -215,6 +220,9 @@ export default function TodayTab({
           )}
         </div>
       </section>
+
+
+      <ExamCard exams={exams} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">

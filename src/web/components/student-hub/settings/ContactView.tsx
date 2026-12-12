@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { AuthUser } from '@/pages/Auth';
-import TurnstileWidget from '@/components/TurnstileWidget';
+import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import { BackButton, Card } from '../shared';
 
 export default function ContactView({

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePortalMarks } from '../src/utils/portalMarksParser.ts';
+import { parsePortalMarks } from '../src/shared/portalMarksParser.ts';
 
 test('mobile paste: every row parsed, including the last', () => {
   const result = parsePortalMarks('Quizzes\nQuiz 1\n8\n10\nQuiz 2\n9\n10', false);

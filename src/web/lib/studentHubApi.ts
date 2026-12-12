@@ -493,3 +493,32 @@ export function formatStudentHubTime(value: string): string {
     new Date(2000, 0, 1, hours, minutes),
   );
 }
+
+export interface StudentHubExam {
+  courseCode: string;
+  courseTitle: string;
+  teacher: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  rooms: string[];
+}
+
+export async function fetchStudentHubExams(
+  program: string,
+  semester: number,
+  section: string | null,
+): Promise<StudentHubExam[]> {
+  const query = new URLSearchParams({ program, semester: String(semester) });
+  if (section) query.set('section', section);
+  let response = await fetch(`/api/studenthub/exams?${query.toString()}`);
+  if (response.status >= 500) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    response = await fetch(`/api/studenthub/exams?${query.toString()}`);
+  }
+  const result = await parseJsonResponse<{ exams?: StudentHubExam[] }>(
+    response,
+    'Unable to load exam datesheet',
+  );
+  return result.exams ?? [];
+}

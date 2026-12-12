@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Card, Icon } from './shared';
+import { Card, Icon } from '../shared';
 
 export default function ExploreTab() {
   return (

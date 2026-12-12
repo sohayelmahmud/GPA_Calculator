@@ -4,15 +4,17 @@ import { useLocation } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
-import ExploreTab from '@/components/student-hub/ExploreTab';
-import FloatingInstallToast from '@/components/student-hub/FloatingInstallToast';
+import ExploreTab from '@/components/student-hub/explore/ExploreTab';
+import FloatingInstallToast from '@/components/student-hub/install/FloatingInstallToast';
 import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
 import TodayTab from '@/components/student-hub/schedule/TodayTab';
 import YouTab from '@/components/student-hub/you/YouTab';
+import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
   APP_INSTALLED_KEY,
   cacheStudentHubSchedule,
   fetchRemovedCourseCodes,
+  fetchStudentHubExams,
   fetchStudentHubSchedule,
   getDroppedCoursesStorageKey,
   getStoredFlag,
@@ -123,6 +125,7 @@ export default function StudentHub({
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState('');
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
+  const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -295,6 +298,18 @@ export default function StudentHub({
     courses: schedule.courses.filter((course) => !droppedCourseSet.has(course.code.toUpperCase())),
     slots: schedule.slots.filter((slot) => !droppedCourseSet.has(slot.course_code.toUpperCase())),
   };
+  useEffect(() => {
+    if (!currentProgram || !currentSemester) {
+      setExams([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchStudentHubExams(currentProgram, currentSemester, currentSection ?? null)
+      .then((list) => { if (!cancelled) setExams(list); })
+      .catch(() => { if (!cancelled) setExams([]); });
+    return () => { cancelled = true; };
+  }, [currentProgram, currentSemester, currentSection]);
+
   const removedCourses = schedule.courses.filter((course) => droppedCourseSet.has(course.code.toUpperCase()));
 
   useEffect(() => {
@@ -690,6 +705,7 @@ export default function StudentHub({
           schedule={visibleSchedule}
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
+          exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           onOpenTimetable={() => setActiveTab('Timetable')}
         />
       )}
