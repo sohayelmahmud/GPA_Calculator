@@ -51,24 +51,24 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - M12 Concurrent mutations can land out of order. Problem: one PUT per keystroke, no sequencing; "Qui" landing after "Quiz 1" reverts label; add course + mark race drops mark. Fix idea: serialise mutations through one promise chain in sendOrQueue.
 - M13 Refetch overwrites edits made while in flight. Problem: slow GET /api/data snapshot predates a successful POST, new semester vanishes until reload. Fix idea: mutation counter; apply fetched data only if no mutation since fetch start.
 - M14 Guest blob cross-tab last-writer-wins. Problem: two tabs, stale tab edit overwrites other tab's new course permanently. Fix idea: reload guest state on storage event.
-- M15 Logout discards queued edits; failed logout leaves session alive. Problem: offline edits deleted on sign-out; logout POST failure still signs out locally, cookie valid, account resurrects on shared device. Fix idea: warn if queue non-empty; only onLogout on success.
 - M16 Malformed stored/server data white-screens GPA. Problem: normalizeAppData only checks arrays; bad course/sgpa crashes render every load. Fix idea: validate/filter elements; run server data through normaliser.
 - M17 ensureProgramSemester builds on stored data, not state. Problem: quota-failed persist discards newer work; renamed semester duplicates; auth path refresh drops queued edits from UI. Fix idea: functional setData from state; flush before refresh.
-- M19 Dropped course has no per-course restore. Fix idea: Restore button deleting that one override.
 - M20 Clash detection counts course against itself; ignores Visible-hidden courses. Fix idea: exclude candidate code; clash against unfiltered slots.
-- M21 Legacy schedule discards shared null-section slots. Problem: query fetches section OR null, filter keeps exact only; shared lecture vanishes. Fix idea: keep section === selected || section === null.
 - M22 Silent fetch failures wedge/stale UI. Problem: availability failure disables Save with no message; stale timetable indefinitely; override saved but refresh fails reported as change failed. Fix idea: error state + retry; stale banner; split errors.
-- M23 Today hides second overlapping ongoing class. Fix idea: rest-of-today from slots ending after now, or "+1 more now".
 - M24 Removed-course fetch race; removed codes scoped forever across semesters, no restore UI for codes not in schedule. Fix idea: serialise GET; scope by program+semester or list all removed with restore.
-- M25 Reset routine deletes overrides for every section. Fix idea: send/resolve current section, delete only its overrides.
 - M26 Editor actions enabled when needsSection; guest Change looks editable. Fix idea: disable + warning on top.
-- M27 Grade scale accepts invalid values, reports "Saved." Problem: no range/duplicate validation; server reject silently reverts on reload; guest bad scale persists. Fix idea: validate in view with inline error, string state while editing.
 - M28 Settings sub-pages not in history. Problem: Android/browser back exits Settings entirely. Fix idea: push route state on internal change.
 - M29 SheetDialog aria-modal without focus management. Fix idea: initial focus/trap/Escape/restore, ~30 lines.
 - M30 Profile form opens blank while schedule uses local profile. Fix idea: initialise form from same derivation as display.
 - M31 You/Visible empty on legacy path despite populated timetable. Fix idea: synthesise course entries from slot codes server-side.
 
 ### Fixed
+- ~~M27 Grade scale accepts invalid values, reports Saved~~ FIXED 12 Dec 2026, commit `532f912`: validateGradeScale before save (0-100, 0-4.00, letter, no duplicates), inline error. Tests tests/grade-scale.test.ts; npm test 34/34.
+- ~~M25 Reset routine deletes overrides for every section~~ FIXED 12 Dec 2026, commit `674910a`: reset sends current section, server deletes only that section's overrides.
+- ~~M23 Today hides second overlapping ongoing class~~ FIXED 12 Dec 2026, commits `a0b1359` + `21f4587`: rest-of-today by end time, NOW tag on already-started rows (Jim asked).
+- ~~M21 Legacy schedule discards shared null-section slots~~ FIXED 12 Dec 2026, commit `ca4fcee`: keep null-section slots alongside section slots; needsSection courses [] on legacy path too.
+- ~~M19 Dropped course has no per-course restore~~ FIXED 12 Dec 2026, commit `dbbbc81`: new restore action deletes that course's override row only; Restore button on dropped courses.
+- ~~M15 Logout discards queued edits; failed logout resurrects~~ FIXED 12 Dec 2026, commit `d3986e8`: sign-out warns with queued-edit count before discarding; failed logout stays signed in with alert instead of pretending.
 - ~~M4 sync-guest validation gaps~~ FIXED 12 Dec 2026: validateGuestSyncPayload (obtained<=max, course->semester and mark->course references in payload, 400 on failure); custom grade scale replaces existing instead of appending duplicates. Tests tests/guest-sync.test.ts; npm test 30/30.
 - ~~M18 Profile section-less save~~ FIXED with H5, commit `73957ff`: profile save requires section.
 - ~~M7 Portal parser misfiles lab rows~~ FIXED 12 Dec 2026, commit `b2913c5`: added 'lab quizzes' + 'lab final marks' to SECTION_MAP; unknown heading-shaped lines reset section with a warning instead of inheriting previous section.
