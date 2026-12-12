@@ -412,7 +412,8 @@ export default function TimetableTab({
                 <button
                   type="button"
                   onClick={() => setSelectedCourse('')}
-                  className="shrink-0 rounded-full border border-[#16336d]/30 bg-[#16336d]/5 px-3 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#16336d]/10"
+                  style={{ minHeight: 0 }}
+                  className="shrink-0 rounded-full border border-[#16336d]/30 bg-[#16336d]/5 px-2.5 py-1 text-xs font-semibold text-[#16336d] transition hover:bg-[#16336d]/10"
                 >
                   ‹ Courses
                 </button>
