@@ -16,9 +16,13 @@ export interface PortalParseResult {
 
 const SECTION_MAP: Record<string, { part: MarkPart; kind: MarkKind } | undefined> = {
   quizzes: { part: 'theory', kind: 'quiz' },
+  quiz: { part: 'theory', kind: 'quiz' },
   assignments: { part: 'theory', kind: 'assignment' },
+  assignment: { part: 'theory', kind: 'assignment' },
   'lab quizzes': { part: 'lab', kind: 'quiz' },
+  'lab quiz': { part: 'lab', kind: 'quiz' },
   'lab assignments': { part: 'lab', kind: 'assignment' },
+  'lab assignment': { part: 'lab', kind: 'assignment' },
   'midterm marks': { part: 'theory', kind: 'mid' },
   'lab midterm marks': { part: 'lab', kind: 'mid' },
   'final marks': { part: 'theory', kind: 'final' },
@@ -31,7 +35,10 @@ const SECTION_MAP: Record<string, { part: MarkPart; kind: MarkKind } | undefined
 const UNKNOWN_HEADING = /^(lab )?(quizzes|assignments|midterm|final)( marks)?$/;
 
 function normalizeSectionName(value: string): string {
-  return value.trim().toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+  // Portal headings sometimes carry a trailing colon ("Quizzes:");
+  // without stripping it the heading was unrecognised and its rows
+  // were skipped or inherited the previous section.
+  return value.trim().toLowerCase().replace(/:+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function splitDesktopRow(line: string): string[] {

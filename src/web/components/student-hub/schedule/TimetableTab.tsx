@@ -217,7 +217,8 @@ export default function TimetableTab({
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
   const currentGroups: ActiveRoutineGroup[] = schedule.groups ?? [];
-  const hasOverrides = currentGroups.some((group) => group.status !== 'default');
+  const hasOverrides = schedule.hasOverrides
+    ?? currentGroups.some((group) => group.status !== 'default');
   const rankedOptions = (currentCourse?.options ?? [])
     .map((option) => ({
       option,

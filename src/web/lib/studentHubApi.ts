@@ -387,6 +387,7 @@ export async function fetchStudentHubSchedule(
     groups: result.groups ?? [],
     sectionChoices: normalizeSectionChoices(result.sectionChoices),
     needsSection: result.needsSection ?? false,
+    hasOverrides: result.hasOverrides ?? false,
   };
 }
 

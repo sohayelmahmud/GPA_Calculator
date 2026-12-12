@@ -47,3 +47,15 @@ test('lab marks skipped with warning when course has no lab', () => {
   assert.equal(result.marks.length, 0);
   assert.equal(result.warnings.length, 1);
 });
+
+test('colon-suffixed headings are recognised', () => {
+  const result = parsePortalMarks(
+    'Quizzes:\nQuiz 1\t8\t10\nAssignments:\nAssignment 1\t9\t10\nLab Quizzes:\nLab Quiz 1\t7\t10\nMidterm Marks:\nMid\t20\t25',
+    true,
+  );
+  assert.deepEqual(
+    result.marks.map((m) => `${m.part}:${m.kind}:${m.label}`),
+    ['theory:quiz:Quiz 1', 'theory:assignment:Assignment 1', 'lab:quiz:Lab Quiz 1', 'theory:mid:Mid'],
+  );
+  assert.equal(result.warnings.length, 0);
+});
