@@ -2,7 +2,7 @@
 
 Last updated: 12 Dec 2026. Live: https://studenthub.cuisb.workers.dev
 Repo: `sohayelmahmud/GPA_Calculator`, branch `studenthub` (work goes straight here, no PR branch).
-Full history: [work-log.md](./work-log.md). Old reports are in [`archive/`](./archive/) — nothing deleted, full detail kept there.
+Full history: [work-log.md](./work-log.md) · Latest hunt: [round-3.md](./round-3.md) (High 7, Medium 16, Low 12, report only). Old reports are in [`archive/`](./archive/) — nothing deleted, full detail kept there.
 
 ## First look — where things stand
 

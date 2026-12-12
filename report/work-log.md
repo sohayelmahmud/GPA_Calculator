@@ -2,6 +2,10 @@
 
 All Muse work on StudentHub, newest first. Index: [README](./README.md) · Detail: [round-2](./archive/round-2.md) · [fix-plan](./archive/fix-plan.md) · [bugs](./archive/bugs.md) · [overview](./archive/overview.md)
 
+## 12 Dec 2026 — round 3 report
+
+- Round 3 bug hunt done, report only: [round-3.md](./round-3.md) — High 7, Medium 16, Low 12. Worst: parallel OTP guessing (H1), login throttle variants (H2), cache-miss login data leak (H3), mutation backlog into next account (H4). Nothing fixed yet, Jim picks.
+
 ## 12 Dec 2026 — deploy + Add Course + report cleanup
 
 - Report reorganised: [README](./README.md) is current status (first look), this log stays at root with everything, old reports moved to [archive/](./archive/) with hyperlinks. Commit `6f0217e` + archive moves.
