@@ -10,7 +10,7 @@ import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
 import { loadMode, loadTheme, saveMode, saveTheme, type AppMode, type AppTheme } from '@/lib/theme';
 
-export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'theme';
+export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy';
 
 type SettingsRowProps = {
   icon: string;
@@ -177,49 +177,6 @@ export default function SettingsMenu({
     );
   }
 
-  if (page === 'theme') {
-    const option = (value: AppTheme, title: string, detail: string) => (
-      <button key={value} type="button"
-        onClick={() => { saveTheme(value); setTheme(value); }}
-        className={`flex w-full items-center gap-3 px-3 py-3 text-left transition hover:bg-[#f7f8f5] ${theme === value ? 'bg-[#eef2fa]' : ''}`}>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-[#172235]">{title}</span>
-          <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
-        </span>
-        {theme === value && <span className="text-sm font-bold text-[#16336d]">✓</span>}
-      </button>
-    );
-    return (
-      <main className="space-y-3">
-        <header className="flex items-center gap-3">
-          <BackButton onClick={goBackToMenu} aria-label="Back to settings" />
-          <div>
-            <h1 className="text-xl font-semibold tracking-[-0.03em] text-[#172235]">Theme</h1>
-            <p className="mt-0.5 text-xs text-[#667085]">Applies to every page, including GPA and Papers.</p>
-          </div>
-        </header>
-        <SettingsSection title="THEME">
-          {option('primary', 'Primary', 'Current clean look')}
-          {option('glass', 'Glass', 'Frosted cards and bottom nav')}
-        </SettingsSection>
-        <SettingsSection title="MODE">
-          <div className="flex items-center gap-3 px-3 py-3">
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-[#172235]">Dark mode</span>
-              <span className="mt-0.5 block text-xs text-[#667085]">Also on the home page, beside the bell</span>
-            </span>
-            <button type="button" aria-label="Toggle dark mode"
-              onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
-              className={`relative h-7 w-12 shrink-0 rounded-full transition ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
-              style={{ minHeight: 0, minWidth: 0 }}>
-              <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
-            </button>
-          </div>
-        </SettingsSection>
-      </main>
-    );
-  }
-
   return (
     <main className="space-y-3">
       <header className="flex items-center gap-3">
@@ -231,12 +188,35 @@ export default function SettingsMenu({
       </header>
 
       <SettingsSection title="APP">
-        <SettingsRow
-          icon="sun"
-          title="Theme"
-          detail={theme === 'glass' ? 'Glass' : 'Primary'}
-          onClick={() => openPage('theme')}
-        />
+        <div className="px-3 py-3">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm font-semibold text-[#172235]">Theme</span>
+            <span className="flex items-center gap-2">
+              <span className="text-xs text-[#667085]">Dark</span>
+              <button type="button" aria-label="Toggle dark mode"
+                onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
+                className={`relative h-7 w-12 shrink-0 rounded-full transition ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
+                style={{ minHeight: 0, minWidth: 0 }}>
+                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
+              </button>
+            </span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {([
+              { value: 'primary' as AppTheme, title: 'Primary', detail: 'Clean look' },
+              { value: 'glass' as AppTheme, title: 'Glass', detail: 'A little frosted' },
+            ]).map((opt) => (
+              <button key={opt.value} type="button"
+                onClick={() => { saveTheme(opt.value); setTheme(opt.value); }}
+                className={`rounded-xl border p-3 text-left transition ${theme === opt.value ? 'border-[#16336d] bg-[#eef2fa]' : 'border-[#e7e8e3] bg-white hover:bg-[#f7f8f5]'}`}
+                style={{ minHeight: 0 }}>
+                <span className={`mb-2 block h-9 rounded-lg ${opt.value === 'glass' ? 'bg-gradient-to-br from-[#dbe7fb] via-white/60 to-[#fde8d7] backdrop-blur' : 'bg-[#f3f4f1]'}`} />
+                <span className="block text-sm font-semibold text-[#172235]">{opt.title}{theme === opt.value ? ' ✓' : ''}</span>
+                <span className="mt-0.5 block text-xs text-[#667085]">{opt.detail}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <SettingsRow
           icon="sliders"
           title="Grade Scale"
