@@ -196,11 +196,9 @@ export default function TimetableTab({
   const rankedOptions = (currentCourse?.options ?? [])
     .map((option) => ({
       option,
-      clashes: getClashCount(
-        option,
-        schedule.slots,
-        editorMode === 'edit' ? currentCourse?.code : '',
-      ),
+      // Always exclude the course itself: in add mode too, a course
+      // already in the timetable must not clash with its own slots.
+      clashes: getClashCount(option, schedule.slots, currentCourse?.code ?? ''),
     }))
     .sort((a, b) => a.clashes - b.clashes || a.option.weeklySlotCount - b.option.weeklySlotCount)
     .map((item, index) => ({ ...item, rank: index + 1 }));
