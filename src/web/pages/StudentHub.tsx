@@ -447,8 +447,10 @@ export default function StudentHub({
     const [hour, minute] = slot.start_time.split(':').map(Number);
     return hour * 60 + minute > nowMinutes;
   });
+  // End time, not start: a second class already running alongside the
+  // hero class must still appear in "Rest of today".
   const remainingSlots = todaySlots.filter((slot) => {
-    const [hour, minute] = slot.start_time.split(':').map(Number);
+    const [hour, minute] = slot.end_time.split(':').map(Number);
     return hour * 60 + minute > nowMinutes;
   });
 
