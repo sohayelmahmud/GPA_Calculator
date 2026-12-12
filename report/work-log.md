@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #9 done: sign-out in SettingsMenu now asks `confirm('Sign out of StudentHub?')` first (same pattern as delete-account/clear-guest). Commit `0a72bf1320b89565e71430176ab4de4aecd53ca3`. No build run locally (no `node_modules`).
 - Fix-plan #8 checked, NOT fixed: Jim asked to verify with test data first. Default scale values render clean in GradeScaleView inputs (`3.66`), CourseCards `toFixed(2)`, Dashboard `round2(...).toFixed(2)` (test SGPA 56.59/17 = 3.3288… → `3.33`); SQLite REAL and JSON round-trips stay `3.66`. Report artefact `3.660000085830689` matches float32, unused here. Corrected bugs.md/database-code.md/fix-plan.md; no code change.
 - Fix-plan #7 done: Teacher info header counts distinct course codes from slots (same source as the list; was `schedule.courses.length`, could show "0 courses" above entries), avatar initial strips Dr/Mr/Mrs/Ms/Miss/Prof title. Commit `4ed47360af11ed79591885082e4c9a5f52f653f4`. No build run locally (no `node_modules`).
 - Fix-plan #6 done: CourseForm validation now shows an inline error (empty name, invalid total credits, non-integer theory/lab credits, theory+lab ≠ total with the numbers) instead of silently returning. Commit `8ffae9aa8a2f1946789170e6ab2a70ff3d97fcdf`. No build run locally (no `node_modules`).
