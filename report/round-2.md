@@ -9,7 +9,7 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 - ~~H3 Optimistic~~ Fixed 12 Dec 2026, commit `5e317a2`: 401/408/429 queued for retry in sendOrQueue and kept in flushQueue; other 4xx logged. Sync-error UI still future work. H3 Optimistic edits silently dropped on 401/4xx; no rollback/error shown.
 - ~~H4 Guest~~ Fixed 12 Dec 2026, commit `093e9fc`: guest data cleared only if user declined sync or sync response ok. H4 Guest->account sync failure still clears guest data (Auth.tsx) — permanent loss.
 - ~~H5 needsSection~~ Fixed 12 Dec 2026: profile save requires section (73957ff, also M18) + server returns no courses when needsSection, dropped excluded (40ecdaa). H5 needsSection returns whole catalogue as "your courses"; dropped groups linger in Visible.
-- H6 Cross-programme added course cannot be dropped (404); only Reset-all.
+- ~~H6 Cross-programme~~ Fixed 12 Dec 2026: drop with no default option deletes the added override row; 404 only if neither default nor override. H6 Cross-programme added course cannot be dropped (404); only Reset-all.
 - H7 Override saved under section key schedule GET never reads; added course never appears.
 
 ## Medium (selected)
