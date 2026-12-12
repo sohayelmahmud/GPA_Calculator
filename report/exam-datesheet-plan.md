@@ -13,7 +13,7 @@ Status: PLANNED 12 Dec 2026 (Jim supplied `BS_ComputerScience.pdf`, Terminal FA2
 
 ## Plan
 
-1. **Parse once, offline.** Script extracts PDF rows, groups by `(class, course, date, time)` into one exam with a room list. Output is a committed seed (`seed_exams_fa26.sql`-style, like `seed_routine.sql`). New datesheet version = re-run script, replace seed, no app code change. App never parses PDF.
+1. **Parse once, offline.** Script extracts PDF rows, groups by `(class, course, date, time)` into one exam with a room list. Output is a committed seed (`seeds/seed_exams_fa26.sql`-style, like `seeds/seed_routine.sql`). New datesheet version = re-run script, replace seed, no app code change. App never parses PDF.
 2. **DB: two tables, mirroring routine design.**
    - `exam_terms`: name (`FA26-terminal`), version, is_active. One active term.
    - `exam_slots`: term, program, semester_no, section_short (e.g. `BCS-2B`), course_code, course_title, teacher, date, start_time, end_time, block, rooms (JSON list).

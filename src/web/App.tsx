@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
-import Layout from '@/components/Layout';
+import Layout from '@/components/shared/Layout';
 import Dashboard from '@/pages/Dashboard';
 import GpaPage from '@/pages/GpaPage';
 import Profile from '@/pages/Profile';

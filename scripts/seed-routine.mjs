@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 
 const DB_NAME = "gpa-db";
-const ROUTINE_PATH = path.resolve("routine.json");
+const ROUTINE_PATH = path.resolve("seeds/routine.json");
 const TMP_SQL_PATH = path.resolve(".wrangler/seed-routine.sql");
 const PROGRAM_CODE_PATTERN = /^[A-Z][A-Z0-9_-]{1,9}$/;
 

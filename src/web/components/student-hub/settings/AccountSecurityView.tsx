@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AuthUser } from '@shared/types';
-import TurnstileWidget from '@/components/TurnstileWidget';
+import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import { BackButton, Card } from '../shared';
 
 const PASSWORD_MIN_LENGTH = 8;
