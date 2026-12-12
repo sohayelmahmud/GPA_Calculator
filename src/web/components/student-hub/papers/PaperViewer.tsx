@@ -1,6 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
 
+// Renders PDF pages directly (pdf.js) — an <iframe> on Android Chrome
+// shows an extra "Open" tap instead of the document.
 export default function PaperViewer({
   paper,
   onBack,
@@ -10,6 +13,47 @@ export default function PaperViewer({
 }) {
   const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
   const title = `${paper.courseCode} ${paper.term} ${paper.type}`;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+        const data = await (await fetch(fileUrl)).arrayBuffer();
+        const doc = await pdfjs.getDocument({ data }).promise;
+        const container = containerRef.current;
+        if (!container || cancelled) return;
+        container.innerHTML = '';
+        const width = container.clientWidth - 16;
+        for (let pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+          const page = await doc.getPage(pageNo);
+          const base = page.getViewport({ scale: 1 });
+          const scale = (width / base.width) * Math.min(window.devicePixelRatio || 1, 2);
+          const viewport = page.getViewport({ scale });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width;
+          canvas.height = viewport.height;
+          canvas.style.width = `${width}px`;
+          canvas.style.height = `${viewport.height / Math.min(window.devicePixelRatio || 1, 2)}px`;
+          canvas.className = 'mx-auto mb-2 block rounded bg-white shadow';
+          container.appendChild(canvas);
+          await page.render({ canvas, viewport }).promise;
+          if (cancelled) return;
+        }
+        if (!cancelled) setStatus('ready');
+      } catch {
+        if (!cancelled) setStatus('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fileUrl]);
+
   const share = async () => {
     const url = `${window.location.origin}${fileUrl}`;
     try {
@@ -19,8 +63,9 @@ export default function PaperViewer({
       // user cancelled share sheet
     }
   };
+
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#f7f8f6]">
+    <div className="fixed inset-0 z-30 flex flex-col bg-[#eceee9]">
       <header className="flex items-center gap-2 border-b border-[#e7e8e3] bg-white px-3 py-2 pt-[calc(env(safe-area-inset-top)+8px)]">
         <button
           type="button"
@@ -37,7 +82,7 @@ export default function PaperViewer({
           aria-label="Share paper"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
-          <Icon name="mail" className="h-5 w-5" />
+          <Icon name="share" className="h-5 w-5" />
         </button>
         <a
           href={fileUrl}
@@ -48,7 +93,19 @@ export default function PaperViewer({
           <Icon name="download" className="h-5 w-5" />
         </a>
       </header>
-      <iframe title={title} src={fileUrl} className="min-h-0 flex-1 w-full border-0 bg-white" />
+      <div ref={containerRef} className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {status === 'loading' && (
+          <p className="py-10 text-center text-sm text-[#667085]">Loading paper…</p>
+        )}
+        {status === 'error' && (
+          <p className="py-10 text-center text-sm text-[#667085]">
+            Could not render this paper.{' '}
+            <a href={fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#16336d] underline">
+              Open the PDF directly
+            </a>
+          </p>
+        )}
+      </div>
     </div>
   );
 }

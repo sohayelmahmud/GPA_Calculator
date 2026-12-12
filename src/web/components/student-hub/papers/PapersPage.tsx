@@ -37,6 +37,12 @@ function formatSize(bytes: number | null): string {
 const TYPE_ORDER = ['Quiz', 'Mid', 'Final'] as const;
 const TYPE_LABEL: Record<string, string> = { Quiz: 'Quizzes', Mid: 'Mids', Final: 'Final', Terminal: 'Final' };
 
+function termRank(term: string): number {
+  const m = term.match(/^([A-Z]{2})(\d{2})$/);
+  if (!m) return 0;
+  return Number(m[2]) * 2 + (m[1] === 'FA' ? 1 : 0);
+}
+
 function normalizeType(type: string): string {
   if (type === 'Terminal') return 'Final';
   return type;
@@ -51,7 +57,7 @@ function PaperSquare({ paper, onOpen, showCourse }: { paper: StudentHubPaper; on
     >
       <Icon name="book" className="h-5 w-5 text-[#16336d]" />
       <span className="text-sm font-bold text-[#172235]">{showCourse ? paper.courseCode : paper.term}</span>
-      <span className="text-[11px] text-[#667085]">
+      <span className="whitespace-nowrap text-[10px] text-[#667085]">
         {showCourse ? `${paper.term} ${normalizeType(paper.type)}` : (paper.title ?? normalizeType(paper.type))}
         {paper.sizeBytes ? ` · ${formatSize(paper.sizeBytes)}` : ''}
       </span>
@@ -117,7 +123,7 @@ function CourseCard({
             TYPE_ORDER.map((type) => {
               const list = papers
                 .filter((p) => normalizeType(p.type) === type)
-                .sort((a, b) => b.term.localeCompare(a.term));
+                .sort((a, b) => termRank(b.term) - termRank(a.term));
               if (list.length === 0) return null;
               return (
                 <div key={type} className="py-1.5">
