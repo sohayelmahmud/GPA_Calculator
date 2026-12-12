@@ -17,7 +17,7 @@ Status: PLANNED 12 Dec 2026 (Jim supplied `BS_ComputerScience.pdf`, Terminal FA2
 2. **DB: two tables, mirroring routine design.**
    - `exam_terms`: name (`FA26-terminal`), version, is_active. One active term.
    - `exam_slots`: term, program, semester_no, section_short (e.g. `BCS-2B`), course_code, course_title, teacher, date, start_time, end_time, block, rooms (JSON list).
-   - Unique `(term, section_short, course_code)`; index `(term, program, semester_no, section_short, date)`.
+   - Unique `(term, section_short, course_code, date)` (same class+course can sit twice, e.g. BDS-8A CSC101 on 6 and 9 Jan); index `(term, program, semester_no, section_short, date)`.
    - Migration `0013_exam_slots.sql`.
 3. **Sync with existing tables by shared keys, no FKs.** Datesheet and timetable are separate sources; either updates alone. Join logically on `program + semester_no + section_short + course_code` (same keying as `routine_options`). Student exam list = own section's exams minus dropped courses (`user_routine_overrides`), so pre-med-only exams hide for non-pre-meds. Added course from another section: own-section exam first, else same course/date/time in any section.
 4. **API:** `GET /api/studenthub/exams?program=BCS&semester=2&section=2B`, public like availability, sorted by date, client retry-on-500 (same as availability fix, PR #5). Guest works from profile alone.
