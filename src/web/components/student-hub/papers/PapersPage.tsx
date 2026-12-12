@@ -149,6 +149,7 @@ export default function PapersPage({
   onOpenPaper: (p: StudentHubPaper) => void;
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
 
   const myCodes = myCourses.map((c) => c.code.toUpperCase());
@@ -208,7 +209,16 @@ export default function PapersPage({
 
       {otherCourses.length > 0 && (
         <section>
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">ALL COURSES</h2>
+          <button
+            type="button"
+            onClick={() => setShowAll((prev) => !prev)}
+            aria-expanded={showAll}
+            className="mb-2 flex w-full items-center justify-center gap-1 rounded-xl border border-[#d7e0f2] bg-white px-3 py-2.5 text-sm font-semibold text-[#16336d] transition hover:bg-[#f2f6fd]"
+          >
+            {showAll ? 'Hide all courses' : `Show all courses (${otherCourses.length})`}
+            <span aria-hidden="true">{showAll ? '▾' : '›'}</span>
+          </button>
+          {showAll && (<>
           <div className="space-y-2">
             {otherCourses.map((course) => (
               <CourseCard
@@ -221,6 +231,7 @@ export default function PapersPage({
               />
             ))}
           </div>
+          </>)}
         </section>
       )}
 
