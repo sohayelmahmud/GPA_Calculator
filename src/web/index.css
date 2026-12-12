@@ -192,3 +192,16 @@ html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
   background: rgba(255, 255, 255, 0.10) !important;
 }
+/* Glass: everything a little frosted, not much */
+html[data-theme="glass"] [class*="bg-white"],
+html[data-theme="glass"] [class*="bg-[#f7f8f5]"],
+html[data-theme="glass"] [class*="bg-[#f2f6fd]"] {
+  background-color: rgba(255, 255, 255, 0.68) !important;
+  backdrop-filter: blur(10px) saturate(140%);
+  -webkit-backdrop-filter: blur(10px) saturate(140%);
+}
+html[data-theme="glass"][data-mode="dark"] [class*="bg-white"],
+html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f7f8f5]"],
+html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f2f6fd]"] {
+  background-color: rgba(26, 33, 48, 0.68) !important;
+}
