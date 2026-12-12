@@ -4,6 +4,7 @@ import { SCHEME_PRESETS } from '@shared/types';
 import { CUI_BCS_COURSES, type PresetCourse } from '@shared/cuiCourses';
 import { loadAcademicProfile } from '@/lib/studentHubApi';
 import DecimalInput from './DecimalInput';
+import { validateSchemePart } from '@shared/schemeValidation';
 
 const cachedCoursesByProgram = new Map<string, PresetCourse[]>();
 const fetchPromises = new Map<
@@ -199,6 +200,18 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
         setFormError(
           `Theory + lab credits must add up to the total credits (${courseTheoryCredits} + ${courseLabCredits} ≠ ${courseCredits}).`,
         );
+        return;
+      }
+    }
+    const theoryError = validateSchemePart(theoryScheme, 'Theory');
+    if (theoryError) {
+      setFormError(theoryError);
+      return;
+    }
+    if (courseHasLab) {
+      const labError = validateSchemePart(labScheme, 'Lab');
+      if (labError) {
+        setFormError(labError);
         return;
       }
     }
