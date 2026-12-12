@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #1 done: removed `minLength={8}` from the login password field in `src/web/pages/Auth.tsx` only — register/reset still enforce 8. Commit `fcd6891e26147dbcef37339953843120a623d7a6` on `muse/studenthub-fixes`, verified by reading the file back from GitHub (2 `minLength` left, both register/reset). No build run locally (no `node_modules` in the snapshot).
 - Explored the live app as guest + test account (phone width); wrote the first five reports (overview, bugs, course-search, mobile-ux, database-code) in the Notes repo.
 - Annotated reports with Jim's known trade-offs: Explore tab hidden by design, catalogue incomplete on purpose.
 - Created branch `muse/studenthub-fixes` from `studenthub`; copied reports into `report/` here; removed them from the Notes repo after verifying the copy. (An earlier `claude/studenthub-fixes` branch at the same commit still exists; Muse's GitHub tools cannot delete branches.)
