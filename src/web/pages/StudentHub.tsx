@@ -140,7 +140,7 @@ export default function StudentHub({
     if (!user) { setIsAdmin(false); return; }
     let cancelled = false;
     void fetch('/api/admin/whoami')
-      .then((r) => (r.ok ? r.json() : { isAdmin: false }))
+      .then(async (r): Promise<{ isAdmin?: boolean }> => (r.ok ? await r.json() : { isAdmin: false }))
       .then((d: { isAdmin?: boolean }) => { if (!cancelled) setIsAdmin(Boolean(d.isAdmin)); })
       .catch(() => { if (!cancelled) setIsAdmin(false); });
     return () => { cancelled = true; };
