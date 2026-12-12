@@ -518,7 +518,7 @@ academicRoutes.post('/api/sync-guest', async (c) => {
             id: z.string(),
             name: z.string().trim().min(1).max(100),
             sort_order: z.number().int().min(0),
-        })),
+        })).max(20),
         courses: z.array(z.object({
             id: z.string(),
             semester_id: z.string(),
@@ -532,7 +532,7 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                 theory: schemePartSchema,
                 lab: schemePartSchema.optional(),
             }),
-        })),
+        })).max(200),
         marks: z.array(z.object({
             id: z.string(),
             course_id: z.string(),
@@ -542,18 +542,18 @@ academicRoutes.post('/api/sync-guest', async (c) => {
             obtained: z.number().min(0).nullable(),
             max: z.number().positive(),
             sort_order: z.number().int().min(0),
-        })),
+        })).max(2000),
         previousSemesters: z.array(z.object({
             id: z.string(),
             name: z.string().trim().min(1).max(100),
             credits: z.number().positive(),
             sgpa: z.number().min(0).max(5),
-        })),
+        })).max(20),
         gradeScale: z.array(z.object({
             min_percent: z.number().min(0).max(100),
             grade_point: z.number().min(0).max(5),
             letter: z.string().trim().min(1).max(10),
-        })).optional(),
+        })).max(30).optional(),
     });
 
     const parsed = guestSchema.safeParse(await c.req.json().catch(() => null));

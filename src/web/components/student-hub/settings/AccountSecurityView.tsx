@@ -276,6 +276,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       const response = await fetch('/api/account', {
         method: 'DELETE',
         credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword }),
       });
       const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
       if (!result.ok) throw new Error('The account could not be deleted.');
@@ -480,6 +482,14 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 className="mt-1 block w-full rounded-md border border-red-200 px-3 py-2 text-sm text-[#1d2939] focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
               />
             </label>
+            {user.hasPassword && (
+              <PasswordField
+                label="Current Password"
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={setCurrentPassword}
+              />
+            )}
             {deleteError && <p role="alert" className="text-xs text-red-700">{deleteError}</p>}
             <div className="flex flex-wrap gap-2">
               <button
@@ -496,7 +506,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
               </button>
               <button
                 type="submit"
-                disabled={deletingAccount || deleteConfirmation !== 'DELETE'}
+                disabled={deletingAccount || deleteConfirmation !== 'DELETE' || (user.hasPassword && !currentPassword)}
                 className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {deletingAccount ? 'Deleting…' : 'Permanently delete account'}

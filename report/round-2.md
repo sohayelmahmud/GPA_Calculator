@@ -44,10 +44,10 @@ IDOR/ownership clean. grade.ts logic: no bug found.
 ## Medium
 
 ### Open
-- M1 No login throttling. DEFERRED 12 Dec 2026, Jim's call: normal student helping app, do not over-engineer. Problem: roll numbers predictable, unlimited password guesses. Fix idea: Cloudflare rate-limit rule on /api/auth/login (Jim, in dashboard at deploy) or in-worker limiter.
-- M2 send-otp email bombing; Turnstile fails open if secret unset. DEFERRED 12 Dec 2026, Jim's call: normal student helping app, do not over-engineer. Problem: rotating addresses spams third parties/burns Brevo quota; targeting one victim replaces their code every minute. Fix idea: per-IP rule; fail closed/log if TURNSTILE_SECRET_KEY missing.
-- M3 Sensitive actions session-only. DEFERRED 12 Dec 2026, Jim's call: normal student helping app, do not over-engineer. Problem: delete account, change email, set-password need only the 30-day cookie; stolen/shared device = takeover; other sessions not revoked. Fix idea (needs Jim's decision): require current password/Google re-auth for delete + email change; remove or OTP-gate POST set-password; revoke other sessions.
-- M5 Unbounded payloads — DEFERRED 12 Dec 2026, Jim's call: small campus calculator, authenticated users only, worst case a user bloats their own account. Add .max() caps + bodyLimit only if it grows public.
+- ~~M1 No login throttling.~~ FIXED 12 Dec 2026, single commit on studenthub at Jim's request.
+- ~~M2 send-otp email bombing; Turnstile fails open if secret unset.~~ FIXED 12 Dec 2026, single commit on studenthub at Jim's request.
+- ~~M3 Sensitive actions session-only.~~ FIXED 12 Dec 2026, single commit on studenthub at Jim's request.
+- ~~M5 Unbounded payloads —~~ FIXED 12 Dec 2026, single commit on studenthub at Jim's request.
 
 ### Fixed
 - ~~M31 You/Visible empty legacy~~ FIXED 12 Dec 2026, commit `68a45eb`: synthesise courses from slot codes when template empty.

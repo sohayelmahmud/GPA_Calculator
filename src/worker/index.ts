@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { AppContext } from './types';
 import { requireAuth } from './middleware/auth';
 import { authRoutes } from './routes/auth';
@@ -26,6 +27,7 @@ app.use('/api/*', async (c, next) => {
 });
 
 // Auth middleware for protected /api/* routes
+app.use('/api/*', bodyLimit({ maxSize: 256 * 1024 }));
 app.use('/api/*', requireAuth);
 
 // Mount modular routes

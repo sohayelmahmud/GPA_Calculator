@@ -117,7 +117,10 @@ export async function sendBrevoOtpEmail(
 }
 
 export async function verifyTurnstile(secret: string | undefined, token: string | undefined, ip?: string): Promise<boolean> {
-    if (!secret) return true;
+    if (!secret) {
+        console.error('TURNSTILE_SECRET_KEY is not set; failing closed.');
+        return false;
+    }
     if (!token) return false;
 
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {

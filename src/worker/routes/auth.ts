@@ -96,6 +96,44 @@ async function recordWrongOtp(db: D1Database, email: string): Promise<void> {
         .run();
 }
 
+
+let loginAttemptsTableReady: Promise<void> | null = null;
+async function ensureLoginAttemptsTable(db: D1Database): Promise<void> {
+    loginAttemptsTableReady ??= db
+        .prepare('CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL)')
+        .run()
+        .then(() => undefined)
+        .catch(() => undefined);
+    await loginAttemptsTableReady;
+}
+async function loginRateLimited(db: D1Database, key: string): Promise<boolean> {
+    await ensureLoginAttemptsTable(db);
+    const row = await db
+        .prepare('SELECT failures, window_start FROM login_attempts WHERE key = ?')
+        .bind(key)
+        .first<{ failures: number; window_start: number }>();
+    if (!row) return false;
+    if (Date.now() - row.window_start > 15 * 60 * 1000) return false;
+    return row.failures >= 10;
+}
+async function recordLoginFailure(db: D1Database, key: string): Promise<void> {
+    await ensureLoginAttemptsTable(db);
+    const now = Date.now();
+    await db
+        .prepare(
+            `INSERT INTO login_attempts (key, failures, window_start) VALUES (?, 1, ?)
+             ON CONFLICT(key) DO UPDATE SET
+               failures = CASE WHEN ? - window_start > 900000 THEN 1 ELSE failures + 1 END,
+               window_start = CASE WHEN ? - window_start > 900000 THEN ? ELSE window_start END`,
+        )
+        .bind(key, now, now, now, now)
+        .run();
+}
+async function clearLoginFailures(db: D1Database, key: string): Promise<void> {
+    await ensureLoginAttemptsTable(db);
+    await db.prepare('DELETE FROM login_attempts WHERE key = ?').bind(key).run();
+}
+
 authRoutes.post('/api/auth/send-otp', async (c) => {
     const body = await c.req.json().catch(() => null);
     const parsed = sendOtpSchema.safeParse(body);
@@ -446,6 +484,10 @@ authRoutes.post('/api/auth/login', async (c) => {
 
     const rawId = parsed.data.identifier.trim();
     const isEmail = rawId.includes('@');
+    const rateKey = `${rawId.toLowerCase()}|${c.req.header('CF-Connecting-IP') ?? 'unknown'}`;
+    if (await loginRateLimited(c.env.gpa_db, rateKey)) {
+        return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
+    }
 
     const user = isEmail
         ? await c.env.gpa_db
@@ -460,12 +502,15 @@ authRoutes.post('/api/auth/login', async (c) => {
     if (!user || !hasStoredPassword(user.password_hash) || !user.salt) {
         // Dummy verify so unknown accounts take the same time as wrong passwords.
         await verifyPassword(parsed.data.password, '00'.repeat(16), 'pbkdf2:100000:' + '00'.repeat(32));
+        await recordLoginFailure(c.env.gpa_db, rateKey);
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
 
     if (!(await verifyPassword(parsed.data.password, user.salt, user.password_hash))) {
+        await recordLoginFailure(c.env.gpa_db, rateKey);
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
+    await clearLoginFailures(c.env.gpa_db, rateKey);
 
     const sessionId = crypto.randomUUID();
     const expiresAt = Date.now() + 1000 * 60 * 60 * 24 * 30;
@@ -550,6 +595,16 @@ authRoutes.post('/api/auth/logout', async (c) => {
 
 authRoutes.delete('/api/account', async (c) => {
     const user = c.get('user');
+    const accountRow = await c.env.gpa_db
+        .prepare('SELECT password_hash, salt FROM users WHERE id = ?')
+        .bind(user.id)
+        .first<{ password_hash: string | null; salt: string | null }>();
+    if (accountRow && hasStoredPassword(accountRow.password_hash) && accountRow.salt) {
+        const body = await c.req.json().catch(() => null) as { currentPassword?: string } | null;
+        if (!body?.currentPassword || !(await verifyPassword(body.currentPassword, accountRow.salt, accountRow.password_hash))) {
+            return c.json({ error: 'Enter your current password to delete your account.' }, 401);
+        }
+    }
     await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('DELETE FROM marks WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM courses WHERE user_id = ?').bind(user.id),
