@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   fetchStudentHubPapers,
   type StudentHubPaper,
@@ -35,8 +35,7 @@ function formatSize(bytes: number | null): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-const TYPE_ORDER = ['Quiz', 'Mid', 'Final'] as const;
-const TYPE_LABEL: Record<string, string> = { Quiz: 'Quizzes', Mid: 'Mids', Final: 'Final', Terminal: 'Final' };
+const TYPE_ORDER = ['Final', 'Mid', 'Quiz'] as const;
 
 function termRank(term: string): number {
   const m = term.match(/^([A-Z]{2})(\d{2})$/);
@@ -52,25 +51,68 @@ function normalizeType(type: string): string {
 const TYPE_BADGE: Record<string, string> = {
   Quiz: 'bg-emerald-100 text-emerald-800', Mid: 'bg-blue-100 text-blue-800', Final: 'bg-purple-100 text-purple-800',
 };
+const thumbCache = new Map<number, string>();
+function PaperThumb({ paper }: { paper: StudentHubPaper }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [src, setSrc] = useState<string | null>(thumbCache.get(paper.id) ?? null);
+  useEffect(() => {
+    if (src || !ref.current) return;
+    let cancelled = false;
+    const io = new IntersectionObserver((entries) => {
+      if (!entries[0].isIntersecting) return;
+      io.disconnect();
+      (async () => {
+        try {
+          const pdfjs = await import('pdfjs-dist');
+          const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+          pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+          const data = await (await fetch(`/api/studenthub/papers/${paper.id}/file`)).arrayBuffer();
+          const doc = await pdfjs.getDocument({ data }).promise;
+          const page = await doc.getPage(1);
+          const base = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: 236 / base.width });
+          const canvas = document.createElement('canvas');
+          canvas.width = viewport.width; canvas.height = viewport.height;
+          await page.render({ canvas, viewport }).promise;
+          const url = canvas.toDataURL('image/jpeg', 0.72);
+          thumbCache.set(paper.id, url);
+          if (!cancelled) setSrc(url);
+        } catch { /* keep icon fallback */ }
+      })();
+    }, { rootMargin: '200px' });
+    io.observe(ref.current);
+    return () => { cancelled = true; io.disconnect(); };
+  }, [paper.id, src]);
+  return (
+    <div ref={ref} className="flex h-[104px] w-full items-start justify-center overflow-hidden bg-white">
+      {src
+        ? <img src={src} alt="" className="w-full object-cover object-top" />
+        : <Icon name="book" className="mt-9 h-6 w-6 text-[#16336d]" />}
+    </div>
+  );
+}
+
 function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages }: {
   paper: StudentHubPaper; onOpen: (p: StudentHubPaper) => void; showCourse?: boolean;
   bookmarked: boolean; onBookmark?: (p: StudentHubPaper) => void; pages?: number;
 }) {
   const type = normalizeType(paper.type);
   return (
-    <div className="relative h-24 w-24 shrink-0 snap-start">
-      <button type="button" onClick={() => onOpen(paper)}
-        className="flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-xl border border-[#d7e0f2] bg-[#f2f6fd] px-1 pt-3 text-center transition hover:border-[#b9c9e8] hover:bg-[#e8effc]">
-        <Icon name="book" className="h-5 w-5 text-[#16336d]" />
-        <span className="text-sm font-bold text-[#172235]">{showCourse ? paper.courseCode : paper.term}</span>
-        <span className="whitespace-nowrap text-[10px] text-[#667085]">
-          {showCourse ? paper.term : (paper.title ?? '')}
-          {pages ? ` · ${pages}p` : paper.sizeBytes ? ` · ${formatSize(paper.sizeBytes)}` : ''}
+    <div className="relative w-[118px] shrink-0 snap-start overflow-hidden rounded-xl border border-[#d7e0f2] bg-white">
+      <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
+        <PaperThumb paper={paper} />
+        <span className="block px-2 py-1.5">
+          <span className="block truncate text-[13px] font-bold text-[#172235]">
+            {showCourse ? paper.courseCode : paper.term}{paper.title ? ` · ${paper.title}` : ''}
+          </span>
+          <span className="block text-[11px] text-[#667085]">
+            {[showCourse ? paper.term : null, pages ? `${pages}P` : null, paper.sizeBytes ? formatSize(paper.sizeBytes) : null].filter(Boolean).join(' - ')}
+          </span>
         </span>
       </button>
       <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
       {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
-        className={`absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full text-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
+        className={`absolute right-0.5 top-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/85 text-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
         style={{ minHeight: 0 }}>{bookmarked ? '★' : '☆'}</button>}
     </div>
   );
@@ -86,6 +128,33 @@ function PaperRow({ papers, onOpen, showCourse, bookmarks, onBookmark, pageCount
         <PaperSquare key={paper.id} paper={paper} onOpen={(p) => onOpen(p, papers)} showCourse={showCourse}
           bookmarked={bookmarks.includes(paper.id)} onBookmark={onBookmark} pages={pageCounts[paper.id]} />
       ))}
+    </div>
+  );
+}
+
+function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: {
+  papers: StudentHubPaper[];
+  onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
+  bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>;
+}) {
+  const available = TYPE_ORDER.filter((type) => papers.some((p) => normalizeType(p.type) === type));
+  const [active, setActive] = useState<string>(available[0] ?? 'Final');
+  const list = papers.filter((p) => normalizeType(p.type) === active).sort((a, b) => termRank(b.term) - termRank(a.term));
+  return (
+    <div className="py-1.5">
+      <div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">
+        {available.map((type) => {
+          const n = papers.filter((p) => normalizeType(p.type) === type).length;
+          return (
+            <button key={type} type="button" onClick={() => setActive(type)}
+              className={`flex-1 rounded-full py-1.5 text-xs font-semibold ${active === type ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`}
+              style={{ minHeight: 0 }}>
+              {type} {n}
+            </button>
+          );
+        })}
+      </div>
+      <PaperRow papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
 }
@@ -148,20 +217,7 @@ function CourseCard({
               )}
             </div>
           ) : (
-            TYPE_ORDER.map((type) => {
-              const list = papers
-                .filter((p) => normalizeType(p.type) === type)
-                .sort((a, b) => termRank(b.term) - termRank(a.term));
-              if (list.length === 0) return null;
-              return (
-                <div key={type} className="py-1.5">
-                  <h3 className="mb-1.5 text-xs font-semibold text-[#344054]">
-                    {TYPE_LABEL[type]} - {list.length} {list.length === 1 ? 'paper' : 'papers'}
-                  </h3>
-                  <PaperRow papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
-                </div>
-              );
-            })
+            <SegmentedPapers papers={papers} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
           )}
         </div>
       )}
