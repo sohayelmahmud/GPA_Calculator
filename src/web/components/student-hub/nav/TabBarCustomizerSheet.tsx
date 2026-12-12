@@ -28,9 +28,11 @@ export default function TabBarCustomizerSheet({
   });
   const dragRef = useRef<{ name: StudentHubTab; startY: number } | null>(null);
   const [dragging, setDragging] = useState<StudentHubTab | null>(null);
+  const [dragDy, setDragDy] = useState(0);
   const onDragMove = (clientY: number) => {
     const drag = dragRef.current; if (!drag) return;
     const dy = clientY - drag.startY;
+    setDragDy(Math.max(-64, Math.min(64, dy)));
     if (Math.abs(dy) < 56) return;
     const dir = dy > 0 ? 1 : -1;
     setOrder((cur) => {
@@ -38,7 +40,7 @@ export default function TabBarCustomizerSheet({
       if (j <= 0 || j >= cur.length - 1) return cur;
       const next = [...cur]; [next[i], next[j]] = [next[j], next[i]]; return next;
     });
-    drag.startY = clientY;
+    drag.startY = clientY; setDragDy(0);
   };
 
   return (
@@ -47,7 +49,15 @@ export default function TabBarCustomizerSheet({
         {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, icon, detail, required }) => (
           <label
             key={name}
-            className={`flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3 transition ${dragging === name ? 'scale-[1.02] shadow-lg' : ''}`}
+            style={(() => {
+              if (!dragging) return undefined;
+              if (dragging === name) return { transform: `translateY(${dragDy}px) scale(1.02)`, zIndex: 10, position: 'relative' as const };
+              const di = order.indexOf(dragging); const ni = order.indexOf(name);
+              if (dragDy > 24 && ni === di + 1) return { transform: 'translateY(-64px)' };
+              if (dragDy < -24 && ni === di - 1) return { transform: 'translateY(64px)' };
+              return undefined;
+            })()}
+            className={`flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3 ${dragging === name ? 'shadow-lg' : 'transition-transform duration-300 ease-out'}`}
           >
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
               <Icon name={icon} className="h-4 w-4" />
@@ -62,8 +72,8 @@ export default function TabBarCustomizerSheet({
                 className={`flex h-10 w-8 shrink-0 touch-none items-center justify-center text-[#98a2b3] ${dragging === name ? 'text-[#16336d]' : ''}`}
                 onPointerDown={(e) => { e.preventDefault(); dragRef.current = { name, startY: e.clientY }; setDragging(name); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
                 onPointerMove={(e) => onDragMove(e.clientY)}
-                onPointerUp={() => { dragRef.current = null; setDragging(null); }}
-                onPointerCancel={() => { dragRef.current = null; setDragging(null); }}
+                onPointerUp={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
+                onPointerCancel={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
               >
                 <Icon name="grip" className="h-5 w-5" />
               </span>
