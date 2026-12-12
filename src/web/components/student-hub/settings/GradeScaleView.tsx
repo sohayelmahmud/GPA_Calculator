@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import { BackButton, Card } from '../shared';
+import { validateGradeScale } from '@shared/gradeScaleValidation';
 
 type Props = {
   data: AppData;
@@ -12,12 +13,20 @@ type Props = {
 export default function GradeScaleView({ data, updateGradeScale, resetGradeScale, onBack }: Props) {
   const [scale, setScale] = useState(data.gradeScale);
   const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     setScale(data.gradeScale);
   }, [data.gradeScale]);
 
   const saveScale = () => {
+    const validationError = validateGradeScale(scale);
+    if (validationError) {
+      setError(validationError);
+      setSaved(false);
+      return;
+    }
+    setError('');
     updateGradeScale(
       scale.map(({ min_percent, grade_point, letter }) => ({
         min_percent,
@@ -119,6 +128,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
             Save scale
           </button>
           {saved && <span role="status" className="text-xs text-emerald-700">Saved.</span>}
+          {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
         </div>
       </Card>
     </main>
