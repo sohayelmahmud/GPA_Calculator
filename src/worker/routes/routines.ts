@@ -448,7 +448,10 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                  FROM user_routine_overrides
                  WHERE user_id = ? AND term = ? AND program = ? AND semester_no = ? AND section_short = ?`,
             )
-            .bind(userId, term, program, semester, sectionShort ?? '')
+            // No section imported for this program/semester: overrides are
+            // stored under the canonical no-section key (e.g. "BCS-2"),
+            // same as POST writes. Binding '' here made them unreadable.
+            .bind(userId, term, program, semester, sectionShort ?? formatSectionShort(program, semester, null))
             .all<{ course_code: string; action: 'added' | 'edited' | 'dropped'; option_id: string | null }>()
         : { results: [] };
     const optionsById = new Map(options.map((option) => [option.id, option]));
@@ -572,7 +575,7 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
     const selectedSection = section
         ? sectionChoices.find((choice) => choice.section_code === section)
         : sectionChoices[0];
-    if (section && sectionChoices.length && !selectedSection) {
+    if (section && !selectedSection) {
         return c.json({ error: 'That section is not available for this program and semester.' }, 400);
     }
 
