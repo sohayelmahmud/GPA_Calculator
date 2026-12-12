@@ -4,6 +4,7 @@ Muse's work on this repo. Newest first. Index: [README](./README.md).
 
 ## 12 Dec 2026
 
+- Fix-plan #6 done: CourseForm validation now shows an inline error (empty name, invalid total credits, non-integer theory/lab credits, theory+lab ≠ total with the numbers) instead of silently returning. Commit `8ffae9aa8a2f1946789170e6ab2a70ff3d97fcdf`. No build run locally (no `node_modules`).
 - Fix-plan #5 done: `ensureProgramSchedule` cached per isolate (module-level promise, cleared on failure so next request retries). DDL runs once per worker instance instead of ~12 statements per request. Commit `d3762e585f52f6f97d6473559b335a7b62bbb39e`. No build run locally (no `node_modules`).
 - Fix-plan #4 done: removed dead duplicate `DELETE /api/account` from `academic.ts` (+ its now-unused `deleteCookie` import). Live handler in `auth.ts` unchanged, so account deletion behaviour is identical. Commit `2218d7c51f06affae50e86604da0c37a856585e3`. No build run locally (no `node_modules`).
 - Fix-plan #3 done: notifications bell in TodayTab now toggles a "No notifications yet." empty state (was dead UI, no onClick). Bell/layout kept per UI_Spec. Commit `9207d265729f682e6a7a81c3ee90c6ee5dfa9fa2`. No build run locally (no `node_modules`).
