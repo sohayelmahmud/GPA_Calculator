@@ -82,7 +82,7 @@ export default function PaperViewer({
           aria-label="Share paper"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
-          <Icon name="mail" className="h-5 w-5" />
+          <Icon name="share" className="h-5 w-5" />
         </button>
         <a
           href={fileUrl}
