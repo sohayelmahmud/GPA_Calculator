@@ -232,6 +232,10 @@ export function useData(userId: string | null) {
   // owner's blob for one render; without this guard the persist effect
   // would save it into the new owner's cache.
   const dataOwnerRef = useRef<string>(userId ?? 'guest');
+  // Serialise mutations so they reach the server in edit order (M12),
+  // and count them so a stale refetch cannot overwrite newer edits (M13).
+  const mutationChainRef = useRef<Promise<void>>(Promise.resolve());
+  const mutationCountRef = useRef(0);
 
   const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
     const current = loadQueue(uid);
@@ -279,6 +283,7 @@ export function useData(userId: string | null) {
 
   const sendOrQueue = useCallback(
     (uid: string, path: string, method: string, bodyObj?: unknown) => {
+      mutationCountRef.current += 1;
       const body = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         enqueueOp(uid, { path, method, body });
@@ -292,10 +297,11 @@ export function useData(userId: string | null) {
         return;
       }
 
-      void apiRequest(path, {
-        method,
-        ...(body !== undefined ? { body } : {}),
-      }).catch((err: unknown) => {
+      mutationChainRef.current = mutationChainRef.current.then(() =>
+        apiRequest(path, {
+          method,
+          ...(body !== undefined ? { body } : {}),
+        }).catch((err: unknown) => {
         const status = (err as { status?: number })?.status;
         // Queue retryable failures instead of silently dropping the edit:
         // offline/network, 5xx, 401 (session expired — retry after sign-in),
@@ -305,7 +311,8 @@ export function useData(userId: string | null) {
         } else {
           console.error('Edit rejected by server and not queued:', status, method, path);
         }
-      });
+        }),
+      );
     },
     [enqueueOp, flushQueue],
   );
@@ -342,11 +349,13 @@ export function useData(userId: string | null) {
     let cancelled = false;
     const syncAndFetch = async () => {
       await flushQueue(userId);
+      const mutationsAtFetchStart = mutationCountRef.current;
       try {
         const response = await fetch('/api/data', { credentials: 'include' });
         if (!response.ok) throw new Error('Unable to load data');
         const appData = (await response.json()) as AppData;
-        if (!cancelled && loadQueue(userId).length === 0) {
+        // Skip a snapshot that predates edits made while it was in flight.
+        if (!cancelled && loadQueue(userId).length === 0 && mutationCountRef.current === mutationsAtFetchStart) {
           setData(appData);
           saveUserCache(userId, appData);
         }
