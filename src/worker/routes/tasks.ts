@@ -8,19 +8,24 @@ function isAdmin(c: any): boolean {
   const email = c.get('user')?.email?.toLowerCase();
   return Boolean(email && allowed.includes(email));
 }
-let ensurePromise: Promise<void> | null = null;
-function ensure(c: any): Promise<void> {
-  if (!ensurePromise) {
-    ensurePromise = ensureTables(c).catch((e) => { ensurePromise = null; throw e; });
-  }
-  return ensurePromise;
+// Cache only the success flag, never the promise: a promise created in
+// one request must not be awaited by another (Workers forbids I/O on
+// behalf of a different request, which 500s task saves). Concurrent
+// first requests each run the idempotent DDL in their own context.
+// Ensure failures are non-fatal: tables/columns already exist in prod,
+// and the real query below surfaces any genuine DB error.
+let ensured = false;
+async function ensure(c: any): Promise<void> {
+  if (ensured) return;
+  try { await ensureTables(c); ensured = true; }
+  catch (e) { console.error('tasks ensure failed', e); }
 }
 async function ensureTables(c: any) {
-  await c.env.gpa_db.batch([
-    c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`),
-    c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`),
-    c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`),
-  ]);
+  for (const sql of [
+    `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`,
+    `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`,
+  ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
   for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
@@ -42,6 +47,7 @@ function sectionVariants(p: any): string[] {
 // (shared null-section slots included). Covers legacy routine_slots
 // and imported routine_option_slots; ids match schedule slot ids.
 async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
+  try {
   const variants = sectionVariants(p);
   const marks = variants.map(() => '?').join(',');
   const shorts = [...new Set(variants.map((v) => `${p.program}-${p.semester}${v.replace(new RegExp(`^${p.semester}`), '')}`))];
@@ -58,6 +64,7 @@ async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<str
       .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => ({ results: [] })),
   ]);
   return [...new Set([...legacy.results, ...imported.results].map((r: any) => String(r.id)))];
+  } catch { return []; }
 }
 function parseSlotIds(raw: unknown): string[] | null {
   if (typeof raw !== 'string' || !raw) return null;
@@ -128,7 +135,7 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
   const r = await c.env.gpa_db.prepare(
     `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place, user.id, new Date().toISOString()).run();
+    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
   return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place, createdBy: user.id, done: false } }, 201);
 });
 
