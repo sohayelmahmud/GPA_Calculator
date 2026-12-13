@@ -109,16 +109,43 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
     const start = new Date(first); start.setDate(1 - first.getDay());
     return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
   }, [calMonth]);
-  const section = (label: string, list: StudentHubTask[], tone: string) => list.length > 0 && (
-    <div className="mt-4">
-      <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
-      <div>
-        {list.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={(task) => void onToggle(task)}
-          onEdit={view === 'personal' || isAdmin ? startEdit : undefined}
-          onDelete={view === 'personal' || isAdmin ? (task) => void onDelete(task) : undefined} />)}
+  const section = (label: string, list: StudentHubTask[], tone: string) => {
+    if (!list.length) return null;
+    const sorted = [...list].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+    const byDate: Array<{ key: string; label: string; tasks: StudentHubTask[] }> = [];
+    const now = new Date();
+    const dayMs = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    for (const t of sorted) {
+      const due = new Date(t.dueAt);
+      const key = dateStr(due);
+      const diff = Math.round((dayMs(due) - dayMs(now)) / 86400000);
+      const dateLabel = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow'
+        : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(due.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+      const last = byDate[byDate.length - 1];
+      if (last?.key === key) last.tasks.push(t);
+      else byDate.push({ key, label: dateLabel, tasks: [t] });
+    }
+    const lineColor = '#98a2b3';
+    return (
+      <div className="mt-4">
+        <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
+        <div className="relative ml-1 mt-2 pl-5">
+          <span aria-hidden className="absolute bottom-2 left-[4px] top-2 w-[2px] rounded-full" style={{ backgroundColor: lineColor, opacity: 0.55 }} />
+          {byDate.map((g) => (
+            <div key={g.key} className="relative pb-2 last:pb-0">
+              <span aria-hidden className="absolute -left-5 top-1 h-[10px] w-[10px] rounded-full ring-2 ring-white/40" style={{ backgroundColor: lineColor }} />
+              <p className="text-xs font-extrabold" style={{ color: lineColor }}>{g.label}</p>
+              <div>
+                {g.tasks.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={(task) => void onToggle(task)}
+                  onEdit={view === 'personal' || isAdmin ? startEdit : undefined}
+                  onDelete={view === 'personal' || isAdmin ? (task) => void onDelete(task) : undefined} />)}
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
   return (
     <div className="pb-24">
       <div className="flex items-start justify-between">
