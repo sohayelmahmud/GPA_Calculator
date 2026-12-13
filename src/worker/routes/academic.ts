@@ -135,6 +135,10 @@ academicRoutes.post('/api/semesters/ensure-program', async (c) => {
              ) WHERE program IS NOT NULL AND TRIM(program) != ''`,
     ).all<{ program: string }>();
     const knownPrograms = knownProgramsRes.results.map((r) => r.program.trim().toUpperCase());
+    try {
+        const registry = await c.env.gpa_db.prepare('SELECT code FROM programs').all<{ code: string }>();
+        for (const row of registry.results) knownPrograms.push(row.code.trim().toUpperCase());
+    } catch { /* registry may not exist yet */ }
     if (knownPrograms.length && !knownPrograms.includes(parsed.data.program)) {
         return c.json({ error: 'Choose a valid program and semester' }, 400);
     }

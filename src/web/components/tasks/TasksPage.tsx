@@ -1,10 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
+import {
+  crSectionLabel,
+  isAppointed,
+  type CrSection,
+  type StudentHubTask,
+  type StudentHubTaskTag,
+} from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroups } from './TasksCard';
 
-export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string };
-type Draft = { scope: 'section' | 'personal'; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string };
+export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
+export type TaskTarget = { program: string; semester: number; section: string | null };
+type Draft = { scope: 'section' | 'personal'; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string; target: TaskTarget | null };
 const ACADEMIC: TaskTagSel[] = [
   { title: 'Quiz', color: '#2563eb', group: 'Academic' },
   { title: 'Assignment', color: '#dc2626', group: 'Academic' },
@@ -18,17 +25,22 @@ const PRIORITY: TaskTagSel[] = [
 const PALETTE = ['#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const emptyDraft = (scope: Draft['scope']): Draft => ({ scope, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '' });
+const emptyDraft = (scope: Draft['scope'], target: TaskTarget | null = null): Draft => ({ scope, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target });
 
-export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
+export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag, crSections = [], isOwner = false, profileTarget = null, needsSectionGuide = false, onSetSection }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
   isAdmin: boolean; canUse: boolean;
   onToggle: (t: StudentHubTask) => Promise<void>;
   onSave: (draft: Draft & { dueAt: string }, editing: StudentHubTask | null) => Promise<void>;
   onDelete: (t: StudentHubTask) => Promise<void>;
-  onCreateTag: (scope: Draft['scope'], title: string, color: string) => Promise<void>;
-  onUpdateTag: (tag: { id?: number; scope: Draft['scope']; title: string; color: string; baseTitle?: string }) => Promise<void>;
-  onDeleteTag: (tag: { id?: number; scope: Draft['scope']; title: string; color: string; baseTitle?: string }) => Promise<void>;
+  onCreateTag: (scope: Draft['scope'], title: string, color: string, target: TaskTarget | null) => Promise<void>;
+  onUpdateTag: (tag: { id?: number; scope: Draft['scope']; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
+  onDeleteTag: (tag: { id?: number; scope: Draft['scope']; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
+  crSections?: CrSection[];
+  isOwner?: boolean;
+  profileTarget?: TaskTarget | null;
+  needsSectionGuide?: boolean;
+  onSetSection?: () => void;
 }) {
   const [view, setView] = useState<'section' | 'personal'>('section');
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -49,14 +61,28 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const [saving, setSaving] = useState(false);
   const visible = tasks.filter((t) => t.scope === view);
   const groups = taskGroups(visible);
-  const canAdd = canUse && (view === 'personal' || isAdmin);
+  const ownerLike = isAdmin || isOwner;
+  const canManageSection = ownerLike || crSections.length > 0;
+  const canAdd = canUse && (view === 'personal' || canManageSection);
+  const canEditTask = (task: StudentHubTask) =>
+    task.scope === 'personal' || ownerLike
+    || isAppointed(crSections, task.program, task.semester, task.section);
+  // Default section for a new section task/tag: the profile section
+  // when appointed to it, otherwise the first appointed section.
+  const defaultTarget = (): TaskTarget | null => {
+    if (profileTarget && (ownerLike || isAppointed(crSections, profileTarget.program, profileTarget.semester, profileTarget.section))) {
+      return profileTarget;
+    }
+    const first = crSections[0];
+    return first ? { program: first.program, semester: first.semester, section: first.section } : profileTarget;
+  };
   const custom = (scope: string, group: string): TaskTagSel[] => tags.filter((t) => t.scope === scope && !t.deleted && !t.baseTitle)
     .filter((t) => !PRIORITY.some((d) => d.title.toLowerCase() === t.title.toLowerCase()))
-    .map((t) => ({ id: t.id, title: t.title, color: t.color, group }));
+    .map((t) => ({ id: t.id, title: t.title, color: t.color, group, program: t.program, semester: t.semester, section: t.section }));
   const academic: TaskTagSel[] = ACADEMIC.flatMap((d) => {
     const o = tags.find((t) => t.scope === 'section' && t.baseTitle?.toLowerCase() === d.title.toLowerCase());
     if (o?.deleted) return [];
-    return [{ id: o?.id, title: o?.title ?? d.title, color: o?.color ?? d.color, group: 'Academic', baseTitle: d.title }];
+    return [{ id: o?.id, title: o?.title ?? d.title, color: o?.color ?? d.color, group: 'Academic', baseTitle: d.title, program: o?.program, semester: o?.semester, section: o?.section }];
   });
   const tagGroups = [
     { name: 'Academic', options: [...academic, ...custom('section', 'Academic')] },
@@ -66,20 +92,26 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const editableTags: TaskTagSel[] = view === 'section' ? [...academic, ...custom('section', 'Academic')] : custom('personal', 'Personal');
   const saveTagEdit = async () => {
     if (!editTag || !editTag.title.trim()) return;
-    try { await onUpdateTag({ id: editTag.id, scope: view, title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle }); setEditTag(null); }
+    try { await onUpdateTag({ id: editTag.id, scope: view, title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle, target: view === 'section' ? (editTag.program && editTag.semester ? { program: editTag.program, semester: editTag.semester, section: editTag.section ?? null } : defaultTarget()) : null }); setEditTag(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to edit tag'); }
   };
   const removeTag = async (tag: TaskTagSel) => {
-    try { await onDeleteTag({ id: tag.id, scope: view, title: tag.title, color: tag.color, baseTitle: tag.baseTitle }); if (editTag?.title === tag.title) setEditTag(null); }
+    try { await onDeleteTag({ id: tag.id, scope: view, title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: view === 'section' ? (tag.program && tag.semester ? { program: tag.program, semester: tag.semester, section: tag.section ?? null } : defaultTarget()) : null }); if (editTag?.title === tag.title) setEditTag(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to delete tag'); }
   };
-  const startAdd = () => { setEditing(null); if(!draft || draft.scope!==view) setDraft(emptyDraft(view)); setFormOpen(true); setOpenPanel(null); setError(''); };
+  const startAdd = () => {
+    setEditing(null);
+    if (!draft || draft.scope !== view) setDraft(emptyDraft(view, view === 'section' ? defaultTarget() : null));
+    else if (view === 'section' && !draft.target) setDraft({ ...draft, target: defaultTarget() });
+    setFormOpen(true); setOpenPanel(null); setError('');
+  };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task); setOpenPanel(null);
     setDraft({ scope: task.scope, title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Academic' })),
-      courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '' });
+      courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '',
+      target: task.scope === 'section' && task.program && task.semester ? { program: task.program, semester: task.semester, section: task.section } : null });
     setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError(''); setFormOpen(true);
   };
   const toggleTag = (tag: TaskTagSel) => {
@@ -92,6 +124,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const submit = async () => {
     if (!draft) return;
     if (!draft.title.trim() || !draft.date) { setError('Title and date required.'); return; }
+    if (draft.scope === 'section' && !draft.target) { setError('Choose a section for this task.'); return; }
     setSaving(true); setError('');
     try {
       await onSave({ ...draft, dueAt: new Date(`${draft.date}T${draft.time || '23:59'}`).toISOString() }, editing);
@@ -101,7 +134,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   };
   const createTag = async () => {
     if (!newTag.trim()) return;
-    try { await onCreateTag(view, newTag.trim(), newColor); setNewTag(''); }
+    try { await onCreateTag(view, newTag.trim(), newColor, view === 'section' ? defaultTarget() : null); setNewTag(''); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to create tag'); }
   };
   const calDays = useMemo(() => {
@@ -137,8 +170,8 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
               <p className="text-xs font-extrabold" style={{ color: lineColor }}>{g.label}</p>
               <div>
                 {g.tasks.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={(task) => void onToggle(task)}
-                  onEdit={view === 'personal' || isAdmin ? startEdit : undefined}
-                  onDelete={view === 'personal' || isAdmin ? (task) => void onDelete(task) : undefined} />)}
+                  onEdit={canEditTask(t) ? startEdit : undefined}
+                  onDelete={canEditTask(t) ? (task) => void onDelete(task) : undefined} />)}
               </div>
             </div>
           ))}
@@ -209,7 +242,16 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
         ))}
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to see section deadlines and add personal tasks.</p></Card>}
-      {view === 'section' && !isAdmin && canUse && <p className="mt-3 text-xs text-[#667085]">Section tasks are added by verified CR/owner. You can mark your own done.</p>}
+      {view === 'section' && !canManageSection && canUse && <p className="mt-3 text-xs text-[#667085]">Section tasks are added by your section CR. You can mark your own done.</p>}
+      {view === 'section' && needsSectionGuide && !canManageSection && (
+        <Card compact dense className="mt-3">
+          <p className="text-sm font-bold text-[#172235]">Set a section first</p>
+          <p className="mt-0.5 text-xs text-[#667085]">Set a section first from your profile to see your timetable, exams and deadlines.</p>
+          <button type="button" onClick={() => onSetSection?.()} className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white">
+            Set my section
+          </button>
+        </Card>
+      )}
       {draft && formOpen && (
         <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
         <div className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
@@ -217,6 +259,27 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
           <div className="mt-3 space-y-3">
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. EW Assignment 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            {draft.scope === 'section' && draft.target && (
+              crSections.length > 1 && !editing ? (
+                <label className="block text-xs font-medium text-[#5e6876]">
+                  Section
+                  <select
+                    value={crSectionLabel(draft.target)}
+                    onChange={(e) => {
+                      const next = crSections.find((entry) => crSectionLabel(entry) === e.target.value);
+                      if (next) setDraft({ ...draft, target: { program: next.program, semester: next.semester, section: next.section } });
+                    }}
+                    className="mt-1.5 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]"
+                  >
+                    {crSections.map((entry) => (
+                      <option key={crSectionLabel(entry)} value={crSectionLabel(entry)}>{crSectionLabel(entry)}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <p className="text-xs font-semibold text-[#16336d]">For {crSectionLabel(draft.target)}</p>
+              )
+            )}
             <div className="flex flex-wrap items-center gap-1.5">
               {draft.tags.map((t) => (
                 <button key={t.title} type="button" onClick={() => toggleTag(t)}

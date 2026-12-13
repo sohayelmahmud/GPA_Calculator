@@ -1,0 +1,511 @@
+import { useEffect, useState } from 'react';
+import {
+  createCrExam,
+  createCrSlot,
+  crSectionLabel,
+  deleteCrExam,
+  deleteCrSlot,
+  fetchCrSlots,
+  fetchStudentHubExams,
+  formatStudentHubTime,
+  isAppointed,
+  updateCrExam,
+  updateCrSlot,
+  type CrSection,
+  type CrSlot,
+  type StudentHubExam,
+} from '@/lib/studentHubApi';
+import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
+
+export interface CrProfileTarget {
+  program: string | null;
+  semester: number | null;
+  section: string | null;
+}
+
+interface PageProps {
+  crSections: CrSection[];
+  isOwner: boolean;
+  profileTarget: CrProfileTarget;
+  courseCodes: string[];
+  onBack: () => void;
+  onChanged: () => void;
+}
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const inputClass =
+  'w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] outline-none focus:border-[#16336d]';
+const labelClass = 'block text-xs font-medium text-[#5e6876]';
+
+function targetOptions(props: PageProps): CrSection[] {
+  const options = [...props.crSections];
+  const { program, semester, section } = props.profileTarget;
+  if (
+    props.isOwner && program && semester
+    && !isAppointed(options, program, semester, section)
+  ) {
+    options.push({ program, semester, section: section ?? String(semester) });
+  }
+  return options;
+}
+
+function useTarget(props: PageProps) {
+  const options = targetOptions(props);
+  const profileKey = props.profileTarget.program && props.profileTarget.semester
+    ? crSectionLabel({
+        program: props.profileTarget.program,
+        semester: props.profileTarget.semester,
+        section: props.profileTarget.section,
+      })
+    : '';
+  const [key, setKey] = useState('');
+  const target = options.find((option) => crSectionLabel(option) === key)
+    ?? options.find((option) => crSectionLabel(option) === profileKey)
+    ?? options[0]
+    ?? null;
+  return { options, target, setKey };
+}
+
+function SectionPicker({ options, target, onChange }: {
+  options: CrSection[];
+  target: CrSection | null;
+  onChange: (key: string) => void;
+}) {
+  if (!target) return null;
+  if (options.length <= 1) {
+    return <p className="text-xs font-semibold text-[#16336d]">{crSectionLabel(target)}</p>;
+  }
+  return (
+    <label className={labelClass}>
+      Section
+      <select
+        value={crSectionLabel(target)}
+        onChange={(event) => onChange(event.target.value)}
+        className={`${inputClass} mt-1.5`}
+      >
+        {options.map((option) => (
+          <option key={crSectionLabel(option)} value={crSectionLabel(option)}>
+            {crSectionLabel(option)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function PencilButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      onClick={onClick}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
+      style={{ minHeight: 0, minWidth: 0 }}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+      </svg>
+    </button>
+  );
+}
+
+function PageShell({ title, subtitle, onBack, children }: {
+  title: string;
+  subtitle: string;
+  onBack: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <main className="min-h-[calc(100vh-48px)] pb-24">
+      <header className="mb-3 flex items-center gap-3">
+        <BackButton onClick={onBack} aria-label="Back to You" />
+        <div className="min-w-0">
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">{title}</h1>
+          <p className="mt-0.5 text-sm text-[#667085]">{subtitle}</p>
+        </div>
+      </header>
+      {children}
+    </main>
+  );
+}
+
+interface SlotDraft {
+  id: string | null;
+  courseCode: string;
+  day: string;
+  start: string;
+  end: string;
+  room: string;
+  teacher: string;
+  type: string;
+}
+
+export function CrTimetablePage(props: PageProps) {
+  const { options, target, setKey } = useTarget(props);
+  const [slots, setSlots] = useState<CrSlot[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [draft, setDraft] = useState<SlotDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const targetKey = target ? crSectionLabel(target) : '';
+
+  const load = async () => {
+    if (!target) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      setSlots(await fetchCrSlots(target));
+      setError('');
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void load(); setDraft(null); }, [targetKey]);
+
+  const save = async () => {
+    if (!target || !draft) return;
+    if (!draft.courseCode.trim() || !draft.start || !draft.end || draft.end <= draft.start) {
+      setError('Course code and a valid start/end time are required.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const input = {
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      courseCode: draft.courseCode.trim().toUpperCase(),
+      day: draft.day,
+      start: draft.start,
+      end: draft.end,
+      room: draft.room.trim(),
+      teacher: draft.teacher.trim(),
+      type: draft.type,
+    };
+    try {
+      if (draft.id) await updateCrSlot(draft.id, input);
+      else await createCrSlot(input);
+      setDraft(null);
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save class');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (slot: CrSlot) => {
+    if (!window.confirm(`Delete ${slot.courseCode} on ${slot.day}? This changes the timetable for the whole section.`)) return;
+    try {
+      await deleteCrSlot(slot.id);
+      if (draft?.id === slot.id) setDraft(null);
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete class');
+    }
+  };
+
+  return (
+    <PageShell title="Edit section timetable" subtitle="Changes apply to the whole section" onBack={props.onBack}>
+      <SectionPicker options={options} target={target} onChange={setKey} />
+      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {draft && target && (
+        <Card compact dense className="mt-3">
+          <p className="text-sm font-bold text-[#172235]">{draft.id ? 'Edit class' : 'Add class'}</p>
+          <div className="mt-3 space-y-3">
+            <label className={labelClass}>
+              Course code
+              <input
+                value={draft.courseCode}
+                onChange={(event) => setDraft({ ...draft, courseCode: event.target.value.toUpperCase() })}
+                list="cr-course-codes"
+                placeholder="e.g. CSC241"
+                className={`${inputClass} mt-1.5`}
+              />
+              <datalist id="cr-course-codes">
+                {props.courseCodes.map((code) => <option key={code} value={code} />)}
+              </datalist>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                Day
+                <select value={draft.day} onChange={(event) => setDraft({ ...draft, day: event.target.value })} className={`${inputClass} mt-1.5`}>
+                  {DAYS.map((day) => <option key={day} value={day}>{day}</option>)}
+                </select>
+              </label>
+              <label className={labelClass}>
+                Type
+                <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })} className={`${inputClass} mt-1.5`}>
+                  <option value="Lecture">Lecture</option>
+                  <option value="Lab">Lab</option>
+                </select>
+              </label>
+              <label className={labelClass}>
+                Start
+                <input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <label className={labelClass}>
+                End
+                <input type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+            </div>
+            <label className={labelClass}>
+              Room
+              <input value={draft.room} onChange={(event) => setDraft({ ...draft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5`} />
+            </label>
+            <label className={labelClass}>
+              Teacher
+              <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
+            </label>
+            <div className="flex gap-4">
+              <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+              <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            </div>
+          </div>
+        </Card>
+      )}
+      {!draft && target && (
+        <button
+          type="button"
+          onClick={() => setDraft({ id: null, courseCode: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })}
+          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Add class
+        </button>
+      )}
+      <div className="mt-3 space-y-2">
+        {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => (
+          <div key={slot.id} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5">
+            <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
+              {slot.day}
+              <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+                {formatStudentHubTime(slot.start)} – {formatStudentHubTime(slot.end)}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-[#172235]">{slot.courseCode} · {slot.courseName}</p>
+              <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                {slot.type}{slot.room ? ` · ${slot.room}` : ''}{slot.teacher ? ` · ${slot.teacher}` : ''}
+              </p>
+            </div>
+            <PencilButton
+              label={`Edit ${slot.courseCode} class`}
+              onClick={() => setDraft({
+                id: slot.id, courseCode: slot.courseCode, day: slot.day,
+                start: slot.start, end: slot.end, room: slot.room,
+                teacher: slot.teacher, type: slot.type,
+              })}
+            />
+            <button
+              type="button"
+              aria-label={`Delete ${slot.courseCode} class`}
+              onClick={() => void remove(slot)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+              style={{ minHeight: 0, minWidth: 0 }}
+            >
+              <Icon name="close" className="h-4 w-4" />
+            </button>
+          </div>
+        )) : (
+          <Card compact dense><EmptyState>No classes for this section yet. Add the first one above.</EmptyState></Card>
+        )}
+      </div>
+    </PageShell>
+  );
+}
+
+interface ExamDraft {
+  originalCourseCode: string | null;
+  originalDate: string | null;
+  courseCode: string;
+  date: string;
+  start: string;
+  end: string;
+  rooms: string;
+  teacher: string;
+}
+
+export function CrExamsPage(props: PageProps) {
+  const { options, target, setKey } = useTarget(props);
+  const [exams, setExams] = useState<StudentHubExam[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [draft, setDraft] = useState<ExamDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const targetKey = target ? crSectionLabel(target) : '';
+
+  const load = async () => {
+    if (!target) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      setExams(await fetchStudentHubExams(target.program, target.semester, target.section));
+      setError('');
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load section exams');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void load(); setDraft(null); }, [targetKey]);
+
+  const save = async () => {
+    if (!target || !draft) return;
+    if (!draft.courseCode.trim() || !draft.date || !draft.start || !draft.end || draft.end <= draft.start) {
+      setError('Course code, date and a valid start/end time are required.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const input = {
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      courseCode: draft.courseCode.trim().toUpperCase(),
+      date: draft.date,
+      start: draft.start,
+      end: draft.end,
+      rooms: draft.rooms.split(',').map((room) => room.trim()).filter(Boolean),
+      teacher: draft.teacher.trim(),
+    };
+    try {
+      if (draft.originalCourseCode && draft.originalDate) {
+        await updateCrExam({ ...input, originalCourseCode: draft.originalCourseCode, originalDate: draft.originalDate });
+      } else {
+        await createCrExam(input);
+      }
+      setDraft(null);
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save exam');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (exam: StudentHubExam) => {
+    if (!target) return;
+    if (!window.confirm(`Delete the ${exam.courseCode} exam on ${exam.date}? This changes the datesheet for the whole section.`)) return;
+    try {
+      await deleteCrExam({
+        program: target.program, semester: target.semester, section: target.section,
+        courseCode: exam.courseCode, date: exam.date,
+      });
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete exam');
+    }
+  };
+
+  return (
+    <PageShell title="Edit section exams" subtitle="Changes apply to the whole section" onBack={props.onBack}>
+      <SectionPicker options={options} target={target} onChange={setKey} />
+      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {draft && target && (
+        <Card compact dense className="mt-3">
+          <p className="text-sm font-bold text-[#172235]">{draft.originalCourseCode ? 'Edit exam' : 'Add exam'}</p>
+          <div className="mt-3 space-y-3">
+            <label className={labelClass}>
+              Course code
+              <input
+                value={draft.courseCode}
+                onChange={(event) => setDraft({ ...draft, courseCode: event.target.value.toUpperCase() })}
+                list="cr-exam-course-codes"
+                placeholder="e.g. CSC241"
+                className={`${inputClass} mt-1.5`}
+              />
+              <datalist id="cr-exam-course-codes">
+                {props.courseCodes.map((code) => <option key={code} value={code} />)}
+              </datalist>
+            </label>
+            <label className={labelClass}>
+              Date
+              <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                Start
+                <input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <label className={labelClass}>
+                End
+                <input type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+            </div>
+            <label className={labelClass}>
+              Rooms (comma separated)
+              <input value={draft.rooms} onChange={(event) => setDraft({ ...draft, rooms: event.target.value })} placeholder="e.g. 106, G-08" className={`${inputClass} mt-1.5`} />
+            </label>
+            <label className={labelClass}>
+              Teacher
+              <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
+            </label>
+            <div className="flex gap-4">
+              <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {saving ? 'Saving…' : 'Save'}
+              </button>
+              <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            </div>
+          </div>
+        </Card>
+      )}
+      {!draft && target && (
+        <button
+          type="button"
+          onClick={() => setDraft({
+            originalCourseCode: null, originalDate: null, courseCode: '',
+            date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
+            rooms: '', teacher: '',
+          })}
+          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Add exam
+        </button>
+      )}
+      <div className="mt-3 space-y-2">
+        {loading ? <Skeleton rows={4} /> : exams.length ? exams.map((exam) => (
+          <div key={`${exam.courseCode}-${exam.date}`} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5">
+            <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
+              {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${exam.date}T00:00:00`))}
+              <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+                {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-[#172235]">{exam.courseCode} · {exam.courseTitle}</p>
+              <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                {exam.rooms.join(' / ')}{exam.teacher ? ` · ${exam.teacher}` : ''}
+              </p>
+            </div>
+            <PencilButton
+              label={`Edit ${exam.courseCode} exam`}
+              onClick={() => setDraft({
+                originalCourseCode: exam.courseCode, originalDate: exam.date,
+                courseCode: exam.courseCode, date: exam.date,
+                start: exam.startTime, end: exam.endTime,
+                rooms: exam.rooms.join(', '), teacher: exam.teacher,
+              })}
+            />
+            <button
+              type="button"
+              aria-label={`Delete ${exam.courseCode} exam`}
+              onClick={() => void remove(exam)}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+              style={{ minHeight: 0, minWidth: 0 }}
+            >
+              <Icon name="close" className="h-4 w-4" />
+            </button>
+          </div>
+        )) : (
+          <Card compact dense><EmptyState>No exams for this section yet. Add the first one above.</EmptyState></Card>
+        )}
+      </div>
+    </PageShell>
+  );
+}

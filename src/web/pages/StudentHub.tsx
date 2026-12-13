@@ -58,6 +58,10 @@ import {
   fetchStudentHubAvailability,
   updateRemovedCourseCodes,
   updateAcademicProfile,
+  fetchCrStatus,
+  applyForCr,
+  type CrApplication,
+  type CrSection,
 } from '@/lib/studentHubApi';
 import type {
   BeforeInstallPromptEvent,
@@ -154,6 +158,10 @@ export default function StudentHub({
   const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+  const [crSections, setCrSections] = useState<CrSection[]>([]);
+  const [crApplication, setCrApplication] = useState<CrApplication | null>(null);
+  const [openProgramPickerSignal, setOpenProgramPickerSignal] = useState(0);
   const [tasks, setTasks] = useState<StudentHubTask[]>([]);
   const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
   useEffect(() => {
@@ -163,6 +171,20 @@ export default function StudentHub({
       .then(async (r): Promise<{ isAdmin?: boolean }> => (r.ok ? await r.json() : { isAdmin: false }))
       .then((d: { isAdmin?: boolean }) => { if (!cancelled) setIsAdmin(Boolean(d.isAdmin)); })
       .catch(() => { if (!cancelled) setIsAdmin(false); });
+    return () => { cancelled = true; };
+  }, [user]);
+  useEffect(() => {
+    if (!user) { setIsOwner(false); setCrSections([]); setCrApplication(null); return; }
+    let cancelled = false;
+    void fetchCrStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setIsOwner(status.isOwner);
+        if (status.isOwner) setIsAdmin(true);
+        setCrSections(status.crSections);
+        setCrApplication(status.application);
+      })
+      .catch(() => { /* CR status is optional; tasks fetch also carries it */ });
     return () => { cancelled = true; };
   }, [user]);
 
@@ -346,6 +368,12 @@ export default function StudentHub({
     courses: schedule.courses.filter((course) => !droppedCourseSet.has(course.code.toUpperCase())),
     slots: schedule.slots.filter((slot) => !droppedCourseSet.has(slot.course_code.toUpperCase())),
   };
+  const refreshExams = async () => {
+    if (!currentProgram || !currentSemester) { setExams([]); return; }
+    try {
+      setExams(await fetchStudentHubExams(currentProgram, currentSemester, currentSection ?? null));
+    } catch { setExams([]); }
+  };
   useEffect(() => {
     if (!currentProgram || !currentSemester) {
       setExams([]);
@@ -363,13 +391,13 @@ export default function StudentHub({
   const refreshTasks = async () => {
     if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
     const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIds);
-    setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true);
+    setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); if (data.crSections) setCrSections(data.crSections); if (data.isOwner) setIsOwner(true);
   };
   useEffect(() => {
     if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
     let cancelled = false;
     void fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : [])
-      .then((data) => { if (!cancelled) { setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); } })
+      .then((data) => { if (!cancelled) { setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); if (data.crSections) setCrSections(data.crSections); if (data.isOwner) setIsOwner(true); } })
       .catch(() => { if (!cancelled) { setTasks([]); setTaskTags([]); } });
     return () => { cancelled = true; };
   }, [user, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
@@ -780,6 +808,32 @@ export default function StudentHub({
     await refreshScheduleAfterRoutineChange();
   };
 
+  // No section assigned yet: unset programme/semester, or several
+  // sections exist and none is chosen. Single-section programmes
+  // (section legitimately null) are not nagged.
+  const needsSectionGuide = !currentProgram || !currentSemester || schedule.needsSection === true;
+  const profileTarget = currentProgram && currentSemester
+    ? { program: currentProgram, semester: currentSemester, section: currentSection ?? null }
+    : null;
+  const openSectionSetup = () => {
+    setActiveTab('You');
+    setEditingAcademicProfile(true);
+    setOpenProgramPickerSignal((n) => n + 1);
+  };
+  const handleApplyCr = async (message: string) => {
+    await applyForCr(message);
+    const status = await fetchCrStatus().catch(() => null);
+    if (status) {
+      setCrSections(status.crSections);
+      setCrApplication(status.application);
+      setIsOwner(status.isOwner);
+    }
+  };
+  const crCourseCodes = [...new Set([
+    ...schedule.courses.map((course) => course.code.toUpperCase()),
+    ...(schedule.options ?? []).map((option) => option.courseCode.toUpperCase()),
+  ])].sort();
+
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
@@ -829,6 +883,8 @@ export default function StudentHub({
           onOpenTasks={() => setActiveTab('Tasks')}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
+          needsSectionGuide={needsSectionGuide}
+          onSetSection={openSectionSetup}
         />
       )}
       {activeTab === 'Timetable' && (
@@ -847,6 +903,8 @@ export default function StudentHub({
           onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
           openAddSignal={openAddSignal}
+          needsSectionGuide={needsSectionGuide}
+          onSetSection={openSectionSetup}
         />
       )}
       {activeTab === 'Papers' && (
@@ -876,6 +934,11 @@ export default function StudentHub({
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           isAdmin={isAdmin}
+          crSections={crSections}
+          isOwner={isOwner}
+          profileTarget={profileTarget}
+          needsSectionGuide={needsSectionGuide}
+          onSetSection={openSectionSetup}
           canUse={Boolean(user)}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
@@ -883,12 +946,13 @@ export default function StudentHub({
             // the request runs in the background (no refetch — the
             // create response carries the real task). On failure the
             // refresh below reverts to server truth.
-            const body = { scope: draft.scope, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
+            const target = draft.scope === 'section' ? (draft.target ?? profileTarget) : null;
+            const body = { scope: draft.scope, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place, program: target?.program, semester: target?.semester, section: target?.section ?? null };
             const optimistic: StudentHubTask = {
               id: editing?.id ?? -Date.now(), scope: draft.scope,
-              program: draft.scope === 'section' ? (currentProgram ?? null) : null,
-              semester: draft.scope === 'section' ? (currentSemester ?? null) : null,
-              section: draft.scope === 'section' ? (currentSection ?? null) : null,
+              program: target?.program ?? null,
+              semester: target?.semester ?? null,
+              section: target?.section ?? null,
               title: draft.title, tag: draft.tags[0]?.title ?? '', tagColor: draft.tags[0]?.color ?? '#16336d',
               tags: draft.tags, courseCode: draft.courseCode || null, slotIds: editing?.slotIds ?? [],
               dueAt: draft.dueAt, place: draft.place || null, createdBy: user?.id ?? '', done: editing?.done ?? false,
@@ -909,19 +973,19 @@ export default function StudentHub({
             setTasks((cur) => cur.filter((x) => x.id !== task.id));
             void deleteStudentHubTask(task.id).catch(() => refreshTasks().catch(() => {}));
           }}
-          onCreateTag={async (scope, title, color) => {
+          onCreateTag={async (scope, title, color, target) => {
             setTaskTags((cur) => [...cur, { id: -Date.now(), scope, title, color }]);
-            void createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection })
+            void createStudentHubTaskTag({ scope, title, color, program: target?.program ?? currentProgram, semester: target?.semester ?? currentSemester, section: target ? target.section : currentSection })
               .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
           onUpdateTag={async (tag) => {
             setTaskTags((cur) => cur.map((x) => (tag.id && x.id === tag.id) || x.title === tag.baseTitle ? { ...x, title: tag.title, color: tag.color } : x));
-            void updateStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection })
+            void updateStudentHubTaskTag({ ...tag, program: tag.target?.program ?? currentProgram, semester: tag.target?.semester ?? currentSemester, section: tag.target ? tag.target.section : currentSection })
               .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
           onDeleteTag={async (tag) => {
             setTaskTags((cur) => cur.filter((x) => !(tag.id && x.id === tag.id) && x.title !== tag.baseTitle && x.title !== tag.title));
-            void deleteStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection })
+            void deleteStudentHubTaskTag({ ...tag, program: tag.target?.program ?? currentProgram, semester: tag.target?.semester ?? currentSemester, section: tag.target ? tag.target.section : currentSection })
               .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
         />
@@ -985,6 +1049,25 @@ export default function StudentHub({
           canPromptInstall={Boolean(installPrompt)}
           appInstalled={appInstalled}
           onInstallApp={installApp}
+          crSections={crSections}
+          isOwner={isOwner}
+          crApplication={crApplication}
+          onApplyCr={handleApplyCr}
+          profileTarget={{
+            program: currentProgram ?? null,
+            semester: currentSemester ?? null,
+            section: currentSection ?? null,
+          }}
+          courseCodes={crCourseCodes}
+          onCrTimetableChanged={() => {
+            if (currentProgram && currentSemester) {
+              void refreshScheduleAfterRoutineChange().catch(() => {});
+            }
+          }}
+          onCrExamsChanged={() => void refreshExams()}
+          openProgramPickerSignal={openProgramPickerSignal}
+          needsSectionGuide={needsSectionGuide}
+          onSetSection={openSectionSetup}
         />
       )}
       {!isYouSubpage && (

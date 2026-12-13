@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
@@ -12,6 +12,8 @@ import { Card, Icon, titleCaseName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
+import { CrExamsPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
+import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
 
 function isStandaloneMode(): boolean {
@@ -26,11 +28,13 @@ function isMobilePhoneDevice(): boolean {
   return /Android|iPhone|iPod/i.test(navigator.userAgent);
 }
 
-function Picker({ label, value, placeholder, options, onChange }: {
+function Picker({ label, value, placeholder, options, onChange, openSignal = 0 }: {
   label: string; value: string; placeholder: string;
   options: Array<{ value: string; label: string }>; onChange: (v: string) => void;
+  openSignal?: number;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (openSignal > 0) setOpen(true); }, [openSignal]);
   const selected = options.find((o) => o.value === value);
   return (
     <div className="block text-xs font-medium text-[#5e6876]">
@@ -90,6 +94,17 @@ export default function YouTab({
   canPromptInstall = false,
   appInstalled = false,
   onInstallApp,
+  crSections = [],
+  isOwner = false,
+  crApplication = null,
+  onApplyCr,
+  profileTarget = { program: null, semester: null, section: null },
+  courseCodes = [],
+  onCrTimetableChanged,
+  onCrExamsChanged,
+  openProgramPickerSignal = 0,
+  needsSectionGuide = false,
+  onSetSection,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -131,8 +146,23 @@ export default function YouTab({
   canPromptInstall?: boolean;
   appInstalled?: boolean;
   onInstallApp?: () => Promise<boolean>;
+  crSections?: CrSection[];
+  isOwner?: boolean;
+  crApplication?: CrApplication | null;
+  onApplyCr?: (message: string) => Promise<void>;
+  profileTarget?: CrProfileTarget;
+  courseCodes?: string[];
+  onCrTimetableChanged?: () => void;
+  onCrExamsChanged?: () => void;
+  openProgramPickerSignal?: number;
+  needsSectionGuide?: boolean;
+  onSetSection?: () => void;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
+  const [crPage, setCrPage] = useState<'timetable' | 'exams' | null>(null);
+  const [crMessage, setCrMessage] = useState('');
+  const [crApplying, setCrApplying] = useState(false);
+  const [crApplyError, setCrApplyError] = useState('');
   const [showInstallHint, setShowInstallHint] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -228,6 +258,46 @@ export default function YouTab({
     );
   }
 
+  if (crPage === 'timetable') {
+    return (
+      <CrTimetablePage
+        crSections={crSections}
+        isOwner={isOwner}
+        profileTarget={profileTarget}
+        courseCodes={courseCodes}
+        onBack={() => setCrPage(null)}
+        onChanged={() => onCrTimetableChanged?.()}
+      />
+    );
+  }
+  if (crPage === 'exams') {
+    return (
+      <CrExamsPage
+        crSections={crSections}
+        isOwner={isOwner}
+        profileTarget={profileTarget}
+        courseCodes={courseCodes}
+        onBack={() => setCrPage(null)}
+        onChanged={() => onCrExamsChanged?.()}
+      />
+    );
+  }
+
+  const canManageCr = Boolean(user) && (isOwner || crSections.length > 0);
+  const applyForCr = async () => {
+    if (!onApplyCr) return;
+    setCrApplying(true);
+    setCrApplyError('');
+    try {
+      await onApplyCr(crMessage);
+      setCrMessage('');
+    } catch (applyError) {
+      setCrApplyError(applyError instanceof Error ? applyError.message : 'Unable to send CR application');
+    } finally {
+      setCrApplying(false);
+    }
+  };
+
   return (
     <>
       <header className="mb-5 flex items-center justify-between gap-3">
@@ -294,7 +364,7 @@ export default function YouTab({
 
         {editing && (
           <form onSubmit={onSave} className="mt-3.5 space-y-3 border-t border-[#eef0ec] pt-3.5">
-            <Picker label="Program" placeholder="Select program" value={academicProfile.program}
+            <Picker label="Program" placeholder="Select program" value={academicProfile.program} openSignal={openProgramPickerSignal}
               options={programOptions.map((program) => ({ value: program, label: program }))}
               onChange={(v) => onProfileChange((current) => ({ ...current, program: v }))} />
 
@@ -354,6 +424,87 @@ export default function YouTab({
           </Link>
         )}
       </Card>
+
+      {user && canManageCr && (
+        <div className="mt-2.5 space-y-2.5">
+          <Card compact dense>
+            <p className="text-sm font-bold text-[#172235]">
+              {crSections.length
+                ? `CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`
+                : 'Section tools'}
+            </p>
+            <p className="mt-0.5 text-xs text-[#667085]">
+              You can manage deadlines in Tasks, and your section timetable and exams here.
+            </p>
+          </Card>
+          {([
+            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'calendar', tone: 'bg-[#e8edf7] text-[#16336d]' },
+            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'book', tone: 'bg-[#f5f1e7] text-[#795916]' },
+          ]).map((row) => (
+            <button
+              key={row.page}
+              type="button"
+              onClick={() => setCrPage(row.page)}
+              className="flex w-full items-center gap-3 rounded-[22px] border border-[#e7e8e3] bg-white p-3.5 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+            >
+              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${row.tone}`}>
+                <Icon name={row.icon} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-[#172235]">{row.title}</span>
+                <span className="mt-0.5 block text-xs text-[#667085]">{row.subtitle}</span>
+              </span>
+              <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {user && crApplication && (
+        <Card compact dense className="mt-2.5">
+          <p className="text-sm font-bold text-[#172235]">CR application pending</p>
+          <p className="mt-0.5 text-xs text-[#667085]">
+            For {crSectionLabel(crApplication)}. You will get CR access once it is approved.
+          </p>
+        </Card>
+      )}
+
+      {user && !canManageCr && !crApplication && (
+        <Card compact dense className="mt-2.5">
+          <p className="text-sm font-bold text-[#172235]">Become a CR</p>
+          <p className="mt-0.5 text-xs text-[#667085]">
+            Help manage your section's deadlines, timetable and exams.
+          </p>
+          {needsSectionGuide ? (
+            <button
+              type="button"
+              onClick={() => onSetSection?.()}
+              className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958]"
+            >
+              Set your section first
+            </button>
+          ) : (
+            <>
+              <input
+                value={crMessage}
+                onChange={(event) => setCrMessage(event.target.value)}
+                placeholder="Short note (optional)"
+                maxLength={500}
+                className="mt-3 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
+              />
+              {crApplyError && <p role="alert" className="mt-2 text-xs font-semibold text-red-600">{crApplyError}</p>}
+              <button
+                type="button"
+                disabled={crApplying}
+                onClick={() => void applyForCr()}
+                className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {crApplying ? 'Sending…' : 'Apply to be CR'}
+              </button>
+            </>
+          )}
+        </Card>
+      )}
 
       <div className="mt-2.5 grid grid-cols-2 gap-2.5">
         <button

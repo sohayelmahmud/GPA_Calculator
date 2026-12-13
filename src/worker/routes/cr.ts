@@ -1,0 +1,633 @@
+import { Hono } from 'hono';
+import type { AppContext } from '../types';
+import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
+
+export const crRoutes = new Hono<AppContext>();
+
+const norm = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const DAY_NAMES: Record<string, string> = {
+    Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday',
+    Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday',
+};
+
+type Target = { program: string; semester: number; section: string | null };
+
+function parseTarget(body: any): Target | null {
+    const program = norm(body?.program)?.toUpperCase();
+    const semester = Number(body?.semester);
+    if (!program || !/^[A-Z0-9_-]+$/.test(program)) return null;
+    if (!Number.isInteger(semester) || semester <= 0 || semester > 12) return null;
+    const section = norm(body?.section)?.toUpperCase() ?? null;
+    if (section && !/^[A-Z0-9_-]+$/.test(section)) return null;
+    return { program, semester, section };
+}
+
+function sectionShort(target: Target): string {
+    return `${target.program}-${canonSection(target.section, target.semester)}`;
+}
+
+// Stored routine_slots.section form: keep the caller's spelling
+// (profile form, e.g. "B") so legacy section choices do not split
+// into "B" and "2B" duplicates; single-section programmes store null.
+function storedSection(target: Target): string | null {
+    return canonSection(target.section, target.semester) === String(target.semester)
+        ? null
+        : target.section;
+}
+
+async function authorize(c: any, target: Target): Promise<boolean> {
+    if (isOwner(c)) return true;
+    return isAppointed(await getCrSections(c), target.program, target.semester, target.section);
+}
+
+async function presetCourse(c: any, code: string) {
+    const row = await c.env.gpa_db
+        .prepare('SELECT code, name, credits FROM preset_courses WHERE UPPER(code) = ?')
+        .bind(code)
+        .first()
+        .catch(() => null);
+    if (row) return { code: String(row.code).toUpperCase(), name: row.name as string, credits: Number(row.credits) || 0 };
+    const catalogue = CUI_BCS_COURSES.find((course) => course.code.toUpperCase() === code);
+    return catalogue ? { code, name: catalogue.name, credits: catalogue.credits } : null;
+}
+
+const validTime = (v: unknown): v is string =>
+    typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+function parseSlotBody(body: any) {
+    const target = parseTarget(body);
+    const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
+    const dayRaw = norm(body?.day ?? body?.day_of_week);
+    const day = dayRaw ? DAYS.find((d) => d.toLowerCase() === dayRaw.slice(0, 3).toLowerCase()) : undefined;
+    const start = body?.start ?? body?.start_time ?? body?.from;
+    const end = body?.end ?? body?.end_time ?? body?.to;
+    const typeRaw = norm(body?.type ?? body?.slot_type)?.toLowerCase();
+    const type = typeRaw?.includes('lab') ? 'Lab' : typeRaw ? 'Lecture' : null;
+    if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode) || !day || !type) return null;
+    if (!validTime(start) || !validTime(end) || end <= start) return null;
+    return {
+        target,
+        courseCode,
+        day,
+        start,
+        end,
+        type,
+        room: norm(body?.room)?.slice(0, 60) ?? '',
+        teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
+    };
+}
+
+// When an imported routine term is live, the schedule is served from
+// routine_options/routine_option_slots, so CR slot writes mirror
+// there (same slot id) or they would be invisible. In legacy mode
+// there are no options and the mirror is skipped entirely.
+async function activeOptionTerm(c: any): Promise<string | null> {
+    try {
+        const term = await c.env.gpa_db
+            .prepare('SELECT name FROM routine_terms WHERE is_active = 1 LIMIT 1')
+            .first();
+        if (!term) return null;
+        const count = await c.env.gpa_db
+            .prepare('SELECT COUNT(*) AS n FROM routine_options WHERE term = ?')
+            .bind(term.name)
+            .first();
+        return count && Number(count.n) > 0 ? String(term.name) : null;
+    } catch {
+        return null;
+    }
+}
+
+async function refreshOptionCount(c: any, optionId: string) {
+    const row = await c.env.gpa_db
+        .prepare('SELECT COUNT(*) AS n FROM routine_option_slots WHERE option_id = ?')
+        .bind(optionId)
+        .first();
+    const n = Number(row?.n ?? 0);
+    if (n === 0) {
+        await c.env.gpa_db.prepare('DELETE FROM routine_options WHERE id = ?').bind(optionId).run();
+    } else {
+        await c.env.gpa_db
+            .prepare('UPDATE routine_options SET weekly_slot_count = ? WHERE id = ?')
+            .bind(n, optionId)
+            .run();
+    }
+}
+
+async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<typeof parseSlotBody>>) {
+    const term = await activeOptionTerm(c);
+    if (!term) return;
+    const short = sectionShort(slot.target);
+    const course = await presetCourse(c, slot.courseCode);
+    let option = await c.env.gpa_db
+        .prepare(
+            `SELECT id FROM routine_options
+             WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+               AND UPPER(section_short) = ? AND UPPER(course_code) = ?`,
+        )
+        .bind(term, slot.target.program, slot.target.semester, short, slot.courseCode)
+        .first();
+    if (!option) {
+        const id = crypto.randomUUID();
+        await c.env.gpa_db
+            .prepare(
+                `INSERT INTO routine_options
+                 (id, term, course_code, course_title, credit_hours, section_short,
+                  program, semester_no, theory_instructor, lab_instructor, weekly_slot_count)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+            )
+            .bind(
+                id, term, slot.courseCode, course?.name ?? slot.courseCode,
+                String(course?.credits ?? 0), short, slot.target.program,
+                slot.target.semester,
+                slot.type === 'Lab' ? '' : slot.teacher,
+                slot.type === 'Lab' ? slot.teacher : '',
+            )
+            .run();
+        option = { id };
+    }
+    const previous = await c.env.gpa_db
+        .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
+        .bind(slotId)
+        .first();
+    const orderRow = await c.env.gpa_db
+        .prepare('SELECT COALESCE(MAX(slot_order), 0) + 1 AS n FROM routine_option_slots WHERE option_id = ?')
+        .bind(option.id)
+        .first();
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO routine_option_slots (id, option_id, slot_order, day, from_time, to_time, slot_type, room)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET option_id = excluded.option_id,
+               day = excluded.day, from_time = excluded.from_time,
+               to_time = excluded.to_time, slot_type = excluded.slot_type,
+               room = excluded.room`,
+        )
+        .bind(slotId, option.id, Number(orderRow?.n ?? 1), DAY_NAMES[slot.day], slot.start, slot.end, slot.type, slot.room)
+        .run();
+    if (slot.teacher) {
+        await c.env.gpa_db
+            .prepare(
+                slot.type === 'Lab'
+                    ? 'UPDATE routine_options SET lab_instructor = ? WHERE id = ?'
+                    : 'UPDATE routine_options SET theory_instructor = ? WHERE id = ?',
+            )
+            .bind(slot.teacher, option.id)
+            .run();
+    }
+    await refreshOptionCount(c, option.id);
+    if (previous && previous.option_id !== option.id) {
+        await refreshOptionCount(c, previous.option_id);
+    }
+}
+
+crRoutes.get('/api/studenthub/cr/status', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureCrTables(c.env.gpa_db);
+    const [crSections, application] = await Promise.all([
+        getCrSections(c),
+        c.env.gpa_db
+            .prepare(
+                `SELECT program, semester, section, message, status, created_at
+                 FROM cr_applications WHERE user_id = ? AND status = 'pending'
+                 ORDER BY id DESC LIMIT 1`,
+            )
+            .bind(user.id)
+            .first<any>()
+            .catch(() => null),
+    ]);
+    return c.json({
+        crSections,
+        isOwner: isOwner(c),
+        application: application
+            ? {
+                program: application.program,
+                semester: Number(application.semester),
+                section: canonSection(application.section, Number(application.semester)),
+                message: application.message ?? null,
+                status: application.status,
+                createdAt: application.created_at,
+            }
+            : null,
+    });
+});
+
+crRoutes.post('/api/studenthub/cr/apply', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureCrTables(c.env.gpa_db);
+    const body = await c.req.json().catch(() => ({}));
+    const program = norm(user.program)?.toUpperCase();
+    const semester = Number(user.semester);
+    if (!program || !Number.isInteger(semester) || semester <= 0) {
+        return c.json({ error: 'Set your program, semester and section first.' }, 400);
+    }
+    let section = norm(user.section)?.toUpperCase() ?? null;
+    if (!section) {
+        // Null section is only fine for a single-section programme.
+        // If several sections are known for this program/semester the
+        // user has not chosen one yet.
+        const known = new Set<string>();
+        for (const sql of [
+            `SELECT section FROM program_sections WHERE UPPER(program) = ? AND semester = ?`,
+            `SELECT section_code AS section FROM routine_sections WHERE UPPER(program) = ? AND semester_no = ?`,
+            `SELECT DISTINCT section FROM routine_slots WHERE UPPER(program) = ? AND semester = ? AND section IS NOT NULL`,
+        ]) {
+            try {
+                const rows = await c.env.gpa_db.prepare(sql).bind(program, semester).all();
+                for (const row of rows.results as any[]) {
+                    const canon = canonSection(row.section, semester);
+                    if (canon) known.add(canon);
+                }
+            } catch { /* table may not exist yet */ }
+        }
+        if (known.size > 1) {
+            return c.json({ error: 'Set your section first.' }, 400);
+        }
+        section = known.size === 1 ? [...known][0] : String(semester);
+    }
+    const target: Target = { program, semester, section };
+    if (isAppointed(await getCrSections(c), program, semester, section)) {
+        return c.json({ error: 'You are already CR of this section.' }, 409);
+    }
+    const pending = await c.env.gpa_db
+        .prepare(
+            `SELECT id, program, semester, section FROM cr_applications
+             WHERE user_id = ? AND status = 'pending'`,
+        )
+        .bind(user.id)
+        .all();
+    const duplicate = (pending.results as any[]).some(
+        (row) =>
+            String(row.program).toUpperCase() === program
+            && Number(row.semester) === semester
+            && canonSection(row.section, semester) === canonSection(section, semester),
+    );
+    if (duplicate) return c.json({ error: 'Your CR application is already pending.' }, 409);
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO cr_applications (user_id, email, name, program, semester, section, message, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+        )
+        .bind(
+            user.id, user.email ?? null, user.name ?? null, program, semester,
+            canonSection(section, semester), norm(body?.message)?.slice(0, 500) ?? null,
+            new Date().toISOString(),
+        )
+        .run();
+    return c.json({ ok: true, section: sectionShort(target) }, 201);
+});
+
+crRoutes.get('/api/studenthub/cr/slots', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const target = parseTarget({
+        program: c.req.query('program'),
+        semester: c.req.query('semester'),
+        section: c.req.query('section'),
+    });
+    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    const canon = canonSection(target.section, target.semester);
+    const variants = [...new Set([target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
+    const marks = variants.map(() => '?').join(',');
+    const single = canon === String(target.semester);
+    const legacy = await c.env.gpa_db
+        .prepare(
+            `SELECT s.id, s.program, s.semester, s.section, s.course_code, s.day_of_week,
+                    s.start_time, s.end_time, s.room, s.teacher_name, s.slot_type,
+                    p.name AS course_name
+             FROM routine_slots s
+             LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(s.course_code)
+             WHERE UPPER(s.program) = ? AND s.semester = ?
+               AND (${variants.length ? `UPPER(s.section) IN (${marks})` : '0'}${single ? ' OR s.section IS NULL' : ''})
+             ORDER BY s.course_code, s.day_of_week, s.start_time`,
+        )
+        .bind(target.program, target.semester, ...variants)
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    const slots = new Map<string, any>();
+    const tuples = new Set<string>();
+    const tupleOf = (s: any) =>
+        [s.course_code, s.day_of_week, s.start_time, s.end_time, s.slot_type].join('|').toUpperCase();
+    // Imported-term slots first: those are what students see, so an
+    // identical legacy copy must not shadow the editable row.
+    const term = await activeOptionTerm(c);
+    if (term) {
+        const imported = await c.env.gpa_db
+            .prepare(
+                `SELECT s.id, o.program, o.semester_no AS semester, o.course_code,
+                        s.day, s.from_time, s.to_time, s.room, s.slot_type,
+                        o.theory_instructor, o.lab_instructor, p.name AS course_name,
+                        o.course_title
+                 FROM routine_option_slots s
+                 JOIN routine_options o ON o.id = s.option_id
+                 LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
+                 WHERE o.term = ? AND UPPER(o.program) = ? AND o.semester_no = ?
+                   AND UPPER(o.section_short) = ?
+                 ORDER BY o.course_code, s.day, s.from_time`,
+            )
+            .bind(term, target.program, target.semester, sectionShort(target))
+            .all()
+            .catch(() => ({ results: [] as any[] }));
+        for (const row of imported.results as any[]) {
+            const slot = {
+                id: String(row.id),
+                program: target.program,
+                semester: target.semester,
+                section: target.section,
+                courseCode: String(row.course_code).toUpperCase(),
+                courseName: row.course_name ?? row.course_title ?? row.course_code,
+                day: String(row.day).slice(0, 3),
+                start: row.from_time,
+                end: row.to_time,
+                room: row.room ?? '',
+                teacher: (String(row.slot_type).toLowerCase().includes('lab')
+                    ? row.lab_instructor || row.theory_instructor
+                    : row.theory_instructor) ?? '',
+                type: String(row.slot_type).toLowerCase().includes('lab') ? 'Lab' : 'Lecture',
+            };
+            slots.set(slot.id, slot);
+            tuples.add(tupleOf({
+                course_code: slot.courseCode, day_of_week: slot.day,
+                start_time: slot.start, end_time: slot.end, slot_type: slot.type,
+            }));
+        }
+    }
+    for (const row of legacy.results as any[]) {
+        const slot = {
+            id: String(row.id),
+            program: target.program,
+            semester: target.semester,
+            section: row.section ?? target.section,
+            courseCode: String(row.course_code).toUpperCase(),
+            courseName: row.course_name ?? row.course_code,
+            day: String(row.day_of_week).slice(0, 3),
+            start: row.start_time,
+            end: row.end_time,
+            room: row.room ?? '',
+            teacher: row.teacher_name ?? '',
+            type: String(row.slot_type).toLowerCase().includes('lab') ? 'Lab' : 'Lecture',
+        };
+        if (slots.has(slot.id)) continue;
+        const tuple = tupleOf({
+            course_code: slot.courseCode, day_of_week: slot.day,
+            start_time: slot.start, end_time: slot.end, slot_type: slot.type,
+        });
+        if (term && tuples.has(tuple)) continue;
+        slots.set(slot.id, slot);
+        tuples.add(tuple);
+    }
+    const dayOrder = (d: string) => DAYS.indexOf(d as (typeof DAYS)[number]);
+    return c.json({
+        slots: [...slots.values()].sort(
+            (a, b) => dayOrder(a.day) - dayOrder(b.day) || a.start.localeCompare(b.start),
+        ),
+    });
+});
+
+crRoutes.post('/api/studenthub/cr/slots', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const slot = parseSlotBody(await c.req.json().catch(() => ({})));
+    if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
+    if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
+    if (!(await presetCourse(c, slot.courseCode))) {
+        const known = await c.env.gpa_db
+            .prepare('SELECT id FROM routine_slots WHERE UPPER(course_code) = ? LIMIT 1')
+            .bind(slot.courseCode)
+            .first()
+            .catch(() => null);
+        if (!known) return c.json({ error: 'Unknown course code.' }, 400);
+    }
+    const id = crypto.randomUUID();
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO routine_slots
+             (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+            id, slot.target.program, slot.target.semester, storedSection(slot.target),
+            slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+        )
+        .run();
+    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
+    return c.json({ ok: true, id }, 201);
+});
+
+async function loadSlot(c: any, id: string) {
+    const legacy = await c.env.gpa_db
+        .prepare('SELECT * FROM routine_slots WHERE id = ?')
+        .bind(id)
+        .first()
+        .catch(() => null);
+    if (legacy) {
+        return {
+            legacy: true,
+            target: {
+                program: String(legacy.program).toUpperCase(),
+                semester: Number(legacy.semester),
+                section: legacy.section ?? null,
+            } as Target,
+        };
+    }
+    const imported = await c.env.gpa_db
+        .prepare(
+            `SELECT o.program, o.semester_no, o.section_short
+             FROM routine_option_slots s JOIN routine_options o ON o.id = s.option_id
+             WHERE s.id = ?`,
+        )
+        .bind(id)
+        .first()
+        .catch(() => null);
+    if (!imported) return null;
+    const program = String(imported.program).toUpperCase();
+    const semester = Number(imported.semester_no);
+    const short = String(imported.section_short).toUpperCase();
+    return {
+        legacy: false,
+        target: {
+            program,
+            semester,
+            section: short.startsWith(`${program}-`) ? short.slice(program.length + 1) : short,
+        } as Target,
+    };
+}
+
+crRoutes.put('/api/studenthub/cr/slots/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadSlot(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    const body = await c.req.json().catch(() => ({}));
+    const slot = parseSlotBody({ ...existing.target, ...body });
+    if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
+    // Moving a slot needs rights on the destination section too.
+    if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
+    if (existing.legacy) {
+        await c.env.gpa_db
+            .prepare(
+                `UPDATE routine_slots SET program = ?, semester = ?, section = ?,
+                   course_code = ?, day_of_week = ?, start_time = ?, end_time = ?,
+                   room = ?, teacher_name = ?, slot_type = ?
+                 WHERE id = ?`,
+            )
+            .bind(
+                slot.target.program, slot.target.semester, storedSection(slot.target),
+                slot.courseCode, slot.day, slot.start, slot.end, slot.room,
+                slot.teacher, slot.type, id,
+            )
+            .run();
+    }
+    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
+    return c.json({ ok: true });
+});
+
+crRoutes.delete('/api/studenthub/cr/slots/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadSlot(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    const optionSlot = await c.env.gpa_db
+        .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
+        .bind(id)
+        .first()
+        .catch(() => null);
+    await c.env.gpa_db.batch([
+        c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id),
+        c.env.gpa_db.prepare('DELETE FROM routine_option_slots WHERE id = ?').bind(id),
+    ]).catch(async () => {
+        await c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id).run();
+    });
+    if (optionSlot) {
+        try { await refreshOptionCount(c, String(optionSlot.option_id)); } catch { /* option already gone */ }
+    }
+    return c.json({ ok: true });
+});
+
+function parseExamBody(body: any) {
+    const target = parseTarget(body);
+    const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
+    const date = norm(body?.date);
+    const start = body?.start ?? body?.start_time ?? body?.startTime;
+    const end = body?.end ?? body?.end_time ?? body?.endTime;
+    if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return null;
+    if (!validTime(start) || !validTime(end) || end <= start) return null;
+    const rooms = Array.isArray(body?.rooms)
+        ? body.rooms.map((r: unknown) => norm(r)).filter(Boolean).slice(0, 10)
+        : (norm(body?.rooms)?.split(',').map((r) => r.trim()).filter(Boolean).slice(0, 10) ?? []);
+    return {
+        target,
+        courseCode,
+        date,
+        start,
+        end,
+        rooms: rooms as string[],
+        teacher: norm(body?.teacher)?.slice(0, 120) ?? '',
+        courseTitle: norm(body?.courseTitle ?? body?.course_title)?.slice(0, 160) ?? null,
+    };
+}
+
+async function activeExamTerm(c: any): Promise<string | null> {
+    const row = await c.env.gpa_db
+        .prepare('SELECT name FROM exam_terms WHERE is_active = 1')
+        .first()
+        .catch(() => null);
+    return row ? String(row.name) : null;
+}
+
+crRoutes.post('/api/studenthub/cr/exams', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const exam = parseExamBody(await c.req.json().catch(() => ({})));
+    if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
+    if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
+    const term = await activeExamTerm(c);
+    if (!term) return c.json({ error: 'No active exam term.' }, 409);
+    const course = await presetCourse(c, exam.courseCode);
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO exam_slots
+             (term, program, semester_no, section_short, course_code, course_title, teacher, date, start_time, end_time, rooms_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(term, section_short, course_code, date) DO UPDATE SET
+               program = excluded.program, semester_no = excluded.semester_no,
+               course_title = excluded.course_title, teacher = excluded.teacher,
+               start_time = excluded.start_time, end_time = excluded.end_time,
+               rooms_json = excluded.rooms_json`,
+        )
+        .bind(
+            term, exam.target.program, exam.target.semester, sectionShort(exam.target),
+            exam.courseCode, course?.name ?? exam.courseTitle ?? exam.courseCode,
+            exam.teacher, exam.date, exam.start, exam.end, JSON.stringify(exam.rooms),
+        )
+        .run();
+    return c.json({ ok: true }, 201);
+});
+
+crRoutes.put('/api/studenthub/cr/exams', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const body = await c.req.json().catch(() => ({}));
+    const exam = parseExamBody(body);
+    if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
+    if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
+    const term = await activeExamTerm(c);
+    if (!term) return c.json({ error: 'No active exam term.' }, 409);
+    const originalCode = norm(body?.originalCourseCode)?.toUpperCase() ?? exam.courseCode;
+    const originalDate = norm(body?.originalDate) ?? exam.date;
+    const course = await presetCourse(c, exam.courseCode);
+    try {
+        const result = await c.env.gpa_db
+            .prepare(
+                `UPDATE exam_slots SET course_code = ?, course_title = ?, teacher = ?,
+                   date = ?, start_time = ?, end_time = ?, rooms_json = ?
+                 WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+            )
+            .bind(
+                exam.courseCode, course?.name ?? exam.courseTitle ?? exam.courseCode,
+                exam.teacher, exam.date, exam.start, exam.end, JSON.stringify(exam.rooms),
+                term, sectionShort(exam.target), originalCode, originalDate,
+            )
+            .run();
+        if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
+    } catch (error) {
+        if (/constraint|unique/i.test(error instanceof Error ? error.message : '')) {
+            return c.json({ error: 'An exam for that course and date already exists.' }, 409);
+        }
+        throw error;
+    }
+    return c.json({ ok: true });
+});
+
+crRoutes.delete('/api/studenthub/cr/exams', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const body = await c.req.json().catch(() => ({}));
+    const target = parseTarget(body);
+    const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
+    const date = norm(body?.date);
+    if (!target || !courseCode || !date) {
+        return c.json({ error: 'Program, semester, section, course and date are required.' }, 400);
+    }
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    const term = await activeExamTerm(c);
+    if (!term) return c.json({ error: 'No active exam term.' }, 409);
+    const result = await c.env.gpa_db
+        .prepare(
+            `DELETE FROM exam_slots
+             WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+        )
+        .bind(term, sectionShort(target), courseCode, date)
+        .run();
+    if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
+    return c.json({ ok: true });
+});

@@ -8,6 +8,7 @@ import type {
   StudentHubTab,
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
+import type { CrSection } from '@shared/crSections';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
@@ -584,8 +585,8 @@ export type StudentHubTask = {
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
   place: string | null; createdBy: string; done: boolean;
 };
-export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number };
-export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean };
+export type StudentHubTaskTag = { id: number; scope: string; program?: string | null; semester?: number | null; section?: string | null; title: string; color: string; baseTitle?: string | null; deleted?: number };
+export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean; isOwner?: boolean; crSections?: CrSection[] };
 
 export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = '', slotIds: string[] = []): Promise<StudentHubTasksData> {
   const query = new URLSearchParams({ program, semester: String(semester) });
@@ -595,7 +596,7 @@ export async function fetchStudentHubTasks(program: string, semester: number, se
   try {
     const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });
     const data = await parseJsonResponse<StudentHubTasksData>(response, 'Unable to load tasks');
-    const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin) };
+    const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin), isOwner: Boolean(data.isOwner), crSections: data.crSections ?? [] };
     try { localStorage.setItem(cacheKey, JSON.stringify(normalized)); } catch { /* ignore */ }
     return normalized;
   } catch (error) {
@@ -615,3 +616,77 @@ export const createStudentHubTaskTag = (body: Record<string, unknown>) => taskRe
 
 export const updateStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'PUT', body: JSON.stringify(body) });
 export const deleteStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'DELETE', body: JSON.stringify(body) });
+
+export type { CrSection } from '@shared/crSections';
+export { canonSection, isAppointed, crSectionLabel } from '@shared/crSections';
+
+export interface CrApplication {
+  program: string; semester: number; section: string | null;
+  message: string | null; status: string; createdAt: string;
+}
+export interface CrStatus {
+  crSections: CrSection[]; isOwner: boolean; application: CrApplication | null;
+}
+
+async function crRequest<T>(path: string, init: RequestInit, fallback: string): Promise<T> {
+  const response = await fetch(path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+  return parseJsonResponse<T>(response, fallback);
+}
+
+export async function fetchCrStatus(): Promise<CrStatus> {
+  const data = await crRequest<Partial<CrStatus>>('/api/studenthub/cr/status', {}, 'Unable to load CR status');
+  return {
+    crSections: data.crSections ?? [],
+    isOwner: Boolean(data.isOwner),
+    application: data.application ?? null,
+  };
+}
+
+export const applyForCr = (message?: string) =>
+  crRequest<{ ok: boolean }>('/api/studenthub/cr/apply', {
+    method: 'POST',
+    body: JSON.stringify({ message: message?.trim() || undefined }),
+  }, 'Unable to send CR application');
+
+export interface CrSlot {
+  id: string; program: string; semester: number; section: string | null;
+  courseCode: string; courseName: string; day: string;
+  start: string; end: string; room: string; teacher: string; type: string;
+}
+export interface CrSlotInput {
+  program: string; semester: number; section: string | null;
+  courseCode: string; day: string; start: string; end: string;
+  room: string; teacher: string; type: string;
+}
+
+export async function fetchCrSlots(target: { program: string; semester: number; section: string | null }): Promise<CrSlot[]> {
+  const query = new URLSearchParams({ program: target.program, semester: String(target.semester) });
+  if (target.section) query.set('section', target.section);
+  const data = await crRequest<{ slots?: CrSlot[] }>(
+    `/api/studenthub/cr/slots?${query.toString()}`, {}, 'Unable to load section timetable',
+  );
+  return data.slots ?? [];
+}
+export const createCrSlot = (input: CrSlotInput) =>
+  crRequest<{ ok: boolean; id: string }>('/api/studenthub/cr/slots', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add class');
+export const updateCrSlot = (id: string, input: CrSlotInput) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/slots/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save class');
+export const deleteCrSlot = (id: string) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/slots/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Unable to delete class');
+
+export interface CrExamInput {
+  program: string; semester: number; section: string | null;
+  courseCode: string; date: string; start: string; end: string;
+  rooms: string[]; teacher: string;
+  originalCourseCode?: string; originalDate?: string;
+}
+export const createCrExam = (input: CrExamInput) =>
+  crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add exam');
+export const updateCrExam = (input: CrExamInput) =>
+  crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save exam');
+export const deleteCrExam = (input: { program: string; semester: number; section: string | null; courseCode: string; date: string }) =>
+  crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'DELETE', body: JSON.stringify(input) }, 'Unable to delete exam');

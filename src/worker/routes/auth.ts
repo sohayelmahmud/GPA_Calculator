@@ -37,7 +37,12 @@ async function getKnownPrograms(db: D1Database): Promise<string[]> {
              ) WHERE program IS NOT NULL AND TRIM(program) != ''`,
         )
         .all<{ program: string }>();
-    return rows.results.map((r) => r.program.trim().toUpperCase());
+    const programs = new Set(rows.results.map((r) => r.program.trim().toUpperCase()));
+    try {
+        const registry = await db.prepare('SELECT code FROM programs').all<{ code: string }>();
+        for (const row of registry.results) programs.add(row.code.trim().toUpperCase());
+    } catch { /* registry may not exist yet */ }
+    return [...programs];
 }
 
 function hasStoredPassword(passwordHash: string | null | undefined): boolean {

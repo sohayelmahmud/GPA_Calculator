@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
+import { canonSection } from '../../shared/crSections';
 
 export const routineRoutes = new Hono<AppContext>();
 
@@ -98,6 +99,21 @@ async function getActiveTerm(db: D1Database): Promise<string | null> {
     return row?.name ?? null;
 }
 
+// Registry tables (programs / program_sections) may not exist yet;
+// every read is guarded and simply adds nothing when missing.
+async function registryPrograms(db: D1Database): Promise<Array<{ code: string; semesters: number }>> {
+    try {
+        const rows = await db
+            .prepare('SELECT code, semesters FROM programs')
+            .all<{ code: string; semesters: number }>();
+        return rows.results
+            .map((row) => ({ code: row.code.trim().toUpperCase(), semesters: Number(row.semesters) || 0 }))
+            .filter((row) => row.code);
+    } catch {
+        return [];
+    }
+}
+
 async function getAvailablePrograms(db: D1Database, term: string | null): Promise<string[]> {
     const rows = await db
         .prepare(
@@ -112,7 +128,9 @@ async function getAvailablePrograms(db: D1Database, term: string | null): Promis
         )
         .bind(term, term)
         .all<{ program: string }>();
-    return rows.results.map((row) => row.program.trim().toUpperCase());
+    const programs = new Set(rows.results.map((row) => row.program.trim().toUpperCase()));
+    for (const entry of await registryPrograms(db)) programs.add(entry.code);
+    return [...programs].sort();
 }
 
 async function getAvailableSemesters(
@@ -147,7 +165,14 @@ async function getAvailableSemesters(
             )
             .bind(term, term)
             .all<{ semester: number }>();
-    return rows.results.map((row) => Number(row.semester)).filter((n) => Number.isInteger(n));
+    const semesters = new Set(
+        rows.results.map((row) => Number(row.semester)).filter((n) => Number.isInteger(n) && n > 0),
+    );
+    if (program) {
+        const entry = (await registryPrograms(db)).find((row) => row.code === program);
+        for (let n = 1; n <= (entry?.semesters ?? 0); n += 1) semesters.add(n);
+    }
+    return [...semesters].sort((a, b) => a - b);
 }
 
 async function getSectionChoices(
@@ -176,7 +201,7 @@ async function getSectionChoices(
                         : null
                 ),
             }));
-            return dropPhantomSectionChoice(choices);
+            return mergeRegistrySections(db, program, semester, choices);
         }
     }
 
@@ -189,13 +214,46 @@ async function getSectionChoices(
         )
         .bind(program, semester)
         .all<{ section: string | null }>();
-    return dropPhantomSectionChoice(legacy.results.map(({ section }) => {
+    return mergeRegistrySections(db, program, semester, legacy.results.map(({ section }) => {
         const sectionCode = section?.trim().toUpperCase() || null;
         return {
             section_short: formatSectionShort(program, semester, section),
             section_code: sectionCode,
         };
     }));
+}
+
+// Union registry sections (canonical "2B" / "1") into the choices,
+// deduped by canonical form so "B" and "2B" never both appear.
+async function mergeRegistrySections(
+    db: D1Database,
+    program: string,
+    semester: number,
+    choices: SectionRow[],
+): Promise<SectionRow[]> {
+    let merged = choices;
+    try {
+        const rows = await db
+            .prepare(
+                `SELECT section FROM program_sections
+                 WHERE UPPER(program) = ? AND semester = ? ORDER BY section`,
+            )
+            .bind(program, semester)
+            .all<{ section: string }>();
+        const known = new Set(
+            choices.map((choice) => canonSection(choice.section_code, semester)),
+        );
+        merged = [...choices];
+        for (const row of rows.results) {
+            const canon = canonSection(row.section, semester);
+            if (!canon || known.has(canon)) continue;
+            known.add(canon);
+            merged.push({ section_short: `${program}-${canon}`, section_code: canon });
+        }
+    } catch {
+        // Registry not present yet; existing choices stand.
+    }
+    return dropPhantomSectionChoice(merged);
 }
 
 // Shared (null-section) slots produce a no-section choice (e.g. BCS-2)

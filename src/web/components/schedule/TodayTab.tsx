@@ -70,6 +70,8 @@ export default function TodayTab({
   onOpenTasks,
   onToggleTask,
   isGuest,
+  needsSectionGuide = false,
+  onSetSection,
 }: {
   greeting: string;
   name?: string | null;
@@ -92,6 +94,8 @@ export default function TodayTab({
   onOpenTasks: () => void;
   onToggleTask: (task: StudentHubTask) => void;
   isGuest?: boolean;
+  needsSectionGuide?: boolean;
+  onSetSection?: () => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
@@ -276,8 +280,26 @@ export default function TodayTab({
       </section>
 
 
-      <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-      <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTasks} onToggle={onToggleTask} />
+      {needsSectionGuide ? (
+        <Card compact dense className="mt-2">
+          <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
+          <p className="mt-1 text-xs text-[#667085]">
+            Set a section first from your profile to see your timetable, exams and deadlines.
+          </p>
+          <button
+            type="button"
+            onClick={() => onSetSection?.()}
+            className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+          >
+            Set my section
+          </button>
+        </Card>
+      ) : (
+        <>
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
+          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTasks} onToggle={onToggleTask} />
+        </>
+      )}
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
 
       {restSlots.length > 0 && (

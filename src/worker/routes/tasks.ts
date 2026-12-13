@@ -1,12 +1,11 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../types';
+import { canonSection, canManageSection, getCrSections, isAppointed, isOwner } from '../cr';
 
 export const taskRoutes = new Hono<AppContext>();
 
 function isAdmin(c: any): boolean {
-  const allowed = (c.env.ADMIN_EMAILS ?? '').split(',').map((e: string) => e.trim().toLowerCase()).filter(Boolean);
-  const email = c.get('user')?.email?.toLowerCase();
-  return Boolean(email && allowed.includes(email));
+  return isOwner(c);
 }
 // Cache only the success flag, never the promise: a promise created in
 // one request must not be awaited by another (Workers forbids I/O on
@@ -35,6 +34,28 @@ function profile(c: any, body: any = {}) {
     program: (norm(body.program) ?? norm(c.req.query('program')) ?? user.program ?? '').toUpperCase() || null,
     semester: Number(body.semester ?? c.req.query('semester') ?? user.semester) || null,
     section: (norm(body.section) ?? norm(c.req.query('section')) ?? user.section ?? '').toUpperCase() || null,
+  };
+}
+// Section writes need an explicit target in the body: a CR may only
+// write to an appointed section, never wherever their profile (or a
+// query param) happens to point. The owner may fall back to profile.
+function sectionTarget(c: any, body: any) {
+  const program = norm(body?.program)?.toUpperCase();
+  const semester = Number(body?.semester);
+  if (program && Number.isInteger(semester) && semester > 0) {
+    return { program, semester, section: norm(body?.section)?.toUpperCase() ?? null };
+  }
+  return isOwner(c) ? profile(c, body) : null;
+}
+// SQL clause + binds matching one appointed section in any spelling.
+function appointedClause(entry: { program: string; semester: number; section: string }) {
+  const canon = canonSection(entry.section, entry.semester);
+  const variants = [...new Set([entry.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
+  const marks = variants.map(() => '?').join(',');
+  const single = canon === String(entry.semester);
+  return {
+    sql: `(program=? AND semester=? AND (UPPER(section) IN (${marks})${single ? ' OR section IS NULL' : ''}))`,
+    binds: [entry.program, entry.semester, ...variants],
   };
 }
 // Section may be stored as "B", "2B" or null; match every spelling.
@@ -96,32 +117,52 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const p = profile(c);
+  const crSections = await getCrSections(c);
+  const appointed = crSections.map(appointedClause);
+  const appointedSql = appointed.length ? ` OR (t.scope='section' AND (${appointed.map((a) => a.sql.replace(/program/g, 't.program').replace(/semester/g, 't.semester').replace(/section/g, 't.section')).join(' OR ')}))` : '';
+  const appointedBinds = appointed.flatMap((a) => a.binds);
+  const tagAppointedSql = appointed.length ? ` OR (scope='section' AND (${appointed.map((a) => a.sql).join(' OR ')}))` : '';
   const [rows, tags] = await Promise.all([
     c.env.gpa_db.prepare(
       `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
        LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
        WHERE (t.scope='personal' AND t.created_by=?)
-          OR (t.scope='section' AND t.program=? AND t.semester=? AND t.section IS ?)
-       ORDER BY t.due_at ASC`).bind(user.id, user.id, p.program, p.semester, p.section).all(),
+          OR (t.scope='section' AND t.created_by=?)
+          OR (t.scope='section' AND t.program=? AND t.semester=?)${appointedSql}
+       ORDER BY t.due_at ASC`).bind(user.id, user.id, user.id, p.program, p.semester, ...appointedBinds).all(),
     c.env.gpa_db.prepare(
-      `SELECT id,scope,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
-       OR (scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)) ORDER BY title`)
-      .bind(user.id, p.program, p.semester, p.section).all(),
+      `SELECT id,scope,program,semester,section,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
+       OR (scope='section' AND program=? AND semester=?)${tagAppointedSql} ORDER BY title`)
+      .bind(user.id, p.program, p.semester, ...appointedBinds).all(),
   ]);
+  const profileMatch = (r: any) =>
+    String(r.program ?? '').toUpperCase() === p.program && Number(r.semester) === p.semester
+    && canonSection(r.section, r.semester) === canonSection(p.section, p.semester);
+  const appointedMatch = (r: any) => isAppointed(crSections, r.program, r.semester, r.section);
+  const sectionRows = (rows.results as any[]).filter((r) =>
+    r.scope !== 'section' || r.created_by === user.id || isAdmin(c) || profileMatch(r) || appointedMatch(r));
+  const visibleTags = (tags.results as any[]).filter((t) => {
+    if (t.scope !== 'section') return true;
+    // Whole-semester tags (section null) belong to every section in it.
+    const wholeSemester = !t.section
+      && ((String(t.program ?? '').toUpperCase() === p.program && Number(t.semester) === p.semester)
+        || crSections.some((e) => e.program === String(t.program ?? '').toUpperCase() && e.semester === Number(t.semester)));
+    return wholeSemester || profileMatch(t) || appointedMatch(t);
+  });
   // Course section tasks: only students whose visible schedule
   // (overrides/dropped/added applied client-side) contains a CR slot.
-  // No-course section tasks: whole same section. Admin/creator always
-  // see theirs for CRUD. Legacy course tasks (no slot ids stored yet)
-  // stay section-visible until edited.
+  // No-course section tasks: whole same section. Owner/creator and
+  // the section's CR always see theirs for CRUD. Legacy course tasks
+  // (no slot ids stored yet) stay section-visible until edited.
   const mySlots = new Set((c.req.query('slotIds') ?? '').split(',').map((s: string) => s.trim()).filter(Boolean));
-  const visibleRows = (rows.results as any[]).filter((r) => {
+  const visibleRows = sectionRows.filter((r) => {
     if (r.scope !== 'section' || !r.course_code) return true;
-    if (isAdmin(c) || r.created_by === user.id) return true;
+    if (isAdmin(c) || r.created_by === user.id || appointedMatch(r)) return true;
     const ids = parseSlotIds(r.slot_ids_json);
     if (ids === null) return true;
     return ids.some((id) => mySlots.has(id));
   });
-  return c.json({ tasks: visibleRows.map(mapTask), tags: tags.results, isAdmin: isAdmin(c) });
+  return c.json({ tasks: visibleRows.map(mapTask), tags: visibleTags, isAdmin: isAdmin(c), isOwner: isOwner(c), crSections });
 });
 
 taskRoutes.post('/api/studenthub/tasks', async (c) => {
@@ -129,9 +170,10 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   await ensure(c);
   const body = await c.req.json().catch(() => ({}));
   const v = clean(body); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
-  if (v.scope === 'section' && !isAdmin(c)) return c.json({ error: 'Only verified CR/owner can create section tasks' }, 403);
-  const p = profile(c, body);
-  if (v.scope === 'section' && (!p.program || !p.semester)) return c.json({ error: 'Program and semester required' }, 400);
+  const target = v.scope === 'section' ? sectionTarget(c, body) : null;
+  if (v.scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
+  const p = target ?? profile(c, body);
+  if (v.scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tasks for that section' }, 403);
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
   const r = await c.env.gpa_db.prepare(
     `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -147,19 +189,23 @@ async function visible(c: any, id: number) {
     return t;
   });
 }
-function canEdit(c: any, t: any) { return t.scope === 'personal' ? t.created_by === c.get('user').id : isAdmin(c); }
+async function canEdit(c: any, t: any) {
+  return t.scope === 'personal'
+    ? t.created_by === c.get('user').id
+    : canManageSection(c, t.program, t.semester, t.section);
+}
 
 taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
-  if (!canEdit(c, t)) return c.json({ error: 'Forbidden' }, 403);
+  if (!(await canEdit(c, t))) return c.json({ error: 'Forbidden' }, 403);
   const body = await c.req.json().catch(() => ({}));
   const v = clean({ ...body, scope: t.scope }); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
   const slotIds = t.scope === 'section' && v.courseCode
     ? await slotIdsForCourse(c, { program: t.program, semester: t.semester, section: t.section }, v.courseCode) : null;
   await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place, t.id).run();
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, t.id).run();
   return c.json({ ok: true });
 });
 
@@ -167,7 +213,7 @@ taskRoutes.delete('/api/studenthub/tasks/:id', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
-  if (!canEdit(c, t)) return c.json({ error: 'Forbidden' }, 403);
+  if (!(await canEdit(c, t))) return c.json({ error: 'Forbidden' }, 403);
   await c.env.gpa_db.batch([
     c.env.gpa_db.prepare('DELETE FROM task_done WHERE task_id=?').bind(t.id),
     c.env.gpa_db.prepare('DELETE FROM tasks WHERE id=?').bind(t.id),
@@ -193,11 +239,13 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   await ensure(c);
   const body = await c.req.json().catch(() => ({}));
   const scope = body.scope === 'section' ? 'section' : 'personal';
-  if (scope === 'section' && !isAdmin(c)) return c.json({ error: 'Only verified CR/owner can create section tags' }, 403);
   const title = norm(body.title)?.slice(0, 40);
   const color = /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
   if (!title || !color) return c.json({ error: 'Tag title and color required' }, 400);
-  const p = profile(c, body);
+  const target = scope === 'section' ? sectionTarget(c, body) : null;
+  if (scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
+  const p = target ?? profile(c, body);
+  if (scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tags for that section' }, 403);
   await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_tags (scope,program,semester,section,title,color,created_by) VALUES (?,?,?,?,?,?,?)')
     .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id).run();
   return c.json({ ok: true }, 201);
@@ -207,7 +255,12 @@ const PRIORITY_TITLES = ['high', 'mid', 'low'];
 async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitle: string, next: { title: string; color: string } | null) {
   const rows = scope === 'personal'
     ? await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='personal' AND created_by=?").bind(userId).all()
-    : await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)").bind(p.program, p.semester, p.section).all();
+    : await (async () => {
+        const canon = canonSection(p.section, p.semester);
+        const variants = [...new Set([p.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
+        const marks = variants.map(() => '?').join(',');
+        return c.env.gpa_db.prepare(`SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='section' AND program=? AND semester=? AND (${variants.length ? `UPPER(section) IN (${marks}) OR ` : ''}section IS NULL)`).bind(p.program, p.semester, ...variants).all();
+      })();
   const updates: any[] = [];
   for (const r of rows.results as any[]) {
     let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
@@ -223,22 +276,33 @@ async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitl
 }
 async function upsertTag(c: any, body: any, remove: boolean) {
   const user = c.get('user');
-  const scope = body.scope === 'section' ? 'section' : 'personal';
-  if (scope === 'section' && !isAdmin(c)) return { error: 'Only verified CR/owner can edit section tags', status: 403 };
+  let scope = body.scope === 'section' ? 'section' : 'personal';
   const baseTitle = norm(body.baseTitle ?? body.base_title)?.slice(0, 40) || null;
   const id = Number(body.id) || null;
   const title = norm(body.title)?.slice(0, 40);
   const color = /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
   if (!remove && (!title || !color)) return { error: 'Tag title and color required', status: 400 };
   if (PRIORITY_TITLES.includes((baseTitle || title || '').toLowerCase())) return { error: 'Priority tags are fixed', status: 400 };
-  const p = profile(c, body);
+  let p: any = scope === 'section' ? sectionTarget(c, body) : profile(c, body);
   let existing: any = null;
   if (id) existing = await c.env.gpa_db.prepare('SELECT * FROM task_tags WHERE id=?').bind(id).first();
   else if (baseTitle) existing = scope === 'personal'
     ? await c.env.gpa_db.prepare("SELECT * FROM task_tags WHERE scope='personal' AND created_by=? AND lower(base_title)=lower(?)").bind(user.id, baseTitle).first()
-    : await c.env.gpa_db.prepare("SELECT * FROM task_tags WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL) AND lower(base_title)=lower(?)").bind(p.program, p.semester, p.section, baseTitle).first();
+    : p ? await c.env.gpa_db.prepare("SELECT * FROM task_tags WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL) AND lower(base_title)=lower(?)").bind(p.program, p.semester, p.section, baseTitle).first() : null;
   if (existing && existing.scope === 'personal' && existing.created_by !== user.id) return { error: 'Forbidden', status: 403 };
-  if (existing && existing.scope === 'section' && !isAdmin(c)) return { error: 'Forbidden', status: 403 };
+  if (existing) {
+    scope = existing.scope;
+    if (existing.scope === 'section') {
+      // Authorize against the tag's own section. A whole-semester
+      // tag (section null) only matches an appointment covering the
+      // whole semester, otherwise it is owner-only.
+      if (!(await canManageSection(c, existing.program, existing.semester, existing.section))) return { error: 'Forbidden', status: 403 };
+      p = { program: existing.program, semester: existing.semester, section: existing.section };
+    }
+  } else if (scope === 'section') {
+    if (!p || !p.program || !p.semester) return { error: 'Section target required', status: 400 };
+    if (!(await canManageSection(c, p.program, p.semester, p.section))) return { error: 'Forbidden', status: 403 };
+  }
   const oldTitle = existing?.title || baseTitle || title;
   if (remove) {
     if (existing?.base_title || baseTitle) {

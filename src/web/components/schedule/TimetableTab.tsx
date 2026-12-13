@@ -183,6 +183,8 @@ export default function TimetableTab({
   onRestoreRoutineGroup,
   onResetRoutine,
   openAddSignal,
+  needsSectionGuide = false,
+  onSetSection,
 }: {
   today: string;
   todayDay: string;
@@ -198,6 +200,8 @@ export default function TimetableTab({
   onRestoreRoutineGroup: (courseCode: string) => Promise<void>;
   onResetRoutine: () => Promise<void>;
   openAddSignal?: number;
+  needsSectionGuide?: boolean;
+  onSetSection?: () => void;
 }) {
   const [selectedDay, setSelectedDay] = useState<string>(() =>
     isValidWeekDay(todayDay) ? todayDay : studentHubWeekDays[0],
@@ -530,10 +534,21 @@ export default function TimetableTab({
             <Icon name="calendar" className="h-5 w-5" />
           </div>
           <EmptyState>
-            {program && semester
-              ? `No timetable configured for ${program} Semester ${semester}.`
-              : 'No timetable configured yet. Set your programme and semester to see your classes.'}
+            {needsSectionGuide
+              ? 'Set a section first from your profile to see your timetable, exams and deadlines.'
+              : program && semester
+                ? `No timetable configured for ${program} Semester ${semester}.`
+                : 'No timetable configured yet. Set your programme and semester to see your classes.'}
           </EmptyState>
+          {needsSectionGuide && (
+            <button
+              type="button"
+              onClick={() => onSetSection?.()}
+              className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              Set my section
+            </button>
+          )}
         </Card>
       ) : selectedSlots.length ? (
         <div className="space-y-2">
