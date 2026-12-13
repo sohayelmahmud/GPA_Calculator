@@ -366,7 +366,7 @@ export default function PapersPage({
           {(view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent).length ? (
             <PaperRow grid papers={view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
           ) : (
-            <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the star on a paper.</p>
+            <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the bookmark on a paper.</p>
           )}
         </section>
       )}
