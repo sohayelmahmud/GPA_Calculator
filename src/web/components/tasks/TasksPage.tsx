@@ -243,15 +243,15 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
               <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-4 transition-all duration-300">
                 <p className="text-sm text-[#667085]">Select time</p>
                 <div className="mt-2 flex items-stretch gap-2">
-                  <button type="button" onClick={()=>setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='hour'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(h12)}</button>
+                  {timeMode==='keys' ? <input autoFocus type="number" min={1} max={12} value={h12} onFocus={()=>setDialPart('hour')} onChange={e=>setTime(Math.min(12,Math.max(1,Number(e.target.value)||1)),minute,ampm)} className="w-full flex-1 rounded-2xl bg-red-100 py-3 text-center text-4xl font-bold text-red-600 outline-none" /> : <button type="button" onClick={()=>setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='hour'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(h12)}</button>}
                   <span className="self-center text-3xl font-bold">:</span>
-                  <button type="button" onClick={()=>setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='minute'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(minute)}</button>
+                  {timeMode==='keys' ? <input type="number" min={0} max={59} value={minute} onFocus={()=>setDialPart('minute')} onChange={e=>setTime(h12,Math.min(59,Math.max(0,Number(e.target.value)||0)),ampm)} className="w-full flex-1 rounded-2xl bg-[#eef0ec] py-3 text-center text-4xl font-bold text-[#172235] outline-none focus:bg-red-100 focus:text-red-600" /> : <button type="button" onClick={()=>setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='minute'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(minute)}</button>}
                   <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
                     {(['AM','PM'] as const).map(ap=><button key={ap} type="button" onClick={()=>setTime(h12,minute,ap)} className={`flex-1 px-3 text-sm font-bold ${ampm===ap?'bg-[#e44332] text-white':'text-[#475467]'}`} style={{minHeight:0}}>{ap}</button>)}
                   </div>
                 </div>
-                <div className="relative mx-auto mt-4 h-64 w-64 transition-all duration-300" key={timeMode}>
-                  {timeMode==='dial' ? <>
+                <div className={`relative mx-auto w-64 overflow-hidden transition-all duration-300 ${timeMode==='dial'?'mt-4 h-64 opacity-100':'mt-0 h-0 opacity-0'}`} key={timeMode}>
+                  {timeMode==='dial' && <>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
                     {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
                       <button key={v} type="button" onClick={()=>{if(dialPart==='hour'){setTime(v,minute,ampm);setDialPart('minute');}else setTime(h12,v,ampm);}}
