@@ -885,7 +885,7 @@ export default function StudentHub({
           onDeleteTag={async (tag) => { await deleteStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks(); }}
         />
       )}
-      {activeTab === 'Explore' && <ExploreTab />}
+      {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => setActiveTab('Tasks')} />}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={() => setOpenPaper(null)} />}
       {activeTab === 'You' && (
         <YouTab
