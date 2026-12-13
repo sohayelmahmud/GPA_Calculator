@@ -57,11 +57,11 @@ function Portion({ title, tasks, courses, onToggle }: { title: string; tasks: St
       <h3 className="text-sm font-bold text-[#172235]">{title}</h3>
       {today.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
-        {today.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} />)}
+        {today.map((t, i) => <div key={t.id}>{i > 0 && <div className="mx-3 border-t border-[#d7e0f2]/70" />}<TaskEntry task={t} courses={courses} onToggle={onToggle} /></div>)}
       </>}
       {upcoming.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
-        {upcoming.slice(0, 3).map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} />)}
+        {upcoming.slice(0, 3).map((t, i) => <div key={t.id}>{i > 0 && <div className="mx-3 border-t border-[#d7e0f2]/70" />}<TaskEntry task={t} courses={courses} onToggle={onToggle} /></div>)}
       </>}
     </div>
   );
