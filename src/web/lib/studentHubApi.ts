@@ -420,6 +420,8 @@ export async function resetRoutineOverrides(
 ): Promise<void> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
+  const cacheKey = `studenthub_exams_${query.toString()}`;
+  try {
   const response = await fetch(`/api/studenthub/routine-overrides?${query.toString()}`, {
     method: 'DELETE',
     credentials: 'include',
@@ -505,6 +507,8 @@ export async function fetchStudentHubExams(
 ): Promise<StudentHubExam[]> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
+  const cacheKey = `studenthub_exams_${query.toString()}`;
+  try {
   let response = await fetch(`/api/studenthub/exams?${query.toString()}`);
   if (response.status >= 500) {
     await new Promise((resolve) => setTimeout(resolve, 800));
@@ -514,7 +518,12 @@ export async function fetchStudentHubExams(
     response,
     'Unable to load exam datesheet',
   );
+  try { localStorage.setItem(cacheKey, JSON.stringify(result.exams ?? [])); } catch { /* ignore */ }
   return result.exams ?? [];
+  } catch (error) {
+    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached) as StudentHubExam[]; } catch { /* ignore */ }
+    throw error;
+  }
 }
 
 export type StudentHubPaper = {
@@ -533,6 +542,8 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
   allCourses: StudentHubPaperCourse[];
 }> {
   const query = new URLSearchParams({ codes: codes.join(',') });
+  const cacheKey = `studenthub_papers_${codes.slice().sort().join(',')}`;
+  try {
   let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
   if (response.status >= 500) {
     await new Promise((resolve) => setTimeout(resolve, 800));
@@ -542,5 +553,11 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
     papers?: StudentHubPaper[];
     allCourses?: StudentHubPaperCourse[];
   }>(response, 'Unable to load past papers');
-  return { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
+  const data = { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
+  try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch { /* ignore */ }
+  return data;
+  } catch (error) {
+    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached); } catch { /* ignore */ }
+    throw error;
+  }
 }
