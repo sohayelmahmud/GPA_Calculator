@@ -3,13 +3,13 @@ import SheetDialog from './SheetDialog';
 import { Icon } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
 
-const tabChoices: Array<{ name: StudentHubTab; icon: string; detail: string; required?: boolean }> = [
-  { name: 'Today', icon: 'sun', detail: 'Your daily overview', required: true },
-  { name: 'Timetable', icon: 'calendar', detail: 'Weekly class schedule' },
-  { name: 'Tasks', icon: 'check', detail: 'Deadlines and personal tasks' },
-  { name: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals' },
-  { name: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
-  { name: 'You', icon: 'user', detail: 'Profile and settings', required: true },
+const tabChoices: Array<{ name: StudentHubTab; label: string; icon: string; detail: string; required?: boolean }> = [
+  { name: 'Today', label: 'Home', icon: 'home', detail: 'Your daily overview', required: true },
+  { name: 'Timetable', label: 'Timetable', icon: 'calendar', detail: 'Weekly class schedule' },
+  { name: 'Tasks', label: 'Tasks', icon: 'check', detail: 'Deadlines and personal tasks' },
+  { name: 'Papers', label: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals' },
+  { name: 'Explore', label: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
+  { name: 'You', label: 'You', icon: 'user', detail: 'Profile and settings', required: true },
 ];
 
 export default function TabBarCustomizerSheet({
@@ -47,7 +47,7 @@ export default function TabBarCustomizerSheet({
   return (
     <SheetDialog title="Tab bar" description="Customize the tabs at the bottom of your screen." onClose={onClose}>
       <div className="space-y-2">
-        {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, icon, detail, required }) => (
+        {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, label, icon, detail, required }) => (
           <label
             key={name}
             style={(() => {
@@ -64,12 +64,12 @@ export default function TabBarCustomizerSheet({
               <Icon name={icon} className="h-4 w-4" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-[#172235]">{name}</span>
+              <span className="block text-sm font-semibold text-[#172235]">{label}</span>
               <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
             </span>
             {!required && (
               <span
-                role="button" aria-label={`Drag to rearrange ${name}`}
+                role="button" aria-label={`Drag to rearrange ${label}`}
                 className={`flex h-10 w-8 shrink-0 touch-none items-center justify-center text-[#98a2b3] ${dragging === name ? 'text-[#16336d]' : ''}`}
                 onPointerDown={(e) => { e.preventDefault(); dragRef.current = { name, startY: e.clientY }; setDragging(name); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
                 onPointerMove={(e) => onDragMove(e.clientY)}
@@ -91,13 +91,13 @@ export default function TabBarCustomizerSheet({
                   return next;
                 });
               }}
-              aria-label={`${required ? 'Required tab' : 'Show'} ${name}`}
+              aria-label={`${required ? 'Required tab' : 'Show'} ${label}`}
               className="h-4 w-4 rounded-md border-[#cfd5cc] accent-[#16336d] disabled:opacity-70"
             />
           </label>
         ))}
       </div>
-      <p className="mt-3 text-xs text-[#667085]">Today and You stay visible so your home and settings are always one tap away.</p>
+      <p className="mt-3 text-xs text-[#667085]">Home and You stay visible so your home and settings are always one tap away.</p>
       <button
         type="button"
         onClick={() => {

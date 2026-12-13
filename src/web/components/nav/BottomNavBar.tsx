@@ -1,13 +1,13 @@
 import { Icon } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
 
-const tabs: { name: StudentHubTab; icon: string }[] = [
-  { name: 'Today', icon: 'sun' },
-  { name: 'Timetable', icon: 'calendar' },
-  { name: 'Tasks', icon: 'check' },
-  { name: 'Papers', icon: 'book' },
-  { name: 'Explore', icon: 'compass' },
-  { name: 'You', icon: 'user' },
+const tabs: { name: StudentHubTab; label: string; icon: string }[] = [
+  { name: 'Today', label: 'Home', icon: 'home' },
+  { name: 'Timetable', label: 'Timetable', icon: 'calendar' },
+  { name: 'Tasks', label: 'Tasks', icon: 'check' },
+  { name: 'Papers', label: 'Papers', icon: 'book' },
+  { name: 'Explore', label: 'Explore', icon: 'compass' },
+  { name: 'You', label: 'You', icon: 'user' },
 ];
 
 export default function BottomNavBar({
@@ -29,7 +29,7 @@ export default function BottomNavBar({
         <span aria-hidden className="nav-slider pointer-events-none absolute top-1.5 bottom-1.5 rounded-[10px] bg-[#e7ebf2]"
           style={{ left: '6px', width: `calc((100% - 12px) / ${tabsToShow.length})`, transform: `translateX(${activeIndex * 100}%)`, transition: 'transform 300ms ease-out' }} />
       )}
-      {tabsToShow.map((name) => tabs.find((tab) => tab.name === name)!).filter(Boolean).map(({ name, icon }) => {
+      {tabsToShow.map((name) => tabs.find((tab) => tab.name === name)!).filter(Boolean).map(({ name, label, icon }) => {
         const selected = activeTab === name;
         return (
           <button
@@ -46,7 +46,7 @@ export default function BottomNavBar({
             ) : (
               <Icon name={icon} className="h-[17px] w-[17px]" />
             )}
-            {name}
+            {label}
           </button>
         );
       })}
