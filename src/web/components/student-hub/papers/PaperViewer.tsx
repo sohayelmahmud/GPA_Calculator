@@ -128,14 +128,14 @@ export default function PaperViewer({
 
       <div className="relative min-h-0 flex-1 overflow-auto px-2 py-2 pb-20">
         {status === 'ready' && (
-          <div className="pointer-events-none sticky top-1 z-10 mb-2 flex justify-end pr-1">
-            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 p-1 shadow-[0_4px_16px_rgba(15,23,42,0.1)] backdrop-blur-md">
+          <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+64px)] right-4 z-20 flex justify-end">
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 px-1 py-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.12)] backdrop-blur-md">
               <button
                 type="button"
                 onClick={zoomOut}
                 disabled={zoom <= 0.75}
                 aria-label="Zoom out"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 −
               </button>
@@ -143,7 +143,7 @@ export default function PaperViewer({
                 type="button"
                 onClick={() => setZoom(1)}
                 title="Reset zoom"
-                className="min-w-[46px] px-1.5 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
+                className="!h-7 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -152,13 +152,15 @@ export default function PaperViewer({
                 onClick={zoomIn}
                 disabled={zoom >= 2.5}
                 aria-label="Zoom in"
-                className="flex h-7 w-7 items-center justify-center rounded-full text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 +
               </button>
             </div>
           </div>
         )}
+
+
 
         <div
           ref={containerRef}
