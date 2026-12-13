@@ -142,7 +142,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
   const list = papers.filter((p) => normalizeType(p.type) === active).sort((a, b) => termRank(b.term) - termRank(a.term));
   return (
     <div className="py-1.5">
-      {available.length > 1 && <div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">}
+      {available.length > 1 && (<div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">
         {available.map((type) => {
           const n = papers.filter((p) => normalizeType(p.type) === type).length;
           return (
@@ -153,7 +153,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
             </button>
           );
         })}
-      </div>}
+      </div>)}
       <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
