@@ -43,7 +43,7 @@ function getClashDetails(
   excludedCourseCode = '',
 ): ClashDetail[] {
   const hybridCodes = new Set(['HUM120', 'HUM162']);
-  if (hybridCodes.has(option.courseCode.toUpperCase())) return [];
+  if (hybridCodes.has(option.courseCode.toUpperCase()) || option.theoryInstructor?.trim().toUpperCase() === 'HYBRID' || option.labInstructor?.trim().toUpperCase() === 'HYBRID') return [];
   const otherSlots = slots.filter(
     (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase()
       && !hybridCodes.has(slot.course_code.toUpperCase())
