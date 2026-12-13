@@ -146,7 +146,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to see section deadlines and add personal tasks.</p></Card>}
       {view === 'section' && !isAdmin && canUse && <p className="mt-3 text-xs text-[#667085]">Section tasks are added by verified CR/owner. You can mark your own done.</p>}
       {draft && formOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto p-4" style={{background:'linear-gradient(180deg,#c7dbfb,#eef1ea 55%,#fadfc2)'}} onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
+        <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
         <div className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
           <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${draft.scope} task`}</h2>
           <div className="mt-3 space-y-3">
