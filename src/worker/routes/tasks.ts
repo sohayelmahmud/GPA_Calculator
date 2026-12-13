@@ -14,7 +14,7 @@ async function ensure(c: any) {
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`),
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`),
   ]);
-  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -58,7 +58,7 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
         OR (t.scope='section' AND t.program=? AND t.semester=? AND (t.section=? OR t.section IS NULL))
      ORDER BY t.due_at ASC`).bind(user.id, user.id, p.program, p.semester, p.section).all();
   const tags = await c.env.gpa_db.prepare(
-    `SELECT id,scope,title,color FROM task_tags WHERE (scope='personal' AND created_by=?)
+    `SELECT id,scope,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
      OR (scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)) ORDER BY title`)
     .bind(user.id, p.program, p.semester, p.section).all();
   return c.json({ tasks: rows.results.map(mapTask), tags: tags.results, isAdmin: isAdmin(c) });
@@ -138,4 +138,72 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_tags (scope,program,semester,section,title,color,created_by) VALUES (?,?,?,?,?,?,?)')
     .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id).run();
   return c.json({ ok: true }, 201);
+});
+
+const PRIORITY_TITLES = ['high', 'mid', 'low'];
+async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitle: string, next: { title: string; color: string } | null) {
+  const rows = scope === 'personal'
+    ? await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='personal' AND created_by=?").bind(userId).all()
+    : await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)").bind(p.program, p.semester, p.section).all();
+  for (const r of rows.results as any[]) {
+    let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
+    if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
+    if (!tags.some((x) => String(x.title).toLowerCase() === oldTitle.toLowerCase())) continue;
+    const updated = next
+      ? tags.map((x) => String(x.title).toLowerCase() === oldTitle.toLowerCase() ? { ...x, title: next.title, color: next.color } : x)
+      : tags.filter((x) => String(x.title).toLowerCase() !== oldTitle.toLowerCase());
+    await c.env.gpa_db.prepare('UPDATE tasks SET tag=?,tag_color=?,tags_json=? WHERE id=?')
+      .bind(updated[0]?.title || '', updated[0]?.color || '#16336d', JSON.stringify(updated), r.id).run();
+  }
+}
+async function upsertTag(c: any, body: any, remove: boolean) {
+  const user = c.get('user');
+  const scope = body.scope === 'section' ? 'section' : 'personal';
+  if (scope === 'section' && !isAdmin(c)) return { error: 'Only verified CR/owner can edit section tags', status: 403 };
+  const baseTitle = norm(body.baseTitle ?? body.base_title)?.slice(0, 40) || null;
+  const id = Number(body.id) || null;
+  const title = norm(body.title)?.slice(0, 40);
+  const color = /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
+  if (!remove && (!title || !color)) return { error: 'Tag title and color required', status: 400 };
+  if (PRIORITY_TITLES.includes((baseTitle || title || '').toLowerCase())) return { error: 'Priority tags are fixed', status: 400 };
+  const p = profile(c, body);
+  let existing: any = null;
+  if (id) existing = await c.env.gpa_db.prepare('SELECT * FROM task_tags WHERE id=?').bind(id).first();
+  else if (baseTitle) existing = scope === 'personal'
+    ? await c.env.gpa_db.prepare("SELECT * FROM task_tags WHERE scope='personal' AND created_by=? AND lower(base_title)=lower(?)").bind(user.id, baseTitle).first()
+    : await c.env.gpa_db.prepare("SELECT * FROM task_tags WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL) AND lower(base_title)=lower(?)").bind(p.program, p.semester, p.section, baseTitle).first();
+  if (existing && existing.scope === 'personal' && existing.created_by !== user.id) return { error: 'Forbidden', status: 403 };
+  if (existing && existing.scope === 'section' && !isAdmin(c)) return { error: 'Forbidden', status: 403 };
+  const oldTitle = existing?.title || baseTitle || title;
+  if (remove) {
+    if (existing?.base_title || baseTitle) {
+      if (existing) await c.env.gpa_db.prepare('UPDATE task_tags SET deleted=1 WHERE id=?').bind(existing.id).run();
+      else await c.env.gpa_db.prepare('INSERT INTO task_tags (scope,program,semester,section,title,color,created_by,base_title,deleted) VALUES (?,?,?,?,?,?,?,?,1)')
+        .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, baseTitle, color || '#16336d', user.id, baseTitle).run();
+    } else if (existing) {
+      await c.env.gpa_db.prepare('DELETE FROM task_tags WHERE id=?').bind(existing.id).run();
+    } else return { error: 'Not found', status: 404 };
+    if (oldTitle) await retagTasks(c, scope, p, user.id, oldTitle, null);
+    return { ok: true };
+  }
+  if (existing) {
+    await c.env.gpa_db.prepare('UPDATE task_tags SET title=?,color=?,deleted=0 WHERE id=?').bind(title, color, existing.id).run();
+  } else {
+    await c.env.gpa_db.prepare('INSERT INTO task_tags (scope,program,semester,section,title,color,created_by,base_title,deleted) VALUES (?,?,?,?,?,?,?,?,0)')
+      .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id, baseTitle).run();
+  }
+  if (oldTitle && title) await retagTasks(c, scope, p, user.id, oldTitle, { title, color: color! });
+  return { ok: true };
+}
+taskRoutes.put('/api/studenthub/tasks/tags', async (c) => {
+  const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
+  await ensure(c);
+  const r: any = await upsertTag(c, await c.req.json().catch(() => ({})), false);
+  return r.error ? c.json({ error: r.error }, r.status) : c.json({ ok: true });
+});
+taskRoutes.delete('/api/studenthub/tasks/tags', async (c) => {
+  const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
+  await ensure(c);
+  const r: any = await upsertTag(c, await c.req.json().catch(() => ({})), true);
+  return r.error ? c.json({ error: r.error }, r.status) : c.json({ ok: true });
 });

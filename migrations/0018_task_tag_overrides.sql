@@ -1,0 +1,2 @@
+ALTER TABLE task_tags ADD COLUMN base_title TEXT;
+ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0;
