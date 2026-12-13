@@ -78,7 +78,7 @@ export default function PaperViewer({
   };
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#eceee9] paper-viewer">
+    <div className="paper-viewer fixed inset-y-0 left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 flex-col bg-[#eceee9]">
       <header className="flex items-center gap-2 border-b border-[#e7e8e3] bg-white px-3 py-2 pt-[calc(env(safe-area-inset-top)+8px)]">
         <button
           type="button"

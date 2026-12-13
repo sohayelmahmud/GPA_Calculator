@@ -142,7 +142,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
   const list = papers.filter((p) => normalizeType(p.type) === active).sort((a, b) => termRank(b.term) - termRank(a.term));
   return (
     <div className="py-1.5">
-      <div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">
+      {available.length > 1 && <div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">}
         {available.map((type) => {
           const n = papers.filter((p) => normalizeType(p.type) === type).length;
           return (
@@ -153,7 +153,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
             </button>
           );
         })}
-      </div>
+      </div>}
       <PaperRow grid papers={list} onOpen={onOpen} bookmarks={bookmarks} onBookmark={onBookmark} pageCounts={pageCounts} />
     </div>
   );
@@ -357,7 +357,7 @@ export default function PapersPage({
           )}
         </div>
       </header>
-      {toast && <p className="mb-3 rounded-full bg-[#172235] px-3 py-2 text-center text-xs font-semibold text-white">{toast}</p>}
+      {toast && <p className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">{toast}</p>}
       {uploadMsg && <p className="mb-3 rounded-md bg-[#f2f6fd] px-3 py-2 text-xs text-[#344054]">{uploadMsg}</p>}
 
       {view !== 'courses' && (
