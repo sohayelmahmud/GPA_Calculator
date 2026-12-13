@@ -69,6 +69,7 @@ export default function TodayTab({
   tasks,
   onOpenTasks,
   onToggleTask,
+  isGuest,
 }: {
   greeting: string;
   name?: string | null;
@@ -90,6 +91,7 @@ export default function TodayTab({
   tasks: StudentHubTask[];
   onOpenTasks: () => void;
   onToggleTask: (task: StudentHubTask) => void;
+  isGuest?: boolean;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
@@ -182,6 +184,14 @@ export default function TodayTab({
           >
             <Icon name="bell" className="h-[22px] w-[22px]" />
           </button>
+          {isGuest && (
+            <Link
+              to="/auth"
+              className="flex h-9 items-center rounded-full bg-[#16336d] px-3.5 text-xs font-bold text-white"
+            >
+              Sign in
+            </Link>
+          )}
         </div>
       </header>
 

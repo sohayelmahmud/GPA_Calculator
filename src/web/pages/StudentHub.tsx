@@ -9,6 +9,7 @@ import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/
 import TasksPage from '@/components/tasks/TasksPage';
 import PaperViewer from '@/components/papers/PaperViewer';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
+import OnboardingTour from '@/components/onboarding/OnboardingTour';
 import TimetableTab from '@/components/schedule/TimetableTab';
 import TodayTab from '@/components/schedule/TodayTab';
 import YouTab from '@/components/you/YouTab';
@@ -782,6 +783,7 @@ export default function StudentHub({
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
+      <OnboardingTour isGuest={!user} />
       {activeTab === 'Today' && (
         <TodayTab
           greeting={greeting}
@@ -826,6 +828,7 @@ export default function StudentHub({
           tasks={tasks}
           onOpenTasks={() => setActiveTab('Tasks')}
           onToggleTask={(task) => void toggleTask(task)}
+          isGuest={!user}
         />
       )}
       {activeTab === 'Timetable' && (
