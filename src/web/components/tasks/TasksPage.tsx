@@ -39,6 +39,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [timeMode, setTimeMode] = useState<'dial'|'keys'>('dial');
+  const [timeBefore, setTimeBefore] = useState<string | null>(null);
   const [dialPart, setDialPart] = useState<'hour'|'minute'>('hour');
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(()=>{ if(openPanel) panelRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}); },[openPanel]);
@@ -206,7 +207,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                 className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='date'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Date · {new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
               </button>
-              <button type="button" onClick={() => setOpenPanel(openPanel === 'time' ? null : 'time')}
+              <button type="button" onClick={() => { if (openPanel === 'time') setOpenPanel(null); else { setTimeBefore(draft.time); setOpenPanel('time'); } }}
                 className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='time'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Time · {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
               </button>
@@ -273,11 +274,17 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
                   </>)}
                 </div>
-                <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="mt-2 flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
-                  {timeMode==='dial'
-                    ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
-                    : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
-                </button>
+                <div className="mt-2 flex items-center justify-between">
+                  <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
+                    {timeMode==='dial'
+                      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
+                      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
+                  </button>
+                  <div className="flex items-center gap-5">
+                    <button type="button" onClick={()=>{ if(timeBefore) setDraft({...draft,time:timeBefore}); setOpenPanel(null); }} className="text-sm font-bold text-red-600" style={{minHeight:0}}>Cancel</button>
+                    <button type="button" onClick={()=>setOpenPanel(null)} className="text-sm font-bold text-green-600" style={{minHeight:0}}>Ok</button>
+                  </div>
+                </div>
               </div>);})()}
             <input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Portal / Class / MS Teams / Print"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
