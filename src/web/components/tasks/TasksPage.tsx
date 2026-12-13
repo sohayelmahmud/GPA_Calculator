@@ -251,7 +251,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                   </div>
                 </div>
                 <div className={`relative mx-auto w-64 overflow-hidden transition-all duration-300 ${timeMode==='dial'?'mt-4 h-64 opacity-100':'mt-0 h-0 opacity-0'}`} key={timeMode}>
-                  {timeMode==='dial' && <>
+                  {timeMode==='dial' && (<>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
                     {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
                       <button key={v} type="button" onClick={()=>{if(dialPart==='hour'){setTime(v,minute,ampm);setDialPart('minute');}else setTime(h12,v,ampm);}}
@@ -259,7 +259,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                         style={{left:`${x}%`,top:`${y}%`,minHeight:0,minWidth:0}}>{v}</button>);})}
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
                   </> : (
-                  </>}
+                  </>)}
                 <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="mt-2 flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
                   {timeMode==='dial'
                     ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
