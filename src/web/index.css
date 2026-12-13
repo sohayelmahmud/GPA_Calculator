@@ -300,5 +300,5 @@ html[data-mode="dark"] [class*="bg-blue-100"] { background-color: rgba(59,130,24
 html[data-mode="dark"] [class*="bg-purple-100"] { background-color: rgba(168,85,247,.25) !important; color: #d8b4fe !important; }
 .app-bottom-nav button[aria-current="page"] { background: transparent !important; }
 html[data-mode="dark"] .course-actions-pill button { border-color: transparent !important; box-shadow: none !important; }
-html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.82) !important; }
-html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.88) !important; }
+html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.97) !important; }
+html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.97) !important; }

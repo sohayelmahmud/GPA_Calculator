@@ -42,8 +42,8 @@ function Picker({ label, value, placeholder, options, onChange }: {
         <Icon name="chevron" className="h-4 w-4 rotate-90 text-[#98a2b3]" />
       </button>
       {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setOpen(false)}>
-          <div className="sheet-dialog w-full max-w-md rounded-t-3xl bg-white p-4 pb-6" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={() => setOpen(false)}>
+          <div className="sheet-dialog w-full max-w-md rounded-3xl bg-white p-4 pb-6" onClick={(e) => e.stopPropagation()}>
             <div className="mb-2 flex items-center justify-between">
               <p className="text-base font-bold text-[#172235]">{placeholder}</p>
               <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0 }}>
