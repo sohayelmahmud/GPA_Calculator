@@ -581,15 +581,16 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
 export type StudentHubTask = {
   id: number; scope: 'section' | 'personal'; program: string | null; semester: number | null;
   section: string | null; title: string; tag: string; tagColor: string;
-  tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; dueAt: string;
+  tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
   place: string | null; createdBy: string; done: boolean;
 };
 export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number };
 export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean };
 
-export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = ''): Promise<StudentHubTasksData> {
+export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = '', slotIds: string[] = []): Promise<StudentHubTasksData> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
+  if (slotIds.length) query.set('slotIds', slotIds.join(','));
   const cacheKey = `studenthub_tasks_${cacheId}_${query.toString()}`;
   try {
     const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });

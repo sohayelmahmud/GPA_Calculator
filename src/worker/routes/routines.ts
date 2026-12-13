@@ -36,6 +36,7 @@ type RoutineOptionRow = {
     lab_instructor: string;
     weekly_slot_count: number;
     slot_order: number | null;
+    slot_id: string | null;
     day: string | null;
     from_time: string | null;
     to_time: string | null;
@@ -57,7 +58,7 @@ type RoutineOption = {
     labInstructor: string;
     weeklySlotCount: number;
     aliases: string[];
-    slots: Array<{ day: string; from: string; to: string; type: string; room: string }>;
+    slots: Array<{ id?: string; day: string; from: string; to: string; type: string; room: string }>;
 };
 
 function normalizeShortDay(day: string): ShortDay {
@@ -239,7 +240,7 @@ async function loadRoutineOptions(
                     COALESCE(CAST(p.credits AS TEXT), o.credit_hours) AS credit_hours,
                     p.aliases AS preset_aliases,
                     o.section_short, o.program, o.semester_no, o.theory_instructor,
-                    o.lab_instructor, o.weekly_slot_count, s.slot_order, s.day,
+                    o.lab_instructor, o.weekly_slot_count, s.id AS slot_id, s.slot_order, s.day,
                     s.from_time, s.to_time, s.slot_type, s.room
              FROM routine_options o
              LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
@@ -275,6 +276,7 @@ async function loadRoutineOptions(
         }
         if (row.slot_order !== null && row.day && row.from_time && row.to_time && row.slot_type) {
             option.slots.push({
+                id: row.slot_id ?? undefined,
                 day: row.day,
                 from: row.from_time,
                 to: row.to_time,
@@ -308,12 +310,13 @@ async function resolveEffectiveTerm(db: D1Database): Promise<string> {
 async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
     const slotRows = await db
         .prepare(
-            `SELECT program, semester, section, course_code, day_of_week,
+            `SELECT id, program, semester, section, course_code, day_of_week,
                     start_time, end_time, room, teacher_name, slot_type
              FROM routine_slots
              ORDER BY program, semester, section, course_code, day_of_week, start_time`,
         )
         .all<{
+            id: string;
             program: string; semester: number; section: string | null;
             course_code: string; day_of_week: string; start_time: string;
             end_time: string; room: string; teacher_name: string; slot_type: string;
@@ -357,6 +360,7 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
         if (duplicate) return;
         option.slots = option.slots.filter((s) => !(s.day === day && s.from === slot.start_time && s.to <= slot.end_time));
         option.slots.push({
+            id: slot.id,
             day: dayNames[normalizeShortDay(slot.day_of_week)] ?? slot.day_of_week,
             from: slot.start_time,
             to: slot.end_time,
@@ -633,7 +637,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                     const shortDay = normalizeShortDay(slot.day);
                     const sectionCodeFromOption = option.sectionShort.slice(`${option.program}-${option.semesterNo}`.length) || null;
                     return {
-                        id: `${option.id}:${index}`,
+                        id: slot.id ?? `${option.id}:${index}`,
                         section: sectionCodeFromOption,
                         section_short: option.sectionShort,
                         course_code: option.courseCode,

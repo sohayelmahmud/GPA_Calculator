@@ -14,7 +14,7 @@ async function ensure(c: any) {
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`),
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`),
   ]);
-  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -24,6 +24,41 @@ function profile(c: any, body: any = {}) {
     semester: Number(body.semester ?? c.req.query('semester') ?? user.semester) || null,
     section: (norm(body.section) ?? norm(c.req.query('section')) ?? user.section ?? '').toUpperCase() || null,
   };
+}
+// Section may be stored as "B", "2B" or null; match every spelling.
+function sectionVariants(p: any): string[] {
+  const s = (p.section ?? '').toUpperCase(); if (!s) return [];
+  const bare = p.semester && s.startsWith(String(p.semester)) ? s.slice(String(p.semester).length) : s;
+  return [...new Set([s, bare, p.semester ? `${p.semester}${bare}` : s].filter(Boolean))];
+}
+// CR's routine slots for a course in his program/semester/section
+// (shared null-section slots included). Covers legacy routine_slots
+// and imported routine_option_slots; ids match schedule slot ids.
+async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
+  const ids = new Set<string>(); const variants = sectionVariants(p);
+  try {
+    const marks = variants.map(() => '?').join(',');
+    const rows = await c.env.gpa_db.prepare(
+      `SELECT id FROM routine_slots WHERE UPPER(program)=? AND semester=? AND UPPER(course_code)=?
+       AND (section IS NULL ${variants.length ? `OR UPPER(section) IN (${marks})` : ''})`)
+      .bind(p.program, p.semester, courseCode, ...variants).all();
+    for (const r of rows.results as any[]) ids.add(String(r.id));
+  } catch { /* table may not exist */ }
+  try {
+    const shorts = [...new Set(variants.map((v) => `${p.program}-${p.semester}${v.replace(new RegExp(`^${p.semester}`), '')}`))];
+    const marks = shorts.map(() => '?').join(',');
+    const rows = await c.env.gpa_db.prepare(
+      `SELECT s.id FROM routine_option_slots s JOIN routine_options o ON o.id=s.option_id
+       WHERE UPPER(o.program)=? AND o.semester_no=? AND UPPER(o.course_code)=?
+       ${shorts.length ? `AND UPPER(o.section_short) IN (${marks})` : ''}`)
+      .bind(p.program, p.semester, courseCode, ...shorts).all();
+    for (const r of rows.results as any[]) ids.add(String(r.id));
+  } catch { /* table may not exist */ }
+  return [...ids];
+}
+function parseSlotIds(raw: unknown): string[] | null {
+  if (typeof raw !== 'string' || !raw) return null;
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(String) : null; } catch { return null; }
 }
 function clean(body: any) {
   const scope = body.scope === 'section' ? 'section' : 'personal';
@@ -45,7 +80,7 @@ function clean(body: any) {
 }
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, scope: r.scope, program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -55,13 +90,26 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
     `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
      LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
      WHERE (t.scope='personal' AND t.created_by=?)
-        OR (t.scope='section' AND t.program=? AND t.semester=? AND (t.section=? OR t.section IS NULL))
+        OR (t.scope='section' AND t.program=? AND t.semester=? AND t.section IS ?)
      ORDER BY t.due_at ASC`).bind(user.id, user.id, p.program, p.semester, p.section).all();
+  // Course section tasks: only students whose visible schedule
+  // (overrides/dropped/added applied client-side) contains a CR slot.
+  // No-course section tasks: whole same section. Admin/creator always
+  // see theirs for CRUD. Legacy course tasks (no slot ids stored yet)
+  // stay section-visible until edited.
+  const mySlots = new Set((c.req.query('slotIds') ?? '').split(',').map((s: string) => s.trim()).filter(Boolean));
+  const visibleRows = (rows.results as any[]).filter((r) => {
+    if (r.scope !== 'section' || !r.course_code) return true;
+    if (isAdmin(c) || r.created_by === user.id) return true;
+    const ids = parseSlotIds(r.slot_ids_json);
+    if (ids === null) return true;
+    return ids.some((id) => mySlots.has(id));
+  });
   const tags = await c.env.gpa_db.prepare(
     `SELECT id,scope,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
      OR (scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)) ORDER BY title`)
     .bind(user.id, p.program, p.semester, p.section).all();
-  return c.json({ tasks: rows.results.map(mapTask), tags: tags.results, isAdmin: isAdmin(c) });
+  return c.json({ tasks: visibleRows.map(mapTask), tags: tags.results, isAdmin: isAdmin(c) });
 });
 
 taskRoutes.post('/api/studenthub/tasks', async (c) => {
@@ -72,9 +120,10 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   if (v.scope === 'section' && !isAdmin(c)) return c.json({ error: 'Only verified CR/owner can create section tasks' }, 403);
   const p = profile(c, body);
   if (v.scope === 'section' && (!p.program || !p.semester)) return c.json({ error: 'Program and semester required' }, 400);
+  const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
   const r = await c.env.gpa_db.prepare(
-    `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, v.dueAt, v.place, user.id, new Date().toISOString()).run();
+    `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place, user.id, new Date().toISOString()).run();
   return c.json({ id: r.meta.last_row_id }, 201);
 });
 
@@ -95,8 +144,10 @@ taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
   if (!canEdit(c, t)) return c.json({ error: 'Forbidden' }, 403);
   const body = await c.req.json().catch(() => ({}));
   const v = clean({ ...body, scope: t.scope }); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
-  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,due_at=?,place=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, v.dueAt, v.place, t.id).run();
+  const slotIds = t.scope === 'section' && v.courseCode
+    ? await slotIdsForCourse(c, { program: t.program, semester: t.semester, section: t.section }, v.courseCode) : null;
+  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=? WHERE id=?')
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place, t.id).run();
   return c.json({ ok: true });
 });
 

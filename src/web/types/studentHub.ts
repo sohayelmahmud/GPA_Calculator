@@ -31,6 +31,7 @@ export interface RoutineSectionChoice {
 }
 
 export interface RoutineOptionSlot {
+  id?: string;
   day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
   from: string;
   to: string;

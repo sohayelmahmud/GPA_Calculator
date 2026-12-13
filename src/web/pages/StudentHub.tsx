@@ -357,19 +357,21 @@ export default function StudentHub({
     return () => { cancelled = true; };
   }, [currentProgram, currentSemester, currentSection]);
 
+  const visibleSlotIds = visibleSchedule.slots.map((slot) => slot.id);
+  const visibleSlotIdsKey = visibleSlotIds.join(',');
   const refreshTasks = async () => {
     if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
-    const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id);
+    const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIds);
     setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true);
   };
   useEffect(() => {
     if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
     let cancelled = false;
-    void fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id)
+    void fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : [])
       .then((data) => { if (!cancelled) { setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); } })
       .catch(() => { if (!cancelled) { setTasks([]); setTaskTags([]); } });
     return () => { cancelled = true; };
-  }, [user, currentProgram, currentSemester, currentSection]);
+  }, [user, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
 
   const toggleTask = async (task: StudentHubTask) => {
     setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done: !x.done } : x));
