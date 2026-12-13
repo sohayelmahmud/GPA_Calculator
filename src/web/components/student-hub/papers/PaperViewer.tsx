@@ -138,34 +138,33 @@ export default function PaperViewer({
         )}
       </div>
       {set.length > 1 && index >= 0 && (
-        <footer className="flex items-center justify-between gap-2 border-t border-[#e7e8e3] bg-white px-3 py-2 pb-[calc(env(safe-area-inset-bottom)+8px)]">
-          <button
-            type="button"
-            disabled={index === 0}
-            onClick={() => onNavigate(set[index - 1])}
-            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40"
-          >
-            <span className="flex items-center gap-0.5">
-              <Icon name="chevron" className="h-3.5 w-3.5 rotate-180" />
-              Prev
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+16px)] z-10 flex justify-center px-4">
+          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#e4e6e1] bg-white/90 p-1 shadow-[0_8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md">
+            <button
+              type="button"
+              disabled={index === 0}
+              onClick={() => onNavigate(set[index - 1])}
+              aria-label="Previous paper"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+            >
+              <Icon name="chevron" className="h-4 w-4 rotate-180" />
+            </button>
+            <span className="min-w-[64px] px-2 text-center text-xs font-semibold tabular-nums text-[#172235]">
+              {index + 1} of {set.length}
             </span>
-          </button>
-          <span className="text-xs font-semibold text-[#667085]">
-            {index + 1} of {set.length}
-          </span>
-          <button
-            type="button"
-            disabled={index === set.length - 1}
-            onClick={() => onNavigate(set[index + 1])}
-            className="rounded-full border border-[#e4e6e1] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:opacity-40"
-          >
-            <span className="flex items-center gap-0.5">
-              Next
-              <Icon name="chevron" className="h-3.5 w-3.5" />
-            </span>
-          </button>
-        </footer>
+            <button
+              type="button"
+              disabled={index === set.length - 1}
+              onClick={() => onNavigate(set[index + 1])}
+              aria-label="Next paper"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+            >
+              <Icon name="chevron" className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       )}
+
 
       {toast && <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">{toast}</p>}
       {reportOpen && (
