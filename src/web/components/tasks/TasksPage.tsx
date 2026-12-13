@@ -238,7 +238,16 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
               const ampm=h24>=12?'PM':'AM'; const h12=h24%12===0?12:h24%12;
               const setTime=(hh:number,mm:number,ap:string)=>{const H=ap==='PM'?(hh%12)+12:hh%12;setDraft({...draft,time:`${pad(H)}:${pad(mm)}`});};
               const vals=dialPart==='hour'?[12,1,2,3,4,5,6,7,8,9,10,11]:[0,5,10,15,20,25,30,35,40,45,50,55];
-              const sel=dialPart==='hour'?h12:Math.round(minute/5)*5%60;
+              const sel=dialPart==='hour'?h12:minute;
+              const dialAngle=(dialPart==='hour'?(h12%12)/12:minute/60)*Math.PI*2-Math.PI/2;
+              const knobX=50+38*Math.cos(dialAngle), knobY=50+38*Math.sin(dialAngle);
+              const pickFromPointer=(e:React.PointerEvent<HTMLDivElement>)=>{
+                const r=e.currentTarget.getBoundingClientRect();
+                const dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2);
+                let deg=Math.atan2(dy,dx)*180/Math.PI+90; if(deg<0)deg+=360;
+                if(dialPart==='hour'){const v=Math.round(deg/30)%12; setTime(v===0?12:v,minute,ampm);}
+                else setTime(h12,Math.round(deg/6)%60,ampm);
+              };
               return (
               <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-4 transition-all duration-300">
                 <p className="text-sm text-[#667085]">Select time</p>
@@ -250,13 +259,17 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                     {(['AM','PM'] as const).map(ap=><button key={ap} type="button" onClick={()=>setTime(h12,minute,ap)} className={`flex-1 px-3 text-sm font-bold ${ampm===ap?'bg-[#e44332] text-white':'text-[#475467]'}`} style={{minHeight:0}}>{ap}</button>)}
                   </div>
                 </div>
-                <div className={`relative mx-auto w-64 overflow-hidden transition-all duration-300 ${timeMode==='dial'?'mt-4 h-64 opacity-100':'mt-0 h-0 opacity-0'}`} key={timeMode}>
+                <div className={`relative mx-auto w-64 touch-none select-none overflow-hidden transition-all duration-300 ${timeMode==='dial'?'mt-4 h-64 opacity-100':'mt-0 h-0 opacity-0'}`} key={timeMode}
+                  onPointerDown={(e)=>{e.currentTarget.setPointerCapture(e.pointerId);pickFromPointer(e);}}
+                  onPointerMove={(e)=>{if(e.buttons>0)pickFromPointer(e);}}
+                  onPointerUp={()=>{if(dialPart==='hour')setDialPart('minute');}}>
                   {timeMode==='dial' && (<>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
+                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332]" style={{transform:`translateX(-50%) rotate(${dialAngle*180/Math.PI-90}deg)`}} />
                     {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
-                      <button key={v} type="button" onClick={()=>{if(dialPart==='hour'){setTime(v,minute,ampm);setDialPart('minute');}else setTime(h12,v,ampm);}}
-                        className={`absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold transition ${active?'bg-[#e44332] text-white scale-110':'text-[#172235]'}`}
-                        style={{left:`${x}%`,top:`${y}%`,minHeight:0,minWidth:0}}>{v}</button>);})}
+                      <span key={v} className={`pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold ${active?'text-white':'text-[#172235]'}`}
+                        style={{left:`${x}%`,top:`${y}%`,zIndex:2}}>{v}</span>);})}
+                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white" style={{left:`${knobX}%`,top:`${knobY}%`,zIndex:1}}>{dialPart==='minute'&&minute%5!==0?minute:''}</div>
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
                   </>)}
                 </div>
