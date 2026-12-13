@@ -189,31 +189,24 @@ function CourseCard({
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className="flex w-full items-center gap-3 px-3 py-3 text-left transition hover:bg-[#fafbf9]"
+        className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-all duration-300 ${expanded ? 'bg-[#16336d] text-white' : 'hover:bg-[#fafbf9]'}`}
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#e8edf7] text-[#16336d]">
           <Icon name="book" className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-semibold text-[#172235]">
+          <span className={`block truncate text-sm font-semibold ${expanded ? 'text-white' : 'text-[#172235]'}`}>
             {code}
-            {name ? <span className="font-normal text-[#667085]"> · {name}</span> : null}
+            {name ? <span className={`font-normal ${expanded ? 'text-white/85' : 'text-[#667085]'}`}> · {name}</span> : null}
           </span>
-          <span className="mt-0.5 block text-xs text-[#667085]">
+          <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
             {count === undefined || count === null ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
           </span>
         </span>
-        <Icon name="chevron" className={`h-4 w-4 shrink-0 text-[#98a2b3] transition ${expanded ? 'rotate-90' : ''}`} />
+        <Icon name="chevron" className={`h-4 w-4 shrink-0 transition ${expanded ? 'rotate-90 text-white' : 'text-[#98a2b3]'}`} />
       </button>
       {expanded && (
         <div className="border-t border-[#eef0ec] px-3 py-2">
-          <div className="mb-2 rounded-xl bg-[#16336d] px-3.5 py-3 text-white">
-            <p className="truncate text-sm font-bold">{code}{name ? ` · ${name}` : ''}</p>
-            <p className="mt-0.5 text-xs text-white/85">
-              {count ?? 0} {(count ?? 0) === 1 ? 'paper' : 'papers'}
-              {typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}
-            </p>
-          </div>
           {papers === null ? (
             <Skeleton rows={1} card />
           ) : papers.length === 0 ? (
