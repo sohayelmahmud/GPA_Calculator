@@ -112,8 +112,8 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const section = (label: string, list: StudentHubTask[], tone: string) => list.length > 0 && (
     <div className="mt-4">
       <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
-      <div className="divide-y divide-[#eef0ec]">
-        {list.map((t) => <TaskEntry key={t.id} task={t} onToggle={(task) => void onToggle(task)}
+      <div>
+        {list.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={(task) => void onToggle(task)}
           onEdit={view === 'personal' || isAdmin ? startEdit : undefined}
           onDelete={view === 'personal' || isAdmin ? (task) => void onDelete(task) : undefined} />)}
       </div>

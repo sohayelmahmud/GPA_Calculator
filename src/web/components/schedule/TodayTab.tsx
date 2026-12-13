@@ -267,7 +267,7 @@ export default function TodayTab({
 
 
       <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-      <TasksCard tasks={tasks} onOpen={onOpenTasks} onToggle={onToggleTask} />
+      <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTasks} onToggle={onToggleTask} />
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
 
       {restSlots.length > 0 && (

@@ -17,19 +17,24 @@ export function formatTaskWhen(task: StudentHubTask) {
   const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow' : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return [date, time, task.place].filter(Boolean).join(' · ');
 }
-export function TaskEntry({ task, onToggle, onEdit, onDelete }: {
-  task: StudentHubTask; onToggle?: (t: StudentHubTask) => void;
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete }: {
+  task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
+  onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
 }) {
+  const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
+  const priority = tags.find((tag) => tag.group === 'Priority' || /^(high|mid|low)$/i.test(tag.title));
+  const mainTag = tags.find((tag) => tag !== priority);
+  const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
+  const courseName = course?.title ?? course?.name;
   return (
-    <div className="flex items-start gap-2 py-1.5">
-      <span className="mt-0.5 flex max-w-[45%] shrink-0 flex-wrap gap-1">
-        {(task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor }] : []).map((tag) => (
-          <span key={tag.title} className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: tag.color }}>{tag.title}</span>
-        ))}
-        {task.courseCode && <span className="rounded-full bg-[#16336d] px-2 py-0.5 text-[10px] font-bold text-white">{task.courseCode}</span>}
-      </span>
+    <div className="my-1.5 flex items-start gap-2 rounded-2xl px-3 py-2.5"
+      style={{
+        backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
+        borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
+      }}>
       <span className="min-w-0 flex-1">
+        {courseName && <span className="block truncate text-xs font-bold" style={{ color: '#d97706' }}>{courseName}</span>}
         <span className={`block truncate text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
         <span className="block truncate text-xs text-[#667085]">{formatTaskWhen(task)}</span>
       </span>
@@ -44,7 +49,7 @@ export function TaskEntry({ task, onToggle, onEdit, onDelete }: {
     </div>
   );
 }
-function Portion({ title, tasks, onToggle }: { title: string; tasks: StudentHubTask[]; onToggle?: (t: StudentHubTask) => void }) {
+function Portion({ title, tasks, courses, onToggle }: { title: string; tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onToggle?: (t: StudentHubTask) => void }) {
   const { today, upcoming } = taskGroups(tasks);
   if (!today.length && !upcoming.length) return null;
   return (
@@ -52,17 +57,17 @@ function Portion({ title, tasks, onToggle }: { title: string; tasks: StudentHubT
       <h3 className="text-sm font-bold text-[#172235]">{title}</h3>
       {today.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
-        {today.map((t) => <TaskEntry key={t.id} task={t} onToggle={onToggle} />)}
+        {today.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} />)}
       </>}
       {upcoming.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
-        {upcoming.slice(0, 3).map((t) => <TaskEntry key={t.id} task={t} onToggle={onToggle} />)}
+        {upcoming.slice(0, 3).map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} />)}
       </>}
     </div>
   );
 }
-export default function TasksCard({ tasks, onOpen, onToggle }: {
-  tasks: StudentHubTask[]; onOpen: () => void; onToggle?: (t: StudentHubTask) => void;
+export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
+  tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onToggle?: (t: StudentHubTask) => void;
 }) {
   const section = tasks.filter((t) => t.scope === 'section');
   const personal = tasks.filter((t) => t.scope === 'personal');
@@ -80,7 +85,7 @@ export default function TasksCard({ tasks, onOpen, onToggle }: {
           See all <Icon name="chevron" className="h-3.5 w-3.5" />
         </button>
       </div>
-      {hasOpen ? portions.map((p) => <Portion key={p.title} {...p} onToggle={onToggle} />)
+      {hasOpen ? portions.map((p) => <Portion key={p.title} {...p} courses={courses} onToggle={onToggle} />)
         : <p className="mt-2 text-xs text-[#667085]">No deadlines yet. Tap See all to add personal tasks.</p>}
     </Card>
   );
