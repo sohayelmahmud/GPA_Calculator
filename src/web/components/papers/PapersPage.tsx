@@ -373,7 +373,7 @@ export default function PapersPage({
 
       {view === 'courses' && myWithPapers.length > 0 && (
         <section className="mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>
+          <div className="mb-1.5 flex items-center justify-between"><h2 className="text-xs font-semibold tracking-wide text-[#667085]">YOUR COURSES · {myWithPapers.length}</h2>{otherCourses.length > 0 && <button type="button" onClick={() => setShowAll((prev) => !prev)} aria-expanded={showAll} className="text-xs font-bold text-[#16336d]">{showAll ? 'Hide' : 'Show all'}</button>}</div>
           <div className="space-y-2">
             {myWithPapers.map((course) => {
               const code = course.code.toUpperCase();
@@ -397,15 +397,6 @@ export default function PapersPage({
 
       {view === 'courses' && otherCourses.length > 0 && (
         <section>
-          <button
-            type="button"
-            onClick={() => setShowAll((prev) => !prev)}
-            aria-expanded={showAll}
-            className="mb-2 flex w-full items-center justify-center gap-1 rounded-xl border border-[#d7e0f2] bg-white px-3 py-2.5 text-sm font-semibold text-[#16336d] transition hover:bg-[#f2f6fd]"
-          >
-            {showAll ? 'Hide all courses' : `Show all courses (${otherCourses.length})`}
-            <Icon name="chevron" className={`h-4 w-4 transition ${showAll ? 'rotate-90' : ''}`} />
-          </button>
           {showAll && (<>
           <div className="space-y-2">
             {otherCourses.map((course) => (
