@@ -265,11 +265,11 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                   onPointerUp={()=>{if(dialPart==='hour')setDialPart('minute');}}>
                   {timeMode==='dial' && (<>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
-                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332]" style={{transform:`translateX(-50%) rotate(${dialAngle*180/Math.PI-90}deg)`}} />
+                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{transform:`translateX(-50%) rotate(${dialAngle*180/Math.PI-90}deg)`}} />
                     {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
                       <span key={v} className={`pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold ${active?'text-white':'text-[#172235]'}`}
                         style={{left:`${x}%`,top:`${y}%`,zIndex:2}}>{v}</span>);})}
-                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white" style={{left:`${knobX}%`,top:`${knobY}%`,zIndex:1}}>{dialPart==='minute'&&minute%5!==0?minute:''}</div>
+                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{left:`${knobX}%`,top:`${knobY}%`,zIndex:1}}>{dialPart==='minute'&&minute%5!==0?minute:''}</div>
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
                   </>)}
                 </div>
