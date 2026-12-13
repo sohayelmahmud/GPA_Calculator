@@ -62,6 +62,8 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
       return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
     case 'grip':
       return <svg {...common} strokeWidth={2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
+    case 'check':
+      return <svg {...common} strokeWidth={3}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     default:

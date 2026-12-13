@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
 import PapersCard from '../papers/PapersCard';
+import TasksCard from '../tasks/TasksCard';
+import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import { loadMode, spreadMode, type AppMode } from '@/lib/theme';
@@ -64,6 +66,9 @@ export default function TodayTab({
   nextExamPapers,
   onOpenPapers,
   onOpenTimetable,
+  tasks,
+  onOpenTasks,
+  onToggleTask,
 }: {
   greeting: string;
   name?: string | null;
@@ -80,6 +85,9 @@ export default function TodayTab({
   nextExamPapers?: { courseCode: string; days: number; papers: number } | null;
   onOpenPapers: () => void;
   onOpenTimetable: () => void;
+  tasks: StudentHubTask[];
+  onOpenTasks: () => void;
+  onToggleTask: (task: StudentHubTask) => void;
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
@@ -109,9 +117,9 @@ export default function TodayTab({
   const upcomingSlot = heroSlot || !isNight
     ? undefined
     : schedule.slots
-      .filter((slot) => slot.day_of_week === tomorrowName)
-      .map((slot) => ({ slot, startMins: parseMinutes(slot.start_time) ?? 0 }))
-      .sort((a, b) => a.startMins - b.startMins)[0];
+        .filter((slot) => slot.day_of_week === tomorrowName)
+        .map((slot) => ({ slot, startMins: parseMinutes(slot.start_time) ?? 0 }))
+        .sort((a, b) => a.startMins - b.startMins)[0];
   const upcomingLabel = upcomingSlot ? 'Tomorrow' : '';
   const heroMetaTypography = 'text-xs font-bold';
 
@@ -147,21 +155,21 @@ export default function TodayTab({
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" aria-label="Toggle dark mode" title="Dark mode"
-            onClick={(e) => { const next = mode === 'dark' ? 'light' : 'dark'; spreadMode(next, { x: e.clientX, y: e.clientY }); setMode(next); }}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90">
-            <span key={mode} className="dark-icon-anim flex"><Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" /></span>
-          </button>
-          <button
-            type="button"
-            aria-label="Notifications"
-            aria-expanded={showNotifications}
-            title="No new notifications"
-            onClick={() => setShowNotifications((prev) => !prev)}
-            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
-          >
-            <Icon name="bell" className="h-[22px] w-[22px]" />
-          </button>
+        <button type="button" aria-label="Toggle dark mode" title="Dark mode"
+          onClick={(e) => { const next = mode === 'dark' ? 'light' : 'dark'; spreadMode(next, { x: e.clientX, y: e.clientY }); setMode(next); }}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90">
+          <span key={mode} className="dark-icon-anim flex"><Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" /></span>
+        </button>
+        <button
+          type="button"
+          aria-label="Notifications"
+          aria-expanded={showNotifications}
+          title="No new notifications"
+          onClick={() => setShowNotifications((prev) => !prev)}
+          className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
+        >
+          <Icon name="bell" className="h-[22px] w-[22px]" />
+        </button>
         </div>
       </header>
 
@@ -215,17 +223,19 @@ export default function TodayTab({
                 {scheduleLoading
                   ? 'Loading your schedule…'
                   : upcomingSlot
-                    ? `${upcomingSlot.slot.course_code} - ${upcomingSlot.slot.course?.name ??
-                    schedule.courses.find((course) => course.code === upcomingSlot.slot.course_code)?.name ??
-                    'Class'
-                    }`
+                    ? `${upcomingSlot.slot.course_code} - ${
+                        upcomingSlot.slot.course?.name ??
+                        schedule.courses.find((course) => course.code === upcomingSlot.slot.course_code)?.name ??
+                        'Class'
+                      }`
                     : 'You’re all caught up'}
               </h2>
               <p className="mt-1 text-xs text-white/75">
                 {scheduleError ||
                   (upcomingSlot
-                    ? `${todaySlots.length ? 'No classes remain today. ' : ''}Next: ${upcomingLabel}${upcomingSlot.slot.room ? ` · ${upcomingSlot.slot.room}` : ''
-                    }${upcomingSlot.slot.teacher_name ? ` · ${upcomingSlot.slot.teacher_name}` : ''}`
+                    ? `${todaySlots.length ? 'No classes remain today. ' : ''}Next: ${upcomingLabel}${
+                        upcomingSlot.slot.room ? ` · ${upcomingSlot.slot.room}` : ''
+                      }${upcomingSlot.slot.teacher_name ? ` · ${upcomingSlot.slot.teacher_name}` : ''}`
                     : todaySlots.length
                       ? 'No classes remain today.'
                       : 'No classes scheduled for today.')}
@@ -237,6 +247,7 @@ export default function TodayTab({
 
 
       <ExamCard exams={exams} />
+      <TasksCard tasks={tasks} onOpen={onOpenTasks} onToggle={onToggleTask} />
       <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />
 
       {restSlots.length > 0 && (
@@ -309,18 +320,19 @@ export default function TodayTab({
 
       <Link
         to="/gpa"
-        className="mt-2 flex items-center gap-3 rounded-xl border border-[#dce4f2] bg-[#eef2fa] p-3.5 text-left transition hover:bg-[#e6ecf7] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+        className="mt-2 flex min-h-[72px] items-center justify-between gap-2 rounded-3xl border border-[#dce4f2] bg-[#eef2fa] px-4 py-4 transition hover:bg-[#e6ecf7]"
       >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#16336d]">
-          <Icon name="sliders" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-bold text-[#1c2f54]">GPA calculator</span>
-          <span className="mt-0.5 block text-xs text-[#475467]">Marks, grades and CGPA</span>
-        </span>
-        <Icon name="arrow" className="h-4 w-4 shrink-0 text-[#16336d]" />
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-xs font-bold text-[#16336d]">
+            GPA
+          </div>
+          <div>
+            <h3 className="text-sm font-semibold text-[#1c2f54]">GPA &amp; Marks Calculator</h3>
+            <p className="text-xs text-[#475467]">Track marks and plan your grades</p>
+          </div>
+        </div>
+        <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />
       </Link>
-
 
     </>
   );

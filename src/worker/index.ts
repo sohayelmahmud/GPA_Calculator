@@ -8,6 +8,7 @@ import { presetCourseRoutes } from './routes/presetCourses';
 import { routineRoutes } from './routes/routines';
 import { examRoutes } from './routes/exams';
 import { paperRoutes } from './routes/papers';
+import { taskRoutes } from './routes/tasks';
 
 const app = new Hono<AppContext>();
 
@@ -43,6 +44,7 @@ app.route('/', presetCourseRoutes);
 app.route('/', routineRoutes);
 app.route('/', examRoutes);
 app.route('/', paperRoutes);
+app.route('/', taskRoutes);
 
 // Serve Vite SPA Static Assets for everything else
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));

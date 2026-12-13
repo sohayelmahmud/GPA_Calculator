@@ -6,6 +6,7 @@ import type { StudentHubTab } from '@/types/studentHub';
 const tabChoices: Array<{ name: StudentHubTab; icon: string; detail: string; required?: boolean }> = [
   { name: 'Today', icon: 'sun', detail: 'Your daily overview', required: true },
   { name: 'Timetable', icon: 'calendar', detail: 'Weekly class schedule' },
+  { name: 'Tasks', icon: 'check', detail: 'Deadlines and personal tasks' },
   { name: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals' },
   { name: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
   { name: 'You', icon: 'user', detail: 'Profile and settings', required: true },
@@ -23,7 +24,7 @@ export default function TabBarCustomizerSheet({
   const [selectedTabs, setSelectedTabs] = useState(() => new Set(visibleTabs));
   const [order, setOrder] = useState<StudentHubTab[]>(() => {
     const middle = visibleTabs.filter((tab) => tab !== 'Today' && tab !== 'You');
-    const rest = (['Timetable', 'Papers', 'Explore'] as StudentHubTab[]).filter((tab) => !(middle as StudentHubTab[]).includes(tab));
+    const rest = (['Timetable', 'Tasks', 'Papers', 'Explore'] as StudentHubTab[]).filter((tab) => !(middle as StudentHubTab[]).includes(tab));
     return ['Today', ...middle, ...rest, 'You'];
   });
   const dragRef = useRef<{ name: StudentHubTab; startY: number } | null>(null);

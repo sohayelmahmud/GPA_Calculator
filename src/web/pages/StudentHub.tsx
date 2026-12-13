@@ -6,6 +6,7 @@ import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
 import ExploreTab from '@/components/student-hub/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/student-hub/papers/PapersPage';
+import TasksPage from '@/components/student-hub/tasks/TasksPage';
 import PaperViewer from '@/components/student-hub/papers/PaperViewer';
 import FloatingInstallToast from '@/components/student-hub/install/FloatingInstallToast';
 import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
@@ -18,6 +19,14 @@ import {
   fetchRemovedCourseCodes,
   fetchStudentHubExams,
   fetchStudentHubPapers,
+  fetchStudentHubTasks,
+  createStudentHubTask,
+  updateStudentHubTask,
+  deleteStudentHubTask,
+  toggleStudentHubTaskDone,
+  createStudentHubTaskTag,
+  type StudentHubTask,
+  type StudentHubTaskTag,
   type StudentHubPaper,
   type StudentHubPaperCourse,
   fetchStudentHubSchedule,
@@ -139,6 +148,8 @@ export default function StudentHub({
   const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
   const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [tasks, setTasks] = useState<StudentHubTask[]>([]);
+  const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
   useEffect(() => {
     if (!user) { setIsAdmin(false); return; }
     let cancelled = false;
@@ -341,6 +352,25 @@ export default function StudentHub({
     return () => { cancelled = true; };
   }, [currentProgram, currentSemester, currentSection]);
 
+  const refreshTasks = async () => {
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id);
+    setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true);
+  };
+  useEffect(() => {
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    let cancelled = false;
+    void fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id)
+      .then((data) => { if (!cancelled) { setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); } })
+      .catch(() => { if (!cancelled) { setTasks([]); setTaskTags([]); } });
+    return () => { cancelled = true; };
+  }, [user, currentProgram, currentSemester, currentSection]);
+
+  const toggleTask = async (task: StudentHubTask) => {
+    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done: !x.done } : x));
+    try { await toggleStudentHubTaskDone(task.id); } catch { await refreshTasks().catch(() => {}); }
+  };
+
   const myCourseCodes = schedule.courses
     .map((course) => course.code.toUpperCase())
     .filter((code) => !droppedCourseSet.has(code));
@@ -413,7 +443,7 @@ export default function StudentHub({
   }, []);
 
   useEffect(() => {
-    if (activeTab !== 'Papers' && !navigationTabs.includes(activeTab)) setActiveTab('Today');
+    if (activeTab !== 'Papers' && activeTab !== 'Tasks' && !navigationTabs.includes(activeTab)) setActiveTab('Today');
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
@@ -784,6 +814,9 @@ export default function StudentHub({
             setActiveTab('Papers');
           }}
           onOpenTimetable={() => setActiveTab('Timetable')}
+          tasks={tasks}
+          onOpenTasks={() => setActiveTab('Tasks')}
+          onToggleTask={(task) => void toggleTask(task)}
         />
       )}
       {activeTab === 'Timetable' && (
@@ -822,6 +855,24 @@ export default function StudentHub({
             setRecentPapers(rememberRecentPaper(paper));
             setOpenPaperSet(set);
             setOpenPaper(paper);
+          }}
+        />
+      )}
+      {activeTab === 'Tasks' && (
+        <TasksPage
+          tasks={tasks}
+          tags={taskTags}
+          isAdmin={isAdmin}
+          canUse={Boolean(user)}
+          onToggle={toggleTask}
+          onSave={async (draft, editing) => {
+            const body = { scope: draft.scope, title: draft.title, tag: draft.tag, tagColor: draft.tagColor, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
+            if (editing) await updateStudentHubTask(editing.id, body); else await createStudentHubTask(body);
+            await refreshTasks();
+          }}
+          onDelete={async (task) => { await deleteStudentHubTask(task.id); await refreshTasks(); }}
+          onCreateTag={async (scope, title, color) => {
+            await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection });
           }}
         />
       )}

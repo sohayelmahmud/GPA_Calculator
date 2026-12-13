@@ -519,7 +519,7 @@ export async function fetchStudentHubExams(
   try { localStorage.setItem(cacheKey, JSON.stringify(result.exams ?? [])); } catch { /* ignore */ }
   return result.exams ?? [];
   } catch (error) {
-    try { for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_exams_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v) as StudentHubExam[];}} } catch { /* ignore */ }
+    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached) as StudentHubExam[]; } catch { /* ignore */ }
     throw error;
   }
 }
@@ -555,7 +555,7 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
   try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch { /* ignore */ }
   return data;
   } catch (error) {
-    try { const exact=localStorage.getItem(cacheKey); if(exact) return JSON.parse(exact); for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_papers_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v);}} } catch { /* ignore */ }
+    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached); } catch { /* ignore */ }
     throw error;
   }
 }
