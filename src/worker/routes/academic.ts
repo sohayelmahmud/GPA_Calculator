@@ -53,6 +53,44 @@ const removedCoursesSchema = z.object({
     courseCodes: z.array(z.string().trim().min(1).max(30)).max(200),
 });
 
+// Hidden courses: timetable-only preference. The course stays in
+// deadlines, exams and profile credits; only its class slots are
+// not shown. Table created at runtime, no manual migration.
+async function ensureHiddenCoursesTable(db: D1Database): Promise<void> {
+    await db.prepare(
+        `CREATE TABLE IF NOT EXISTS user_hidden_courses (
+            user_id TEXT NOT NULL,
+            course_code TEXT NOT NULL,
+            PRIMARY KEY (user_id, course_code)
+        )`,
+    ).run();
+}
+
+academicRoutes.get('/api/user/hidden-courses', async (c) => {
+    const user = c.get('user');
+    await ensureHiddenCoursesTable(c.env.gpa_db);
+    const rows = await c.env.gpa_db.prepare(
+        'SELECT course_code FROM user_hidden_courses WHERE user_id = ? ORDER BY course_code',
+    ).bind(user.id).all<{ course_code: string }>();
+    return c.json({ courseCodes: rows.results.map((row) => row.course_code) });
+});
+
+academicRoutes.put('/api/user/hidden-courses', async (c) => {
+    const user = c.get('user');
+    const parsed = removedCoursesSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'Invalid hidden-course list' }, 400);
+    await ensureHiddenCoursesTable(c.env.gpa_db);
+    const courseCodes = [...new Set(parsed.data.courseCodes.map((code) => code.trim().toUpperCase()))];
+    const statements: D1PreparedStatement[] = [
+        c.env.gpa_db.prepare('DELETE FROM user_hidden_courses WHERE user_id = ?').bind(user.id),
+        ...courseCodes.map((code) => c.env.gpa_db.prepare(
+            'INSERT INTO user_hidden_courses (user_id, course_code) VALUES (?, ?)',
+        ).bind(user.id, code)),
+    ];
+    await c.env.gpa_db.batch(statements);
+    return c.json({ courseCodes });
+});
+
 academicRoutes.get('/api/user/removed-courses', async (c) => {
     const user = c.get('user');
     const rows = await c.env.gpa_db.prepare(

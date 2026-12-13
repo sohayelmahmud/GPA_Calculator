@@ -10,6 +10,9 @@ export default function VisibleCoursesPage({
   preferenceError,
   onRemoveCourse,
   onRestoreCourse,
+  hiddenCourseCodes = [],
+  onHideCourse,
+  onUnhideCourse,
   onAddCourse,
   onBack,
 }: {
@@ -20,6 +23,9 @@ export default function VisibleCoursesPage({
   preferenceError: string;
   onRemoveCourse: (courseCode: string) => void;
   onRestoreCourse: (courseCode: string) => void;
+  hiddenCourseCodes?: string[];
+  onHideCourse?: (courseCode: string) => void;
+  onUnhideCourse?: (courseCode: string) => void;
   onAddCourse?: () => void;
   onBack: () => void;
 }) {
@@ -57,6 +63,7 @@ export default function VisibleCoursesPage({
             const courseSlots = schedule.slots.filter((slot) => slot.course_code === course.code);
             const days = [...new Set(courseSlots.map((slot) => slot.day_of_week))];
             const sections = [...new Set(courseSlots.map((slot) => slot.section_short || (slot.section ? `Section ${slot.section}` : 'Shared')))];
+            const isHidden = hiddenCourseCodes.includes(course.code.toUpperCase());
             return (
               <Card key={course.code} compact dense className="flex gap-1">
                 <span aria-hidden="true" className="w-1 shrink-0 self-stretch rounded-md bg-[#16336d]" />
@@ -66,21 +73,35 @@ export default function VisibleCoursesPage({
                       <p className="text-sm font-semibold text-[#172235]">{course.code} - {course.name}</p>
                       <p className="mt-1 text-xs text-[#667085]">{course.credits} credit{course.credits === 1 ? '' : 's'} · {course.has_lab ? 'Lecture + Lab' : 'Lecture'}</p>
                     </div>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${course.code} from schedule`}
-                      onClick={() => {
-                        onRemoveCourse(course.code);
-                        setRecentlyRemovedCode(course.code);
-                      }}
-                      className="shrink-0 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-100"
-                    >
-                      Drop
-                    </button>
+                    <div className="flex shrink-0 flex-col items-stretch gap-1.5">
+                      <button
+                        type="button"
+                        aria-label={`Remove ${course.code} from schedule`}
+                        onClick={() => {
+                          onRemoveCourse(course.code);
+                          setRecentlyRemovedCode(course.code);
+                        }}
+                        className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-800 transition hover:bg-red-100"
+                      >
+                        Drop
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={isHidden}
+                        aria-label={isHidden ? `Show ${course.code} in timetable again` : `Hide ${course.code} from timetable`}
+                        onClick={() => (isHidden ? onUnhideCourse?.(course.code) : onHideCourse?.(course.code))}
+                        className={isHidden
+                          ? 'rounded-full bg-[#16336d] px-3 py-1 text-xs font-semibold text-white shadow-inner transition hover:bg-[#102958]'
+                          : 'rounded-full bg-[#f2f4f7] px-3 py-1 text-xs font-semibold text-[#475467] transition hover:bg-[#eaecf0]'}
+                      >
+                        {isHidden ? "Unhide" : "Hide"}
+                      </button>
+                    </div>
                   </div>
                   <p className="mt-1 text-xs leading-4 text-[#5e6876]">
                     {days.length ? days.join(' · ') : 'Hybrid'}
                     {sections.length ? ` · ${sections.join(', ')}` : ''}
+                    {isHidden ? ' · Hidden from timetable' : ''}
                   </p>
                 </div>
               </Card>

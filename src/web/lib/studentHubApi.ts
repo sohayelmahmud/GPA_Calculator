@@ -14,6 +14,7 @@ export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
 export const APP_INSTALLED_KEY = 'studenthub_app_installed_v1';
 const DROPPED_COURSES_KEY = 'studenthub_dropped_courses_v1';
+const HIDDEN_COURSES_KEY = 'studenthub_hidden_courses_v1';
 const SCHEDULE_CACHE_KEY = 'studenthub_schedule_v1';
 const USER_ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_user_v1';
 const USER_ACADEMIC_PROFILE_SYNC_KEY = 'studenthub_academic_profile_pending_sync_v1';
@@ -98,6 +99,19 @@ export function getDroppedCoursesStorageKey(
 ): string {
   return [
     DROPPED_COURSES_KEY,
+    encodeURIComponent(userId ?? 'guest'),
+    userId ? 'user' : encodeURIComponent(program ?? 'none'),
+    userId ? 'all' : semester ?? 'none',
+  ].join(':');
+}
+
+export function getHiddenCoursesStorageKey(
+  userId: string | null,
+  program: string | undefined,
+  semester: number | undefined,
+): string {
+  return [
+    HIDDEN_COURSES_KEY,
     encodeURIComponent(userId ?? 'guest'),
     userId ? 'user' : encodeURIComponent(program ?? 'none'),
     userId ? 'all' : semester ?? 'none',
@@ -478,6 +492,38 @@ export async function updateRemovedCourseCodes(courseCodes: string[]): Promise<s
   );
   if (!Array.isArray(result.courseCodes) || !result.courseCodes.every((code) => typeof code === 'string')) {
     throw new Error('The removed-course response is invalid.');
+  }
+  return [...new Set(result.courseCodes.map((code) => code.trim().toUpperCase()).filter(Boolean))];
+}
+
+export async function fetchHiddenCourseCodes(): Promise<string[]> {
+  const response = await fetch('/api/user/hidden-courses', { credentials: 'include' });
+  const result = await parseJsonResponse<{ courseCodes?: unknown }>(
+    response,
+    'Unable to load hidden courses',
+  );
+  if (!Array.isArray(result.courseCodes) || !result.courseCodes.every((code) => typeof code === 'string')) {
+    throw new Error('The hidden-course response is invalid.');
+  }
+  return [...new Set(result.courseCodes.map((code) => code.trim().toUpperCase()).filter(Boolean))];
+}
+
+export async function updateHiddenCourseCodes(courseCodes: string[]): Promise<string[]> {
+  const normalizedCodes = [
+    ...new Set(courseCodes.map((code) => code.trim().toUpperCase()).filter(Boolean)),
+  ];
+  const response = await fetch('/api/user/hidden-courses', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ courseCodes: normalizedCodes }),
+  });
+  const result = await parseJsonResponse<{ courseCodes?: unknown }>(
+    response,
+    'Unable to save hidden courses',
+  );
+  if (!Array.isArray(result.courseCodes) || !result.courseCodes.every((code) => typeof code === 'string')) {
+    throw new Error('The hidden-course response is invalid.');
   }
   return [...new Set(result.courseCodes.map((code) => code.trim().toUpperCase()).filter(Boolean))];
 }

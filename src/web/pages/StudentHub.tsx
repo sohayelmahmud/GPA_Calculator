@@ -34,6 +34,9 @@ import {
   type StudentHubPaperCourse,
   fetchStudentHubSchedule,
   getDroppedCoursesStorageKey,
+  getHiddenCoursesStorageKey,
+  fetchHiddenCourseCodes,
+  updateHiddenCourseCodes,
   getStoredFlag,
   installPromptStore,
   hasPendingAcademicProfileSync,
@@ -136,6 +139,10 @@ export default function StudentHub({
     storageKey: '',
     codes: [],
   });
+  const [hiddenCourseState, setHiddenCourseState] = useState<{ storageKey: string; codes: string[] }>({
+    storageKey: '',
+    codes: [],
+  });
   const [coursePreferenceError, setCoursePreferenceError] = useState('');
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
@@ -199,6 +206,7 @@ export default function StudentHub({
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+  const hiddenCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
   // Session owner right now, for owner-binding the removed-courses
   // sync chain below (M18).
   const userIdRef = useRef<string | null>(user?.id ?? null);
@@ -367,6 +375,22 @@ export default function StudentHub({
     ...schedule,
     courses: schedule.courses.filter((course) => !droppedCourseSet.has(course.code.toUpperCase())),
     slots: schedule.slots.filter((slot) => !droppedCourseSet.has(slot.course_code.toUpperCase())),
+  };
+  // Hidden courses: class slots leave the timetable/Today views only.
+  // Courses stay in visibleSchedule, so deadlines (slot-matched tasks),
+  // exams, papers and profile course/credit counts are unchanged.
+  const hiddenCoursesStorageKey = getHiddenCoursesStorageKey(
+    user?.id ?? null,
+    currentProgram ?? undefined,
+    currentSemester ?? undefined,
+  );
+  const hiddenCourseCodes = hiddenCourseState.storageKey === hiddenCoursesStorageKey
+    ? hiddenCourseState.codes
+    : loadDroppedCourseCodes(hiddenCoursesStorageKey);
+  const hiddenCourseSet = new Set(hiddenCourseCodes);
+  const timetableSchedule: StudentHubSchedule = {
+    ...visibleSchedule,
+    slots: visibleSchedule.slots.filter((slot) => !hiddenCourseSet.has(slot.course_code.toUpperCase())),
   };
   const refreshExams = async () => {
     if (!currentProgram || !currentSemester) { setExams([]); return; }
@@ -599,7 +623,7 @@ export default function StudentHub({
   }, [currentProgram, currentSemester, currentSection, user?.id]);
 
   const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
-  const todaySlots = visibleSchedule.slots
+  const todaySlots = timetableSchedule.slots
     .filter((slot) => slot.day_of_week === todayDay)
     .sort((a, b) => {
       const [ah, am] = a.start_time.split(':').map(Number);
@@ -665,6 +689,87 @@ export default function StudentHub({
       void syncRemovedCourses(nextCodes, droppedCoursesStorageKey).catch((error: unknown) => {
         setCoursePreferenceError(
           `Removed courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+        );
+      });
+    }
+  };
+
+  const syncHiddenCourses = (codes: string[], storageKey: string) => {
+    const ownerId = user?.id ?? null;
+    const request = hiddenCourseSyncRef.current.then(async () => {
+      if (userIdRef.current !== ownerId) return;
+      const savedCodes = await updateHiddenCourseCodes(codes);
+      if (JSON.stringify(loadDroppedCourseCodes(storageKey)) === JSON.stringify(codes)) {
+        saveDroppedCourseCodes(storageKey, savedCodes);
+        setPendingDroppedCourseSync(storageKey, false);
+        setHiddenCourseState({ storageKey, codes: savedCodes });
+      }
+    });
+    hiddenCourseSyncRef.current = request.catch(() => undefined);
+    return request;
+  };
+
+  useEffect(() => {
+    const storedCodes = loadDroppedCourseCodes(hiddenCoursesStorageKey);
+    setHiddenCourseState({ storageKey: hiddenCoursesStorageKey, codes: storedCodes });
+    if (!user) return;
+    let cancelled = false;
+    const sync = async () => {
+      try {
+        if (hasPendingDroppedCourseSync(hiddenCoursesStorageKey)) {
+          await syncHiddenCourses(
+            loadDroppedCourseCodes(hiddenCoursesStorageKey),
+            hiddenCoursesStorageKey,
+          );
+          return;
+        }
+        const localCodesAtFetchStart = loadDroppedCourseCodes(hiddenCoursesStorageKey);
+        await hiddenCourseSyncRef.current;
+        const serverCodes = await fetchHiddenCourseCodes();
+        if (
+          cancelled
+          || hasPendingDroppedCourseSync(hiddenCoursesStorageKey)
+          || JSON.stringify(loadDroppedCourseCodes(hiddenCoursesStorageKey)) !== JSON.stringify(localCodesAtFetchStart)
+        ) return;
+        saveDroppedCourseCodes(hiddenCoursesStorageKey, serverCodes);
+        setHiddenCourseState({ storageKey: hiddenCoursesStorageKey, codes: serverCodes });
+      } catch (error) {
+        if (!cancelled) {
+          setCoursePreferenceError(
+            `Hidden courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+          );
+        }
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentProgram, currentSemester, hiddenCoursesStorageKey, user?.id]);
+
+  const changeHiddenCourse = (courseCode: string, hide: boolean) => {
+    const normalizedCode = courseCode.trim().toUpperCase();
+    const nextCodes = hide
+      ? [...new Set([...hiddenCourseCodes, normalizedCode])]
+      : hiddenCourseCodes.filter((code) => code !== normalizedCode);
+    setHiddenCourseState({ storageKey: hiddenCoursesStorageKey, codes: nextCodes });
+    setCoursePreferenceError('');
+    try {
+      if (user) setPendingDroppedCourseSync(hiddenCoursesStorageKey, true);
+      saveDroppedCourseCodes(hiddenCoursesStorageKey, nextCodes);
+    } catch (error) {
+      console.error('Unable to save hidden courses locally:', error);
+      setCoursePreferenceError('This change applies for this session, but could not be saved on this device.');
+      return;
+    }
+    if (user) {
+      void syncHiddenCourses(nextCodes, hiddenCoursesStorageKey).catch((error: unknown) => {
+        setCoursePreferenceError(
+          `Hidden courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
         );
       });
     }
@@ -847,7 +952,7 @@ export default function StudentHub({
           nextSlot={nextSlot}
           todaySlots={todaySlots}
           remainingSlots={remainingSlots}
-          schedule={visibleSchedule}
+          schedule={timetableSchedule}
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
@@ -894,7 +999,7 @@ export default function StudentHub({
           profileLine={academicProfileLine}
           program={currentProgram ?? undefined}
           semester={currentSemester ?? undefined}
-          schedule={visibleSchedule}
+          schedule={timetableSchedule}
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           canEdit={Boolean(user)}
@@ -1008,6 +1113,9 @@ export default function StudentHub({
           preferenceError={coursePreferenceError}
           onRemoveCourse={(courseCode) => changeDroppedCourse(courseCode, true)}
           onRestoreCourse={(courseCode) => changeDroppedCourse(courseCode, false)}
+          hiddenCourseCodes={hiddenCourseCodes}
+          onHideCourse={(courseCode) => changeHiddenCourse(courseCode, true)}
+          onUnhideCourse={(courseCode) => changeHiddenCourse(courseCode, false)}
           onAddCourse={() => { setActiveTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
           navigationTabs={navigationTabs}
           navigationError={navigationError}
