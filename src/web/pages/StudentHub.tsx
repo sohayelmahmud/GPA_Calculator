@@ -817,6 +817,7 @@ export default function StudentHub({
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
             setActiveTab('Papers');
           }}
+          onOpenPapersPage={() => { setOpenPaperCourse(null); setActiveTab('Papers'); }}
           paperCount={papers.length}
           showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => setActiveTab('Timetable')}

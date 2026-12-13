@@ -5,11 +5,9 @@ import { Card, Icon } from '../shared';
 export default function PapersCard({
   count,
   onOpen,
-  nextExam,
 }: {
   count: number;
   onOpen: () => void;
-  nextExam?: { courseCode: string; days: number; papers: number } | null;
 }) {
   if (count === 0) return null;
   return (
@@ -21,9 +19,7 @@ export default function PapersCard({
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-[#16336d]">Past papers</span>
           <span className="mt-0.5 block text-xs text-[#667085]">
-            {nextExam && nextExam.papers > 0
-              ? `${nextExam.courseCode} exam in ${nextExam.days} ${nextExam.days === 1 ? 'day' : 'days'} · ${nextExam.papers} ${nextExam.papers === 1 ? 'paper' : 'papers'}`
-              : `${count} ${count === 1 ? 'paper' : 'papers'} for your courses`}
+{`${count} ${count === 1 ? 'paper' : 'papers'} for your courses`}
           </span>
         </span>
         <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#98a2b3]" />

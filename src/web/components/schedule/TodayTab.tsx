@@ -64,6 +64,7 @@ export default function TodayTab({
   paperCount,
   showPapersCard,
   onOpenPapers,
+  onOpenPapersPage,
   onOpenTimetable,
   tasks,
   onOpenTasks,
@@ -84,6 +85,7 @@ export default function TodayTab({
   paperCount: number;
   showPapersCard: boolean;
   onOpenPapers: () => void;
+  onOpenPapersPage: () => void;
   onOpenTimetable: () => void;
   tasks: StudentHubTask[];
   onOpenTasks: () => void;
@@ -266,7 +268,7 @@ export default function TodayTab({
 
       <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
       <TasksCard tasks={tasks} onOpen={onOpenTasks} onToggle={onToggleTask} />
-      {showPapersCard && <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />}
+      {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
