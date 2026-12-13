@@ -259,12 +259,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                         style={{left:`${x}%`,top:`${y}%`,minHeight:0,minWidth:0}}>{v}</button>);})}
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
                   </> : (
-                    <div className="flex h-full flex-col justify-center gap-3">
-                      <label className="text-xs font-bold text-[#667085]">Hour<input type="number" min={1} max={12} value={h12} onChange={e=>setTime(Math.min(12,Math.max(1,Number(e.target.value)||1)),minute,ampm)} className="mt-1 w-full rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-3xl font-bold text-red-600" /></label>
-                      <label className="text-xs font-bold text-[#667085]">Minute<input type="number" min={0} max={59} value={minute} onChange={e=>setTime(h12,Math.min(59,Math.max(0,Number(e.target.value)||0)),ampm)} className="mt-1 w-full rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-3xl font-bold text-red-600" /></label>
-                    </div>
-                  )}
-                </div>
+                  </>}
                 <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="mt-2 flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
                   {timeMode==='dial'
                     ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
