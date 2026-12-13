@@ -203,8 +203,8 @@ export default function SettingsMenu({
           </div>
           <div className="mt-3 flex gap-3">
             {([
-              { value: 'primary' as AppTheme, title: 'Classic', bg: 'linear-gradient(135deg,#f7f8f6 50%,#16336d 50%)' },
               { value: 'glass' as AppTheme, title: 'Glass', bg: 'linear-gradient(135deg,#dbe7fb 50%,#f3c48b 50%)' },
+              { value: 'primary' as AppTheme, title: 'Classic', bg: 'linear-gradient(135deg,#f7f8f6 50%,#16336d 50%)' },
             ]).map((opt) => (
               <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
                 onClick={(e) => { spreadTheme(opt.value, { x: e.clientX, y: e.clientY }); setTheme(opt.value); }}
