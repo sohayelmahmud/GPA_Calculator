@@ -23,7 +23,7 @@ export default function PaperViewer({
   const [toast, setToast] = useState('');
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
-  const title = `${paper.courseCode} ${paper.term} ${paper.type}`;
+  const title = [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [zoom, setZoom] = useState(1); // 1 = 100%
@@ -118,7 +118,7 @@ export default function PaperViewer({
         </button>
         <a
           href={fileUrl}
-          download={`${paper.courseCode}-${paper.term}-${paper.type}.pdf`}
+          download={`${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
           aria-label="Download paper"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
