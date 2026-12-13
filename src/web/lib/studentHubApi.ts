@@ -519,7 +519,7 @@ export async function fetchStudentHubExams(
   try { localStorage.setItem(cacheKey, JSON.stringify(result.exams ?? [])); } catch { /* ignore */ }
   return result.exams ?? [];
   } catch (error) {
-    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached) as StudentHubExam[]; } catch { /* ignore */ }
+    try { for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_exams_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v) as StudentHubExam[];}} } catch { /* ignore */ }
     throw error;
   }
 }
@@ -555,7 +555,40 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
   try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch { /* ignore */ }
   return data;
   } catch (error) {
-    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached); } catch { /* ignore */ }
+    try { const exact=localStorage.getItem(cacheKey); if(exact) return JSON.parse(exact); for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_papers_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v);}} } catch { /* ignore */ }
     throw error;
   }
 }
+
+export type StudentHubTask = {
+  id: number; scope: 'section' | 'personal'; program: string | null; semester: number | null;
+  section: string | null; title: string; tag: string; tagColor: string; dueAt: string;
+  place: string | null; createdBy: string; done: boolean;
+};
+export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string };
+export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean };
+
+export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = ''): Promise<StudentHubTasksData> {
+  const query = new URLSearchParams({ program, semester: String(semester) });
+  if (section) query.set('section', section);
+  const cacheKey = `studenthub_tasks_${cacheId}_${query.toString()}`;
+  try {
+    const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });
+    const data = await parseJsonResponse<StudentHubTasksData>(response, 'Unable to load tasks');
+    const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin) };
+    try { localStorage.setItem(cacheKey, JSON.stringify(normalized)); } catch { /* ignore */ }
+    return normalized;
+  } catch (error) {
+    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached) as StudentHubTasksData; } catch { /* ignore */ }
+    throw error;
+  }
+}
+async function taskRequest(path: string, init: RequestInit) {
+  const response = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init });
+  return parseJsonResponse<Record<string, unknown>>(response, 'Unable to save task');
+}
+export const createStudentHubTask = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) });
+export const updateStudentHubTask = (id: number, body: Record<string, unknown>) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+export const deleteStudentHubTask = (id: number) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' });
+export const toggleStudentHubTaskDone = (id: number) => taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: '{}' });
+export const createStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'POST', body: JSON.stringify(body) });
