@@ -21,7 +21,6 @@ export default function PaperViewer({
   const index = set.findIndex((p) => p.id === paper.id);
   const [bookmarked, setBookmarked] = useState(() => loadBookmarks().includes(paper.id));
   const [toast, setToast] = useState('');
-  const [reportOpen, setReportOpen] = useState(false);
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
   const title = `${paper.courseCode} ${paper.term} ${paper.type}`;
@@ -109,14 +108,6 @@ export default function PaperViewer({
             <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
           </button>
         )}
-        <button
-          type="button"
-          aria-label="Report a problem"
-          onClick={() => setReportOpen(true)}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm"
-        >
-          <Icon name="flag" className="h-[18px] w-[18px]" />
-        </button>
         <button
           type="button"
           onClick={share}
@@ -234,38 +225,6 @@ export default function PaperViewer({
         <p className="absolute bottom-20 left-1/2 -translate-x-1/2 rounded-full bg-[#172235] px-4 py-2 text-xs font-semibold text-white shadow">
           {toast}
         </p>
-      )}
-
-      {reportOpen && (
-        <div className="absolute inset-0 z-10 flex items-end bg-black/40" onClick={() => setReportOpen(false)}>
-          <div className="w-full rounded-t-2xl bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]" onClick={(e) => e.stopPropagation()}>
-            <h2 className="mb-3 text-sm font-bold text-[#172235]">Report a problem</h2>
-            <div className="space-y-2">
-              {['Wrong term', 'Duplicate', 'Illegible', 'Wrong course', 'Other'].map((reason) => (
-                <button
-                  key={reason}
-                  type="button"
-                  onClick={async () => {
-                    setReportOpen(false);
-                    try {
-                      await fetch(`/api/studenthub/papers/${paper.id}/report`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ reason }),
-                      });
-                      showToast('Report sent. Thanks!');
-                    } catch {
-                      showToast('Could not send report');
-                    }
-                  }}
-                  className="block w-full rounded-lg border border-[#e4e6e1] px-3 py-2.5 text-left text-sm font-medium text-[#344054]"
-                >
-                  {reason}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );
