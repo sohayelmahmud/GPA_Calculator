@@ -818,7 +818,7 @@ export default function StudentHub({
             setActiveTab('Papers');
           }}
           paperCount={papers.length}
-          showPapersCard={navigationTabs.includes('Papers')}
+          showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => setActiveTab('Timetable')}
           tasks={tasks}
           onOpenTasks={() => setActiveTab('Tasks')}
