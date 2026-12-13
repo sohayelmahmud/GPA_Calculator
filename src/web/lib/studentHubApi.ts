@@ -17,6 +17,7 @@ const SCHEDULE_CACHE_KEY = 'studenthub_schedule_v1';
 const USER_ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_user_v1';
 const USER_ACADEMIC_PROFILE_SYNC_KEY = 'studenthub_academic_profile_pending_sync_v1';
 const TAB_BAR_STORAGE_KEY = 'studenthub_tab_bar_tabs_v1';
+const LAST_TAB_STORAGE_KEY = 'studenthub_last_tab_v1';
 const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'You'];
 
 export function loadStudentHubTabs(): StudentHubTab[] {
@@ -30,6 +31,23 @@ export function loadStudentHubTabs(): StudentHubTab[] {
   } catch (error) {
     console.error('Unable to load customized navigation tabs:', error);
     return DEFAULT_TAB_BAR;
+  }
+}
+
+export function loadLastStudentHubTab(): StudentHubTab | null {
+  try {
+    const raw = sessionStorage.getItem(LAST_TAB_STORAGE_KEY);
+    return isStudentHubTab(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastStudentHubTab(tab: StudentHubTab): void {
+  try {
+    sessionStorage.setItem(LAST_TAB_STORAGE_KEY, tab);
+  } catch {
+    // Session storage unavailable; back falls back to Today.
   }
 }
 

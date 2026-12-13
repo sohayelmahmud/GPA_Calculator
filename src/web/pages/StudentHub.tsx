@@ -41,6 +41,7 @@ import {
   loadDroppedCourseCodes,
   loadAcademicProfile,
   loadStudentHubSchedule,
+  loadLastStudentHubTab,
   loadStudentHubTabs,
   migrateLegacyDroppedCourseCodes,
   resetRoutineOverrides,
@@ -48,6 +49,7 @@ import {
   saveAcademicProfileForUser,
   saveAcademicProfileLocally,
   saveRoutineOverride,
+  saveLastStudentHubTab,
   saveStudentHubTabs,
   setPendingAcademicProfileSync,
   setPendingDroppedCourseSync,
@@ -108,9 +110,10 @@ export default function StudentHub({
     || requestedYouSubpage === 'courses'
     || requestedYouSubpage === 'settings';
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
-    () => isStudentHubTab(requestedTab) ? requestedTab : 'Today',
+    () => isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
+  useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
     () => getStoredFlag(INSTALL_DISMISSED_KEY),

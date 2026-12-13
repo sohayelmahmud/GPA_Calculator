@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
-import { loadStudentHubTabs } from '@/lib/studentHubApi';
+import { loadLastStudentHubTab, loadStudentHubTabs } from '@/lib/studentHubApi';
 import { BackButton } from '@/components/shared';
 
 export default function GpaPageLayout({ children }: { children: ReactNode }) {
@@ -15,7 +15,7 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
       <div className="mx-auto min-h-screen w-full max-w-md md:max-w-5xl">
         <header className="sticky top-0 z-10 border-b border-[#e7e8e3] bg-[#f3f4f1]/95 px-5 py-2 backdrop-blur sm:px-6">
           <div className="flex items-center gap-2">
-            <BackButton to="/" aria-label="Back to Student Hub" />
+            <BackButton onClick={() => selectTab(loadLastStudentHubTab() ?? 'Today')} aria-label="Back to Student Hub" />
             <h1 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#172235]">
               GPA &amp; Marks Calculator
             </h1>
