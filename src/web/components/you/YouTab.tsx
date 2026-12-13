@@ -155,7 +155,7 @@ export default function YouTab({
   crSections?: CrSection[];
   isOwner?: boolean;
   crApplication?: CrApplication | null;
-  onApplyCr?: (message: string) => Promise<void>;
+  onApplyCr?: (message: string, screenshots: Blob[]) => Promise<void>;
   profileTarget?: CrProfileTarget;
   courseCodes?: string[];
   onCrTimetableChanged?: () => void;
@@ -165,10 +165,11 @@ export default function YouTab({
   onSetSection?: () => void;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
-  const [crPage, setCrPage] = useState<'timetable' | 'exams' | null>(null);
+  const [crPage, setCrPage] = useState<'timetable' | 'exams' | 'apply' | null>(null);
   const [crMessage, setCrMessage] = useState('');
   const [crApplying, setCrApplying] = useState(false);
   const [crApplyError, setCrApplyError] = useState('');
+  const [crShots, setCrShots] = useState<{ blob: Blob; url: string }[]>([]);
   const [showInstallHint, setShowInstallHint] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -293,19 +294,156 @@ export default function YouTab({
   }
 
   const canManageCr = Boolean(user) && (isOwner || crSections.length > 0);
+  const addCrShots = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setCrApplyError('');
+    const picked = [...files].slice(0, 3 - crShots.length);
+    if (!picked.length) { setCrApplyError('You can add up to 3 screenshots.'); return; }
+    try {
+      const added: { blob: Blob; url: string }[] = [];
+      for (const file of picked) {
+        if (!file.type.startsWith('image/')) throw new Error('Screenshots must be images.');
+        // Downscale to max 1600px JPEG so uploads stay small.
+        const bitmap = await createImageBitmap(file).catch(() => null);
+        let blob: Blob = file;
+        if (bitmap) {
+          const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(bitmap.width * scale);
+          canvas.height = Math.round(bitmap.height * scale);
+          canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+          blob = await new Promise<Blob>((resolve) =>
+            canvas.toBlob((b) => resolve(b ?? file), 'image/jpeg', 0.82));
+        }
+        if (blob.size > 2 * 1024 * 1024) throw new Error('Each screenshot must be under 2 MB.');
+        added.push({ blob, url: URL.createObjectURL(blob) });
+      }
+      setCrShots((prev) => [...prev, ...added].slice(0, 3));
+    } catch (shotError) {
+      setCrApplyError(shotError instanceof Error ? shotError.message : 'Could not read that image.');
+    }
+  };
   const applyForCr = async () => {
     if (!onApplyCr) return;
+    if (crShots.length < 1) {
+      setCrApplyError('Upload 1-3 verification screenshots first.');
+      return;
+    }
     setCrApplying(true);
     setCrApplyError('');
     try {
-      await onApplyCr(crMessage);
+      await onApplyCr(crMessage, crShots.map((s) => s.blob));
       setCrMessage('');
+      crShots.forEach((s) => URL.revokeObjectURL(s.url));
+      setCrShots([]);
+      setCrPage(null);
     } catch (applyError) {
       setCrApplyError(applyError instanceof Error ? applyError.message : 'Unable to send CR application');
     } finally {
       setCrApplying(false);
     }
   };
+
+  if (crPage === 'apply') {
+    const subtitle = detailProgram && detailSemester
+      ? `${detailProgram} ${detailSemester}${sectionLabel}`
+      : profileDetailLine;
+    return (
+      <div>
+        <header className="mb-5 flex items-center gap-3">
+          <button type="button" onClick={() => setCrPage(null)} aria-label="Back"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] transition hover:bg-[#dce4f2]">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M15 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <div>
+            <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#172235]">Become the CR</h1>
+            <p className="text-xs text-[#667085]">{subtitle}</p>
+          </div>
+        </header>
+
+        <Card compact dense>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#667085]">What you get</p>
+          <ul className="mt-2 grid gap-2">
+            {[
+              "Post deadlines for your section",
+              "Edit your section's timetable",
+              "Edit your section's exams",
+            ].map((item) => (
+              <li key={item} className="flex items-center gap-2 text-sm text-[#1d2939]">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M4 12.5l5 5L20 6.5" />
+                </svg>
+                {item}
+              </li>
+            ))}
+          </ul>
+        </Card>
+
+        <label className="mt-5 block text-sm font-semibold text-[#172235]">
+          Anything we should know? <span className="font-normal text-[#667085]">(optional)</span>
+          <input
+            value={crMessage}
+            onChange={(event) => setCrMessage(event.target.value)}
+            placeholder="e.g. I was elected CR this semester"
+            maxLength={500}
+            className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm font-normal text-[#1d2939] outline-none focus:border-[#16336d]"
+          />
+        </label>
+
+        <p className="mt-5 text-sm font-semibold text-[#172235]">Proof you're the CR</p>
+        {crShots.length > 0 && (
+          <div className="mt-2 flex gap-2">
+            {crShots.map((shot, i) => (
+              <span key={shot.url} className="relative">
+                <img src={shot.url} alt={`Proof screenshot ${i + 1}`}
+                  className="h-20 w-20 rounded-xl object-cover" />
+                <button type="button" aria-label={`Remove screenshot ${i + 1}`}
+                  onClick={() => {
+                    URL.revokeObjectURL(shot.url);
+                    setCrShots((prev) => prev.filter((_, j) => j !== i));
+                  }}
+                  className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="#dc2626" strokeWidth="3.5" strokeLinecap="round">
+                    <path d="M5 5l14 14M19 5L5 19" />
+                  </svg>
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        {crShots.length < 3 && (
+          <label className="mt-2 flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-[#c7d2e8] bg-[#f7f9fd] px-4 py-6 text-center transition hover:bg-[#eef2fa]">
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="#16336d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
+              <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />
+            </svg>
+            <span className="mt-2 text-sm font-semibold text-[#16336d]">
+              Attach a screenshot{crShots.length ? ` (${crShots.length}/3)` : ''}
+            </span>
+            <span className="mt-1 text-xs leading-4 text-[#667085]">
+              A screenshot of the class WhatsApp group showing you as admin,
+              or a message from your teacher or department. Up to 3.
+            </span>
+            <input type="file" accept="image/*" multiple className="hidden"
+              onChange={(event) => { void addCrShots(event.target.files); event.target.value = ''; }} />
+          </label>
+        )}
+        {crApplyError && <p role="alert" className="mt-3 text-xs font-semibold text-red-600">{crApplyError}</p>}
+        <button
+          type="button"
+          disabled={crApplying || crShots.length < 1}
+          onClick={() => void applyForCr()}
+          className={crShots.length < 1
+            ? 'mt-6 w-full rounded-full bg-[#d7dbe2] px-4 py-3 text-sm font-semibold text-[#8a94a6] disabled:cursor-not-allowed'
+            : 'mt-6 w-full rounded-full bg-[#16336d] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60'}
+        >
+          {crApplying ? 'Sending…' : crShots.length < 1 ? 'Attach proof to submit' : 'Submit application'}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -493,24 +631,13 @@ export default function YouTab({
               Set your section first
             </button>
           ) : (
-            <>
-              <input
-                value={crMessage}
-                onChange={(event) => setCrMessage(event.target.value)}
-                placeholder="Short note (optional)"
-                maxLength={500}
-                className="mt-3 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
-              />
-              {crApplyError && <p role="alert" className="mt-2 text-xs font-semibold text-red-600">{crApplyError}</p>}
-              <button
-                type="button"
-                disabled={crApplying}
-                onClick={() => void applyForCr()}
-                className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {crApplying ? 'Sending…' : 'Apply to be CR'}
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setCrPage('apply')}
+              className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958]"
+            >
+              Apply to be CR
+            </button>
           )}
         </Card>
       )}

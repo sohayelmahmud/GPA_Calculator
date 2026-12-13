@@ -925,8 +925,8 @@ export default function StudentHub({
     setEditingAcademicProfile(true);
     setOpenProgramPickerSignal((n) => n + 1);
   };
-  const handleApplyCr = async (message: string) => {
-    await applyForCr(message);
+  const handleApplyCr = async (message: string, screenshots: Blob[]) => {
+    await applyForCr(message, screenshots);
     const status = await fetchCrStatus().catch(() => null);
     if (status) {
       setCrSections(status.crSections);

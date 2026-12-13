@@ -692,11 +692,15 @@ export async function fetchCrStatus(): Promise<CrStatus> {
   };
 }
 
-export const applyForCr = (message?: string) =>
-  crRequest<{ ok: boolean }>('/api/studenthub/cr/apply', {
-    method: 'POST',
-    body: JSON.stringify({ message: message?.trim() || undefined }),
-  }, 'Unable to send CR application');
+export const applyForCr = async (message: string | undefined, screenshots: Blob[]) => {
+  const form = new FormData();
+  if (message?.trim()) form.set('message', message.trim());
+  screenshots.forEach((shot, i) => form.append('screenshots', shot, `screenshot-${i + 1}.jpg`));
+  const response = await fetch('/api/studenthub/cr/apply', {
+    method: 'POST', credentials: 'include', body: form,
+  });
+  return parseJsonResponse<{ ok: boolean }>(response, 'Unable to send CR application');
+};
 
 export interface CrSlot {
   id: string; program: string; semester: number; section: string | null;

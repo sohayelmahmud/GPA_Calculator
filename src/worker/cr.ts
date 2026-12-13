@@ -34,10 +34,16 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                     section TEXT NOT NULL,
                     message TEXT,
                     status TEXT NOT NULL DEFAULT 'pending',
+                    screenshots TEXT,
                     created_at TEXT NOT NULL
                 )`,
             ),
         ]);
+        // Verification screenshot KV keys (JSON array), added later.
+        const cols = await db.prepare('PRAGMA table_info(cr_applications)').all<any>();
+        if (!cols.results.some((r: any) => r.name === 'screenshots')) {
+            await db.prepare('ALTER TABLE cr_applications ADD COLUMN screenshots TEXT').run();
+        }
         ensured = true;
     } catch (error) {
         console.error('cr ensure failed', error);

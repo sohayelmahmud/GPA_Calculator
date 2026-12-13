@@ -218,7 +218,36 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     await ensureCrTables(c.env.gpa_db);
-    const body = await c.req.json().catch(() => ({}));
+    // Multipart: message + 1-3 verification screenshots.
+    const form = await c.req.formData().catch(() => null);
+    if (!form) return c.json({ error: 'Upload 1-3 verification screenshots.' }, 400);
+    const body = { message: form.get('message') };
+    const files = form.getAll('screenshots').filter((f): f is File => f instanceof File);
+    if (files.length < 1 || files.length > 3) {
+        return c.json({ error: 'Upload 1-3 verification screenshots.' }, 400);
+    }
+    if (!c.env.PAPERS) return c.json({ error: 'Screenshot storage is not available right now.' }, 503);
+    const shots: { bytes: ArrayBuffer; ext: string; type: string }[] = [];
+    for (const file of files) {
+        if (file.size === 0 || file.size > 2 * 1024 * 1024) {
+            return c.json({ error: 'Each screenshot must be under 2 MB.' }, 400);
+        }
+        const bytes = await file.arrayBuffer();
+        const head = new Uint8Array(bytes.slice(0, 12));
+        const isJpeg = head[0] === 0xff && head[1] === 0xd8;
+        const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+        const isWebp = String.fromCharCode(...head.slice(0, 4)) === 'RIFF'
+            && String.fromCharCode(...head.slice(8, 12)) === 'WEBP';
+        const isGif = String.fromCharCode(...head.slice(0, 3)) === 'GIF';
+        if (!isJpeg && !isPng && !isWebp && !isGif) {
+            return c.json({ error: 'Screenshots must be images (JPG, PNG, WebP or GIF).' }, 400);
+        }
+        shots.push({
+            bytes,
+            ext: isJpeg ? 'jpg' : isPng ? 'png' : isWebp ? 'webp' : 'gif',
+            type: isJpeg ? 'image/jpeg' : isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/gif',
+        });
+    }
     const program = norm(user.program)?.toUpperCase();
     const semester = Number(user.semester);
     if (!program || !Number.isInteger(semester) || semester <= 0) {
@@ -266,7 +295,7 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
             && canonSection(row.section, semester) === canonSection(section, semester),
     );
     if (duplicate) return c.json({ error: 'Your CR application is already pending.' }, 409);
-    await c.env.gpa_db
+    const inserted = await c.env.gpa_db
         .prepare(
             `INSERT INTO cr_applications (user_id, email, name, program, semester, section, message, status, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
@@ -277,6 +306,24 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
             new Date().toISOString(),
         )
         .run();
+    const appId = inserted.meta.last_row_id;
+    const keys = shots.map((shot, i) => `cr-verify/${appId}/${i}.${shot.ext}`);
+    try {
+        for (let i = 0; i < shots.length; i++) {
+            await c.env.PAPERS.put(keys[i], shots[i].bytes, {
+                metadata: { contentType: shots[i].type },
+            });
+        }
+        await c.env.gpa_db
+            .prepare('UPDATE cr_applications SET screenshots = ? WHERE id = ?')
+            .bind(JSON.stringify(keys), appId)
+            .run();
+    } catch {
+        // No orphan application without its screenshots.
+        await Promise.all(keys.map((k) => c.env.PAPERS!.delete(k).catch(() => {})));
+        await c.env.gpa_db.prepare('DELETE FROM cr_applications WHERE id = ?').bind(appId).run().catch(() => {});
+        return c.json({ error: 'Could not save screenshots. Try again.' }, 502);
+    }
     return c.json({ ok: true, section: sectionShort(target) }, 201);
 });
 
