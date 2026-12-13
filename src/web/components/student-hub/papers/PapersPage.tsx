@@ -105,7 +105,7 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
           <span className="block truncate text-[13px] font-bold text-[#172235]">
             {showCourse ? paper.courseCode : paper.term}{paper.title ? ` · ${paper.title}` : ''}
           </span>
-          <span className="block text-[11px] text-[#667085]">
+          <span className="block truncate text-[11px] text-[#667085]">
             {[showCourse ? paper.term : null, pages ? `${pages}P` : null, paper.sizeBytes ? formatSize(paper.sizeBytes) : null].filter(Boolean).join(' - ')}
           </span>
         </span>
