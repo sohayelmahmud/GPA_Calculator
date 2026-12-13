@@ -245,6 +245,16 @@ export default function TodayTab({
               </p>
             </div>
           )}
+          <div className="mt-3 flex justify-end">
+            <button
+              type="button"
+              onClick={onOpenTimetable}
+              className="inline-flex items-center gap-1 text-xs font-bold text-white"
+              style={{ minHeight: 0, background: 'transparent', border: 'none', padding: 0 }}
+            >
+              Full Timetable <Icon name="arrow" className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </section>
 
