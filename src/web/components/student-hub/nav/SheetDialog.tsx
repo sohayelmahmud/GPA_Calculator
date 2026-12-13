@@ -24,8 +24,8 @@ export default function SheetDialog({
     const focusables = () =>
       section
         ? [...section.querySelectorAll<HTMLElement>(
-            'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-          )].filter((element) => !element.hasAttribute('disabled'))
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        )].filter((element) => !element.hasAttribute('disabled'))
         : [];
     focusables()[0]?.focus();
 
@@ -59,7 +59,7 @@ export default function SheetDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#172235]/55 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#172235]/45 p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -70,9 +70,14 @@ export default function SheetDialog({
         aria-modal="true"
         aria-labelledby="studenthub-sheet-title"
         aria-describedby="studenthub-sheet-description"
-        className="sheet-dialog flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-white/70 bg-[#f3f4f1] shadow-[0_20px_60px_rgba(23,34,53,0.28)] sm:max-h-[680px]"
+        className="sheet-dialog flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-[0_12px_32px_rgba(23,34,53,0.22)] sm:max-h-[680px]"
+        style={{
+          backgroundColor: 'rgba(247, 248, 246, 0.96)',
+          backdropFilter: 'blur(12px)',
+          WebkitBackdropFilter: 'blur(12px)',
+        }}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-[#e4e6e1] bg-white px-3 py-3">
+        <header className="flex items-start justify-between gap-3 border-b border-[#e7e8e3] bg-transparent px-3.5 py-3">
           <div>
             <h2 id="studenthub-sheet-title" className="text-lg font-semibold text-[#172235]">{title}</h2>
             <p id="studenthub-sheet-description" className="mt-1 text-sm text-[#667085]">{description}</p>
@@ -81,7 +86,7 @@ export default function SheetDialog({
             <Icon name="close" className="h-[18px] w-[18px]" />
           </button>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
           {children}
         </div>
       </section>

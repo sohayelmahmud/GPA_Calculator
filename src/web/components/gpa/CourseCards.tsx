@@ -404,7 +404,7 @@ export function DetailedCourseCard({
             setExpanded((prev) => !prev);
           }
         }}
-        className="space-y-1.5 cursor-pointer select-none"
+        className="space-y-1.5 cursor-pointer select-none outline-none focus:outline-none"
       >
         <div className="flex items-start justify-between gap-1.5">
           <div className="min-w-0 flex-1">
@@ -414,14 +414,14 @@ export function DetailedCourseCard({
             </p>
           </div>
 
-          <div className="shrink-0 self-start flex h-fit items-center justify-end gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 course-actions-pill py-1 [&>button]:!min-h-0 [&>button]:h-7 [&>button]:w-7">
+          <div className="shrink-0 self-start flex h-fit items-center justify-end gap-1 rounded-full border border-gray-200 bg-gray-50 px-1.5 course-actions-pill py-1 [&>button]:!min-h-0 [&>button]:h-7 [&>button]:w-7 [&>button]:!border-0 [&>button]:!bg-transparent [&>button]:!outline-none [&>button]:focus:!outline-none [&>button]:focus-visible:!outline-none">
             {isExpanded && (
               <>
                 <button
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="inline-flex items-center justify-center rounded-full p-1 text-emerald-600 hover:bg-emerald-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-emerald-600 hover:!bg-emerald-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -443,7 +443,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Delete course"
                   title="Delete course"
-                  className="inline-flex items-center justify-center rounded-full p-1 text-red-500 hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-red-500 hover:!bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     onRequestDeleteCourse();
@@ -462,7 +462,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="inline-flex items-center justify-center rounded-full p-1 text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-indigo-600 hover:!bg-indigo-50 transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {
@@ -492,7 +492,7 @@ export function DetailedCourseCard({
               type="button"
               aria-label={isExpanded ? 'Collapse course' : 'Expand course'}
               title={isExpanded ? 'Collapse course' : 'Expand course'}
-              className="inline-flex items-center justify-center rounded-full p-1 text-gray-500 hover:bg-gray-100 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center rounded-full p-1 text-gray-500 hover:!bg-gray-100 transition-colors cursor-pointer"
               onClick={(e) => {
                 e.stopPropagation();
                 if (!editing) setExpanded((prev) => !prev);

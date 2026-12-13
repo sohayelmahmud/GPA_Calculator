@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
 import {
@@ -26,7 +27,6 @@ function isMobilePhoneDevice(): boolean {
   return /Android|iPhone|iPod/i.test(navigator.userAgent);
 }
 
-
 function Picker({ label, value, placeholder, options, onChange }: {
   label: string; value: string; placeholder: string;
   options: Array<{ value: string; label: string }>; onChange: (v: string) => void;
@@ -41,12 +41,29 @@ function Picker({ label, value, placeholder, options, onChange }: {
         <span>{selected?.label ?? placeholder}</span>
         <Icon name="chevron" className="h-4 w-4 rotate-90 text-[#98a2b3]" />
       </button>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4" onClick={() => setOpen(false)}>
-          <div className="sheet-dialog w-full max-w-md rounded-3xl bg-white p-4 pb-6" onClick={(e) => e.stopPropagation()}>
+      {open && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#172235]/45 px-4"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="sheet-dialog w-full max-w-md rounded-2xl border border-[#e7e8e3] p-4 pb-6 shadow-[0_12px_32px_rgba(23,34,53,0.22)]"
+            style={{
+              backgroundColor: 'rgba(247, 248, 246, 0.96)',
+              backdropFilter: 'blur(12px)',
+              WebkitBackdropFilter: 'blur(12px)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-2 flex items-center justify-between">
               <p className="text-base font-bold text-[#172235]">{placeholder}</p>
-              <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0 }}>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-red-600 transition hover:bg-red-50"
+                style={{ minHeight: 0 }}
+              >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="h-5 w-5"><path d="M6 6l12 12M18 6L6 18" /></svg>
               </button>
             </div>
@@ -60,7 +77,8 @@ function Picker({ label, value, placeholder, options, onChange }: {
               ))}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -167,7 +185,7 @@ export default function YouTab({
       : 'menu';
   const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'))];
   const courseCount = schedule.courses.length;
-  const creditCount = schedule.courses.reduce((sum, course) => sum + (course.credits || 0), 0);
+  const creditCount = schedule.courses.reduce((sum, course) => sum + (Number(course.credits) || 0), 0);
   // Form state can lag the saved profile; fall back to the user's
   // saved programme/semester/section so the card never drops to the
   // plain "BCS-2B" line while the form catches up.
@@ -366,31 +384,6 @@ export default function YouTab({
         )}
       </Card>
 
-      {shouldShowPhoneInstallCard && (
-        <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-[#172235]">Install app on phone</p>
-              <p className="mt-0.5 text-xs text-[#667085]">
-                Add to home screen for faster access and offline timetable.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handlePhoneInstallClick}
-              className="shrink-0 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958]"
-            >
-              {canPromptInstall ? 'Install' : showInstallHint ? 'Hide steps' : 'Install'}
-            </button>
-          </div>
-          {showInstallHint && (
-            <p className="mt-2.5 border-t border-[#eef0ec] pt-2.5 text-xs leading-relaxed text-[#5e6876]">
-              Open browser menu (⋮ or Share) and tap <strong>Add to Home screen</strong> / <strong>Install app</strong>.
-            </p>
-          )}
-        </div>
-      )}
-
       <div className="mt-2.5 grid grid-cols-2 gap-2.5">
         <button
           type="button"
@@ -456,8 +449,34 @@ export default function YouTab({
           </span>
           <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
         </button>
-
       </div>
+
+      {shouldShowPhoneInstallCard && (
+        <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white px-3 py-2 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold leading-tight text-[#172235]">
+                Install app on phone
+              </p>
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-[#667085]">
+                Quick home-screen access
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handlePhoneInstallClick}
+              className="shrink-0 rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-semibold leading-none text-white transition hover:bg-[#102958]"
+            >
+              {canPromptInstall ? 'Install' : showInstallHint ? 'Hide steps' : 'Install'}
+            </button>
+          </div>
+          {showInstallHint && (
+            <p className="mt-2 border-t border-[#eef0ec] pt-2 text-[11px] leading-snug text-[#5e6876]">
+              Open browser menu (⋮ or Share) and tap <strong>Add to Home screen</strong> / <strong>Install app</strong>.
+            </p>
+          )}
+        </div>
+      )}
 
       {navigationError && (
         <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">
