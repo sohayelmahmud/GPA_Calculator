@@ -1,7 +1,7 @@
 import { Card, Icon } from '../shared';
 
 // Doorway card on Today. Shown only when a course has papers and the
-// Papers tab is not enabled in the tab bar.
+// Papers tab is enabled in the tab bar.
 export default function PapersCard({
   count,
   onOpen,
