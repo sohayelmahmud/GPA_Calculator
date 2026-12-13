@@ -1,49 +1,90 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
-import { Card } from '../shared';
+import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroups } from './TasksCard';
 
-const DEFAULT_TAGS = [
-  { title: 'Quiz', color: '#1e40af' }, { title: 'Assignment', color: '#991b1b' }, { title: 'Lab', color: '#92400e' },
+export type TaskTagSel = { title: string; color: string; group: string };
+type Draft = { scope: 'section' | 'personal'; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string };
+const ACADEMIC: TaskTagSel[] = [
+  { title: 'Quiz', color: '#2563eb', group: 'Academic' },
+  { title: 'Assignment', color: '#dc2626', group: 'Academic' },
+  { title: 'Lab', color: '#d97706', group: 'Academic' },
 ];
-type Draft = { scope: 'section' | 'personal'; title: string; tag: string; tagColor: string; dueAt: string; place: string };
-const emptyDraft = (scope: Draft['scope']): Draft => ({ scope, title: '', tag: 'Assignment', tagColor: '#991b1b', dueAt: '', place: '' });
+const PRIORITY: TaskTagSel[] = [
+  { title: 'High', color: '#dc2626', group: 'Priority' },
+  { title: 'Mid', color: '#d97706', group: 'Priority' },
+  { title: 'Low', color: '#059669', group: 'Priority' },
+];
+const PALETTE = ['#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
+const pad = (n: number) => String(n).padStart(2, '0');
+const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const emptyDraft = (scope: Draft['scope']): Draft => ({ scope, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '' });
 
-export default function TasksPage({ tasks, tags, isAdmin, canUse, onToggle, onSave, onDelete, onCreateTag }: {
-  tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean; canUse: boolean;
+export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onToggle, onSave, onDelete, onCreateTag }: {
+  tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
+  isAdmin: boolean; canUse: boolean;
   onToggle: (t: StudentHubTask) => Promise<void>;
-  onSave: (draft: Draft, editing: StudentHubTask | null) => Promise<void>;
+  onSave: (draft: Draft & { dueAt: string }, editing: StudentHubTask | null) => Promise<void>;
   onDelete: (t: StudentHubTask) => Promise<void>;
   onCreateTag: (scope: Draft['scope'], title: string, color: string) => Promise<void>;
 }) {
   const [view, setView] = useState<'section' | 'personal'>('section');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
+  const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | 'time' | null>(null);
+  const [tagEditOpen, setTagEditOpen] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [newColor, setNewColor] = useState(PALETTE[0]);
+  const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const visible = tasks.filter((t) => t.scope === view);
   const groups = taskGroups(visible);
-  const tagOptions = [...DEFAULT_TAGS, ...tags.filter((t) => t.scope === view).map((t) => ({ title: t.title, color: t.color }))]
-    .filter((t, i, all) => all.findIndex((x) => x.title.toLowerCase() === t.title.toLowerCase()) === i);
   const canAdd = canUse && (view === 'personal' || isAdmin);
-  const startAdd = () => { setEditing(null); setDraft(emptyDraft(view)); setError(''); };
+  const custom = (scope: string, group: string): TaskTagSel[] => tags.filter((t) => t.scope === scope)
+    .filter((t) => ![...ACADEMIC, ...PRIORITY].some((d) => d.title.toLowerCase() === t.title.toLowerCase()))
+    .map((t) => ({ title: t.title, color: t.color, group }));
+  const tagGroups = [
+    { name: 'Academic', options: [...ACADEMIC, ...custom('section', 'Academic')] },
+    { name: 'Priority', options: PRIORITY },
+    { name: 'Personal', options: custom('personal', 'Personal') },
+  ];
+  const startAdd = () => { setEditing(null); setDraft(emptyDraft(view)); setOpenPanel(null); setError(''); };
   const startEdit = (task: StudentHubTask) => {
-    setEditing(task);
-    setDraft({ scope: task.scope, title: task.title, tag: task.tag, tagColor: task.tagColor, dueAt: task.dueAt.slice(0, 16), place: task.place ?? '' });
-    setError('');
+    const due = new Date(task.dueAt);
+    setEditing(task); setOpenPanel(null);
+    setDraft({ scope: task.scope, title: task.title,
+      tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Academic' })),
+      courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '' });
+    setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError('');
+  };
+  const toggleTag = (tag: TaskTagSel) => {
+    if (!draft) return;
+    const has = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
+    let next = has ? draft.tags.filter((t) => t.title.toLowerCase() !== tag.title.toLowerCase()) : [...draft.tags, tag];
+    if (tag.group === 'Priority' && !has) next = [...draft.tags.filter((t) => t.group !== 'Priority'), tag];
+    setDraft({ ...draft, tags: next });
   };
   const submit = async () => {
     if (!draft) return;
-    if (!draft.title.trim() || !draft.dueAt) { setError('Title and date/time required.'); return; }
+    if (!draft.title.trim() || !draft.date) { setError('Title and date required.'); return; }
     setSaving(true); setError('');
     try {
-      const known = tagOptions.some((t) => t.title.toLowerCase() === draft.tag.trim().toLowerCase());
-      if (!known) await onCreateTag(draft.scope, draft.tag.trim(), draft.tagColor);
-      await onSave({ ...draft, dueAt: new Date(draft.dueAt).toISOString() }, editing);
+      await onSave({ ...draft, dueAt: new Date(`${draft.date}T${draft.time || '23:59'}`).toISOString() }, editing);
       setDraft(null); setEditing(null);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save task'); }
     finally { setSaving(false); }
   };
+  const createTag = async () => {
+    if (!newTag.trim()) return;
+    try { await onCreateTag(view, newTag.trim(), newColor); setNewTag(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Unable to create tag'); }
+  };
+  const calDays = useMemo(() => {
+    const first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
+    const start = new Date(first); start.setDate(1 - first.getDay());
+    return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
+  }, [calMonth]);
   const section = (label: string, list: StudentHubTask[], tone: string) => list.length > 0 && (
     <div className="mt-4">
       <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
@@ -55,9 +96,40 @@ export default function TasksPage({ tasks, tags, isAdmin, canUse, onToggle, onSa
     </div>
   );
   return (
-    <div>
-      <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
-      <p className="mt-1 text-sm text-[#667085]">Quizzes, assignments & personal deadlines</p>
+    <div className="pb-24">
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
+          <p className="mt-1 text-sm text-[#667085]">Quizzes, assignments & personal deadlines</p>
+        </div>
+        {canAdd && (
+          <button type="button" aria-label="Edit tags" onClick={() => setTagEditOpen(!tagEditOpen)}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0 }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></svg>
+          </button>
+        )}
+      </div>
+      {tagEditOpen && canAdd && (
+        <Card compact dense className="mt-3">
+          <p className="text-sm font-bold text-[#172235]">New {view} tag</p>
+          <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag title"
+            className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {PALETTE.map((c) => (
+              <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setNewColor(c)}
+                className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+            ))}
+            <button type="button" onClick={() => void createTag()} className="ml-auto text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Add tag</button>
+          </div>
+          {tags.filter((t) => t.scope === view).length > 0 && (
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {tags.filter((t) => t.scope === view).map((t) => (
+                <span key={t.id} className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color }}>{t.title}</span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
       <div className="mt-4 flex items-center gap-2">
         {(['section', 'personal'] as const).map((scope) => (
           <button key={scope} type="button" onClick={() => { setView(scope); setDraft(null); }}
@@ -65,7 +137,6 @@ export default function TasksPage({ tasks, tags, isAdmin, canUse, onToggle, onSa
             {scope === 'section' ? 'Section' : 'Personal'}
           </button>
         ))}
-        {canAdd && <button type="button" onClick={startAdd} className="ml-auto rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>+ Add</button>}
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to see section deadlines and add personal tasks.</p></Card>}
       {view === 'section' && !isAdmin && canUse && <p className="mt-3 text-xs text-[#667085]">Section tasks are added by verified CR/owner. You can mark your own done.</p>}
@@ -75,21 +146,106 @@ export default function TasksPage({ tasks, tags, isAdmin, canUse, onToggle, onSa
           <div className="mt-3 space-y-3">
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. EW Assignment 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-            <div className="flex flex-wrap gap-2">
-              {tagOptions.map((tag) => (
-                <button key={tag.title} type="button" onClick={() => setDraft({ ...draft, tag: tag.title, tagColor: tag.color })}
-                  className={`rounded-full px-3 py-1.5 text-xs font-bold text-white ${draft.tag === tag.title ? 'ring-2 ring-[#16336d] ring-offset-2' : 'opacity-80'}`}
-                  style={{ backgroundColor: tag.color, minHeight: 0 }}>{tag.title}</button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {draft.tags.map((t) => (
+                <button key={t.title} type="button" onClick={() => toggleTag(t)}
+                  className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color, minHeight: 0 }}>{t.title} ×</button>
               ))}
+              {draft.courseCode && (
+                <button type="button" onClick={() => setDraft({ ...draft, courseCode: '' })}
+                  className="rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-bold text-white" style={{ minHeight: 0 }}>{draft.courseCode} ×</button>
+              )}
+              <button type="button" onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
+                className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ tag</button>
+              <button type="button" onClick={() => setOpenPanel(openPanel === 'course' ? null : 'course')}
+                className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
             </div>
+            {openPanel === 'tag' && (
+              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
+                {tagGroups.map((g) => (
+                  <div key={g.name} className="mb-2 last:mb-0">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create with tag button top right.</span>}
+                      {g.options.map((tag) => {
+                        const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
+                        return (
+                          <button key={tag.title} type="button" onClick={() => toggleTag(tag)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                            style={{ backgroundColor: tag.color, minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {openPanel === 'course' && (
+              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-2">
+                {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
+                {courses.map((c) => (
+                  <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${draft.courseCode === c.code ? 'bg-[#16336d] text-white' : 'text-[#172235]'}`} style={{ minHeight: 0 }}>
+                    <span>{c.code} · {c.title}</span>{draft.courseCode === c.code && <Icon name="check" className="h-4 w-4" />}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2">
-              <input value={draft.tag} onChange={(e) => setDraft({ ...draft, tag: e.target.value })} placeholder="Custom tag"
-                className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-              <input type="color" aria-label="Tag color" value={draft.tagColor} onChange={(e) => setDraft({ ...draft, tagColor: e.target.value })}
-                className="h-11 w-14 shrink-0 rounded-xl border border-[#e1e4df] bg-white p-1" />
+              <button type="button" onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
+                className="flex-1 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                Date · {new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+              </button>
+              <button type="button" onClick={() => setOpenPanel(openPanel === 'time' ? null : 'time')}
+                className="flex-1 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                Time · {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+              </button>
             </div>
-            <input type="datetime-local" value={draft.dueAt} onChange={(e) => setDraft({ ...draft, dueAt: e.target.value })}
-              className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            {openPanel === 'date' && (
+              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
+                <div className="flex items-center justify-between">
+                  <button type="button" aria-label="Previous month" onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>‹</button>
+                  <p className="text-sm font-bold text-[#172235]">{calMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
+                  <button type="button" aria-label="Next month" onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() + 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>›</button>
+                </div>
+                <div className="mt-2 grid grid-cols-7 text-center text-[10px] font-extrabold uppercase text-[#98a2b3]">
+                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => <span key={d}>{d}</span>)}
+                </div>
+                <div className="mt-1 grid grid-cols-7 gap-1">
+                  {calDays.map((d) => {
+                    const s = dateStr(d); const inMonth = d.getMonth() === calMonth.getMonth();
+                    return (
+                      <button key={s} type="button" onClick={() => { setDraft({ ...draft, date: s }); setOpenPanel(null); }}
+                        className={`rounded-full py-2 text-sm font-semibold ${s === draft.date ? 'bg-[#16336d] text-white' : inMonth ? 'text-[#172235]' : 'text-[#c4cbd6]'} ${s === dateStr(new Date()) && s !== draft.date ? 'ring-1 ring-[#16336d]' : ''}`}
+                        style={{ minHeight: 0 }}>{d.getDate()}</button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {openPanel === 'time' && (
+              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
+                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Hour</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <button key={h} type="button" onClick={() => setDraft({ ...draft, time: `${pad(h)}:${draft.time.slice(3)}` })}
+                      className={`rounded-full px-2.5 py-1.5 text-xs font-bold ${Number(draft.time.slice(0, 2)) === h ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
+                      {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Minute</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {[0, 15, 30, 45, 59].map((m) => (
+                    <button key={m} type="button" onClick={() => setDraft({ ...draft, time: `${draft.time.slice(0, 2)}:${pad(m)}` })}
+                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${Number(draft.time.slice(3)) === m ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>{pad(m)}</button>
+                  ))}
+                  <input type="number" min={0} max={59} aria-label="Minute" value={Number(draft.time.slice(3))}
+                    onChange={(e) => { const m = Math.min(59, Math.max(0, Number(e.target.value) || 0)); setDraft({ ...draft, time: `${draft.time.slice(0, 2)}:${pad(m)}` }); }}
+                    className="w-16 rounded-full border border-[#e1e4df] bg-white px-3 py-1.5 text-xs font-bold text-[#1d2939]" />
+                </div>
+              </div>
+            )}
             <input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Portal / Class / MS Teams / Print"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
@@ -105,6 +261,13 @@ export default function TasksPage({ tasks, tags, isAdmin, canUse, onToggle, onSa
           ? <p className="py-4 text-center text-sm text-[#667085]">No {view} tasks yet.</p>
           : <>{section('Today', groups.today, 'text-red-700')}{section('Upcoming', groups.upcoming, 'text-[#667085]')}{section('Done', groups.done, 'text-emerald-700')}</>}
       </Card>
+      {canAdd && !draft && (
+        <button type="button" aria-label="Add task" onClick={startAdd}
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"
+          style={{ minHeight: 0, minWidth: 0 }}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="h-7 w-7"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+      )}
     </div>
   );
 }

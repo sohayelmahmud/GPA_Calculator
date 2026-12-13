@@ -862,17 +862,18 @@ export default function StudentHub({
         <TasksPage
           tasks={tasks}
           tags={taskTags}
+          courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           isAdmin={isAdmin}
           canUse={Boolean(user)}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
-            const body = { scope: draft.scope, title: draft.title, tag: draft.tag, tagColor: draft.tagColor, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
+            const body = { scope: draft.scope, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
             if (editing) await updateStudentHubTask(editing.id, body); else await createStudentHubTask(body);
             await refreshTasks();
           }}
           onDelete={async (task) => { await deleteStudentHubTask(task.id); await refreshTasks(); }}
           onCreateTag={async (scope, title, color) => {
-            await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection });
+            await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks();
           }}
         />
       )}

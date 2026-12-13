@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
 import {
@@ -36,49 +35,21 @@ function Picker({ label, value, placeholder, options, onChange }: {
   return (
     <div className="block text-xs font-medium text-[#5e6876]">
       {label}
-      <button type="button" onClick={() => setOpen(true)}
+      <button type="button" onClick={() => setOpen(!open)}
         className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]">
         <span>{selected?.label ?? placeholder}</span>
-        <Icon name="chevron" className="h-4 w-4 rotate-90 text-[#98a2b3]" />
+        <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition ${open ? '-rotate-90' : 'rotate-90'}`} />
       </button>
-      {open && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#172235]/45 px-4"
-          onClick={() => setOpen(false)}
-        >
-          <div
-            className="sheet-dialog w-full max-w-md rounded-2xl border border-[#e7e8e3] p-4 pb-6 shadow-[0_12px_32px_rgba(23,34,53,0.22)]"
-            style={{
-              backgroundColor: 'rgba(247, 248, 246, 0.96)',
-              backdropFilter: 'blur(12px)',
-              WebkitBackdropFilter: 'blur(12px)',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-base font-bold text-[#172235]">{placeholder}</p>
-              <button
-                type="button"
-                aria-label="Close"
-                onClick={() => setOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-transparent text-red-600 transition hover:bg-red-50"
-                style={{ minHeight: 0 }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="h-5 w-5"><path d="M6 6l12 12M18 6L6 18" /></svg>
-              </button>
-            </div>
-            <div className="max-h-[50vh] space-y-1 overflow-y-auto">
-              {options.map((o) => (
-                <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${o.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}>
-                  {o.label}
-                  {o.value === value && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M20 6L9 17l-5-5" /></svg>}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>,
-        document.body
+      {open && (
+        <div className="mt-1.5 max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white/70 p-2">
+          {options.map((o) => (
+            <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
+              className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${o.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}>
+              {o.label}
+              {o.value === value && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M20 6L9 17l-5-5" /></svg>}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

@@ -14,6 +14,7 @@ async function ensure(c: any) {
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`),
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`),
   ]);
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -27,14 +28,24 @@ function profile(c: any, body: any = {}) {
 function clean(body: any) {
   const scope = body.scope === 'section' ? 'section' : 'personal';
   const title = norm(body.title)?.slice(0, 160);
-  const tag = norm(body.tag)?.slice(0, 40) || 'Assignment';
-  const tagColor = /^#[0-9a-f]{6}$/i.test(body.tag_color ?? body.tagColor ?? '') ? (body.tag_color ?? body.tagColor) : '#16336d';
+  const rawTags = Array.isArray(body.tags) ? body.tags : (body.tag ? [{ title: body.tag, color: body.tag_color ?? body.tagColor }] : []);
+  const seen = new Set<string>(); const tags: Array<{title:string;color:string;group:string}> = [];
+  for (const item of rawTags.slice(0, 6)) {
+    const title = norm(item?.title)?.slice(0, 40); if (!title || seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    tags.push({ title, color: /^#[0-9a-f]{6}$/i.test(item?.color ?? '') ? item.color : '#16336d', group: ['Academic','Priority','Personal'].includes(item?.group) ? item.group : 'Academic' });
+  }
+  const tag = tags[0]?.title || '';
+  const tagColor = tags[0]?.color || '#16336d';
+  const courseCode = norm(body.course_code ?? body.courseCode)?.toUpperCase().slice(0, 20) || null;
   const dueAt = norm(body.due_at ?? body.dueAt);
   const place = norm(body.place)?.slice(0, 120);
   if (!title || !dueAt || Number.isNaN(Date.parse(dueAt))) return null;
-  return { scope, title, tag, tagColor, dueAt: new Date(dueAt).toISOString(), place };
+  return { scope, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
 }
-const mapTask = (r: any) => ({ id: r.id, scope: r.scope, program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) });
+const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
+  if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
+  return { id: r.id, scope: r.scope, program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -62,8 +73,8 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const p = profile(c, body);
   if (v.scope === 'section' && (!p.program || !p.semester)) return c.json({ error: 'Program and semester required' }, 400);
   const r = await c.env.gpa_db.prepare(
-    `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, v.dueAt, v.place, user.id, new Date().toISOString()).run();
+    `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, v.dueAt, v.place, user.id, new Date().toISOString()).run();
   return c.json({ id: r.meta.last_row_id }, 201);
 });
 
@@ -84,8 +95,8 @@ taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
   if (!canEdit(c, t)) return c.json({ error: 'Forbidden' }, 403);
   const body = await c.req.json().catch(() => ({}));
   const v = clean({ ...body, scope: t.scope }); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
-  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,due_at=?,place=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, v.dueAt, v.place, t.id).run();
+  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,due_at=?,place=? WHERE id=?')
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, v.dueAt, v.place, t.id).run();
   return c.json({ ok: true });
 });
 

@@ -562,7 +562,8 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<{
 
 export type StudentHubTask = {
   id: number; scope: 'section' | 'personal'; program: string | null; semester: number | null;
-  section: string | null; title: string; tag: string; tagColor: string; dueAt: string;
+  section: string | null; title: string; tag: string; tagColor: string;
+  tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; dueAt: string;
   place: string | null; createdBy: string; done: boolean;
 };
 export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string };

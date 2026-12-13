@@ -23,7 +23,12 @@ export function TaskEntry({ task, onToggle, onEdit, onDelete }: {
 }) {
   return (
     <div className="flex items-start gap-2 py-1.5">
-      <span className="mt-0.5 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: task.tagColor }}>{task.tag}</span>
+      <span className="mt-0.5 flex max-w-[45%] shrink-0 flex-wrap gap-1">
+        {(task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor }] : []).map((tag) => (
+          <span key={tag.title} className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: tag.color }}>{tag.title}</span>
+        ))}
+        {task.courseCode && <span className="rounded-full bg-[#16336d] px-2 py-0.5 text-[10px] font-bold text-white">{task.courseCode}</span>}
+      </span>
       <span className="min-w-0 flex-1">
         <span className={`block truncate text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
         <span className="block truncate text-xs text-[#667085]">{formatTaskWhen(task)}</span>
