@@ -3,7 +3,7 @@ export type AppMode = 'light' | 'dark';
 const THEME_KEY = 'studenthub_theme_v1';
 const MODE_KEY = 'studenthub_mode_v1';
 export function loadTheme(): AppTheme {
-  try { return localStorage.getItem(THEME_KEY) === 'glass' ? 'glass' : 'primary'; } catch { return 'primary'; }
+  try { return localStorage.getItem(THEME_KEY) === 'primary' ? 'primary' : 'glass'; } catch { return 'glass'; }
 }
 export function loadMode(): AppMode {
   try { return localStorage.getItem(MODE_KEY) === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
