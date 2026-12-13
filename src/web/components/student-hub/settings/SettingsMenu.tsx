@@ -8,7 +8,7 @@ import ContactView from './ContactView';
 import GradeScaleView from './GradeScaleView';
 import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
-import { loadMode, loadTheme, saveMode, saveTheme, type AppMode, type AppTheme } from '@/lib/theme';
+import { loadMode, loadTheme, spreadMode, spreadTheme, type AppMode, type AppTheme } from '@/lib/theme';
 
 export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy';
 
@@ -194,7 +194,7 @@ export default function SettingsMenu({
             <span className="flex items-center gap-2">
               <span className="text-xs text-[#667085]">Dark</span>
               <button type="button" aria-label="Toggle dark mode"
-                onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
+                onClick={(e) => { const next = mode === 'dark' ? 'light' : 'dark'; spreadMode(next, { x: e.clientX, y: e.clientY }); setMode(next); }}
                 className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition-all duration-300 active:scale-95 ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
                 <span className={`dark-toggle-knob absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all duration-300 ease-out ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
@@ -207,7 +207,7 @@ export default function SettingsMenu({
               { value: 'glass' as AppTheme, title: 'Glass', bg: 'linear-gradient(135deg,#dbe7fb 50%,#f3c48b 50%)' },
             ]).map((opt) => (
               <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
-                onClick={() => { saveTheme(opt.value); setTheme(opt.value); }}
+                onClick={(e) => { spreadTheme(opt.value, { x: e.clientX, y: e.clientY }); setTheme(opt.value); }}
                 className="text-center transition-transform duration-300 active:scale-90" style={{ minHeight: 0, minWidth: 0 }}>
                 <span className={`block h-11 w-11 rounded-[13px] border-2 transition-all duration-300 ${theme === opt.value ? 'scale-110 border-[#b45309] ring-2 ring-[#b45309]/30' : 'scale-100 border-[#d7dce3]'}`}
                   style={{ background: opt.bg }} />

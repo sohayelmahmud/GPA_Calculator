@@ -5,7 +5,7 @@ import ExamCard from '../exams/ExamCard';
 import PapersCard from '../papers/PapersCard';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
-import { loadMode, saveMode, type AppMode } from '@/lib/theme';
+import { loadMode, spreadMode, type AppMode } from '@/lib/theme';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -148,7 +148,7 @@ export default function TodayTab({
         </div>
         <div className="flex items-center gap-2">
         <button type="button" aria-label="Toggle dark mode" title="Dark mode"
-          onClick={() => { const next = mode === 'dark' ? 'light' : 'dark'; saveMode(next); setMode(next); }}
+          onClick={(e) => { const next = mode === 'dark' ? 'light' : 'dark'; spreadMode(next, { x: e.clientX, y: e.clientY }); setMode(next); }}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90">
           <span key={mode} className="dark-icon-anim flex"><Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" /></span>
         </button>

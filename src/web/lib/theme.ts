@@ -20,3 +20,29 @@ export function saveMode(mode: AppMode) {
   try { localStorage.setItem(MODE_KEY, mode); } catch {}
   applyTheme(loadTheme(), mode);
 }
+
+// Telegram-style circular reveal from the tapped button
+export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+  if (!doc.startViewTransition || !origin) { saveMode(mode); return; }
+  const transition = doc.startViewTransition(() => saveMode(mode));
+  void transition.ready.then(() => {
+    const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
+      { duration: 550, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
+    );
+  }).catch(() => {});
+}
+export function spreadTheme(theme: AppTheme, origin?: { x: number; y: number }) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
+  if (!doc.startViewTransition || !origin) { saveTheme(theme); return; }
+  const transition = doc.startViewTransition(() => saveTheme(theme));
+  void transition.ready.then(() => {
+    const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
+    document.documentElement.animate(
+      { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
+      { duration: 550, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
+    );
+  }).catch(() => {});
+}

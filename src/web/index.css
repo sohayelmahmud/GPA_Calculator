@@ -291,3 +291,6 @@ html[data-theme="glass"][data-mode="dark"] .nav-slider { background-color: rgba(
 @keyframes dark-icon-in { from { transform: rotate(-90deg) scale(.6); opacity: 0; } to { transform: rotate(0) scale(1); opacity: 1; } }
 .dark-icon-anim { animation: dark-icon-in .35s ease-out; }
 body, section, button, header, nav { transition: background-color .35s ease, color .35s ease, border-color .35s ease; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
