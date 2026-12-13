@@ -281,14 +281,14 @@ export function DetailedCourseCard({
                   <div className="mt-1.5 flex items-center gap-2">
                     <button
                       type="button"
-                      className="rounded-md bg-[#16336d] px-2.5 py-1 text-xs font-medium text-white"
+                      className="px-1 py-0 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}
                       onClick={submitAddMark}
                     >
                       Add
                     </button>
                     <button
                       type="button"
-                      className="text-xs text-gray-500"
+                      className="px-1 py-0 text-sm font-semibold text-red-600" style={{ minHeight: 0 }}
                       onClick={() => {
                         clearFieldError(addErrKey);
                         setAddingMark(null);
