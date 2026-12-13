@@ -303,3 +303,4 @@ html[data-mode="dark"] .course-actions-pill button { border-color: transparent !
 html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.62) !important; }
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.68) !important; }
 .app-bottom-nav button { transition: color .3s ease !important; background: transparent !important; }
+.course-actions-pill button { background: transparent !important; border: none !important; box-shadow: none !important; outline: none !important; min-width: 0 !important; }
