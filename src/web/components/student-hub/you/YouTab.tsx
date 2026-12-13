@@ -26,6 +26,46 @@ function isMobilePhoneDevice(): boolean {
   return /Android|iPhone|iPod/i.test(navigator.userAgent);
 }
 
+
+function Picker({ label, value, placeholder, options, onChange }: {
+  label: string; value: string; placeholder: string;
+  options: Array<{ value: string; label: string }>; onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((o) => o.value === value);
+  return (
+    <div className="block text-xs font-medium text-[#5e6876]">
+      {label}
+      <button type="button" onClick={() => setOpen(true)}
+        className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]">
+        <span>{selected?.label ?? placeholder}</span>
+        <Icon name="chevron" className="h-4 w-4 rotate-90 text-[#98a2b3]" />
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40" onClick={() => setOpen(false)}>
+          <div className="sheet-dialog w-full max-w-md rounded-t-3xl bg-white p-4 pb-6" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-base font-bold text-[#172235]">{placeholder}</p>
+              <button type="button" aria-label="Close" onClick={() => setOpen(false)} className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0 }}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" className="h-5 w-5"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              </button>
+            </div>
+            <div className="max-h-[50vh] space-y-1 overflow-y-auto">
+              {options.map((o) => (
+                <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${o.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}>
+                  {o.label}
+                  {o.value === value && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M20 6L9 17l-5-5" /></svg>}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function YouTab({
   user,
   data,
@@ -265,76 +305,18 @@ export default function YouTab({
 
         {editing && (
           <form onSubmit={onSave} className="mt-3.5 space-y-3 border-t border-[#eef0ec] pt-3.5">
-            <label className="block text-xs font-medium text-[#5e6876]">
-              Program
-              <select
-                required
-                value={academicProfile.program}
-                onChange={(event) =>
-                  onProfileChange((current) => ({ ...current, program: event.target.value }))
-                }
-                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
-              >
-                <option value="" disabled>
-                  Select program
-                </option>
-                {programOptions.map((program) => (
-                  <option key={program} value={program}>
-                    {program}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Picker label="Program" placeholder="Select program" value={academicProfile.program}
+              options={programOptions.map((program) => ({ value: program, label: program }))}
+              onChange={(v) => onProfileChange((current) => ({ ...current, program: v }))} />
 
-            <label className="block text-xs font-medium text-[#5e6876]">
-              Semester
-              <select
-                required
-                value={academicProfile.semester}
-                onChange={(event) =>
-                  onProfileChange((current) => ({ ...current, semester: event.target.value }))
-                }
-                className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
-              >
-                <option value="" disabled>
-                  Select semester
-                </option>
-                {semesterOptions.map((semester) => (
-                  <option key={semester} value={semester}>
-                    Semester {semester}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Picker label="Semester" placeholder="Select semester" value={academicProfile.semester}
+              options={semesterOptions.map((semester) => ({ value: semester, label: `Semester ${semester}` }))}
+              onChange={(v) => onProfileChange((current) => ({ ...current, semester: v }))} />
 
             {sectionChoices.length > 0 && (
-              <label className="block text-xs font-medium text-[#5e6876]">
-                Section
-                <select
-                  required
-                  value={academicProfile.section}
-                  onChange={(event) => {
-                    const selected = event.target.value;
-                    onProfileChange((current) => ({ ...current, section: selected }));
-                  }}
-                  className="mt-1.5 block w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
-                >
-                  <option value="" disabled>
-                    Select section
-                  </option>
-                  {sectionChoices.map((choice, index) => {
-                    const optionValue = choice.section ?? NULL_SECTION_SELECTION;
-                    return (
-                      <option
-                        key={`${optionValue}-${choice.short}-${index}`}
-                        value={optionValue}
-                      >
-                        {choice.short}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+              <Picker label="Section" placeholder="Select section" value={academicProfile.section}
+                options={sectionChoices.map((choice) => ({ value: choice.section ?? NULL_SECTION_SELECTION, label: choice.short }))}
+                onChange={(v) => onProfileChange((current) => ({ ...current, section: v }))} />
             )}
 
             {availabilityLoading && (
