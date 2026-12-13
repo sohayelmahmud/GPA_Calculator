@@ -307,3 +307,5 @@ html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgb
 html[data-mode="dark"] [class*="text-[#16336d]"] { color: #8fb0ff !important; }
 html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.78) !important; backdrop-filter: blur(40px) saturate(160%) !important; -webkit-backdrop-filter: blur(40px) saturate(160%) !important; }
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.84) !important; backdrop-filter: blur(40px) saturate(160%) !important; -webkit-backdrop-filter: blur(40px) saturate(160%) !important; }
+html[data-theme="glass"] .sheet-dialog { background-color: rgba(255,255,255,.42) !important; backdrop-filter: blur(24px) saturate(160%) !important; -webkit-backdrop-filter: blur(24px) saturate(160%) !important; }
+html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(26,33,48,.42) !important; backdrop-filter: blur(24px) saturate(160%) !important; -webkit-backdrop-filter: blur(24px) saturate(160%) !important; }
