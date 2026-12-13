@@ -298,3 +298,4 @@ html[data-mode="dark"] [class*="bg-[#eef0ec]"] { background-color: rgba(255,255,
 html[data-mode="dark"] [class*="bg-emerald-100"] { background-color: rgba(16,185,129,.22) !important; color: #6ee7b7 !important; }
 html[data-mode="dark"] [class*="bg-blue-100"] { background-color: rgba(59,130,246,.25) !important; color: #93c5fd !important; }
 html[data-mode="dark"] [class*="bg-purple-100"] { background-color: rgba(168,85,247,.25) !important; color: #d8b4fe !important; }
+.app-bottom-nav button[aria-current="page"] { background: transparent !important; }
