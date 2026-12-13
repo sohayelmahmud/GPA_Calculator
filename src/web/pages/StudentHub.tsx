@@ -25,6 +25,8 @@ import {
   deleteStudentHubTask,
   toggleStudentHubTaskDone,
   createStudentHubTaskTag,
+  updateStudentHubTaskTag,
+  deleteStudentHubTaskTag,
   type StudentHubTask,
   type StudentHubTaskTag,
   type StudentHubPaper,
@@ -788,7 +790,6 @@ export default function StudentHub({
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
-          paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
           nextExamPapers={(() => {
             const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
@@ -875,6 +876,8 @@ export default function StudentHub({
           onCreateTag={async (scope, title, color) => {
             await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks();
           }}
+          onUpdateTag={async (tag) => { await updateStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks(); }}
+          onDeleteTag={async (tag) => { await deleteStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks(); }}
         />
       )}
       {activeTab === 'Explore' && <ExploreTab />}

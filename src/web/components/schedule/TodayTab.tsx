@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
-import PapersCard from '../papers/PapersCard';
 import TasksCard from '../tasks/TasksCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
@@ -60,7 +59,6 @@ export default function TodayTab({
   scheduleLoading,
   scheduleError,
   exams,
-  paperCount,
   nextExamPapers,
   onOpenPapers,
   onOpenTimetable,
@@ -79,7 +77,6 @@ export default function TodayTab({
   scheduleLoading: boolean;
   scheduleError: string;
   exams: StudentHubExam[];
-  paperCount: number;
   nextExamPapers?: { courseCode: string; days: number; papers: number } | null;
   onOpenPapers: () => void;
   onOpenTimetable: () => void;
@@ -251,9 +248,8 @@ export default function TodayTab({
         </div>
       </section>
 
-      <ExamCard exams={exams} />
+      <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
       <TasksCard tasks={tasks} onOpen={onOpenTasks} onToggle={onToggleTask} />
-      <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">

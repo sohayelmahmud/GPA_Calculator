@@ -17,7 +17,7 @@ function examDaysLabel(iso: string): string {
   return `in ${days} days`;
 }
 
-export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
+export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void }) {
   const [showAllExams, setShowAllExams] = useState(false);
   const todayIso = new Date().toLocaleDateString('en-CA');
   const nextExam = exams.find((exam) => exam.date >= todayIso);
@@ -70,6 +70,16 @@ export default function ExamCard({ exams }: { exams: StudentHubExam[] }) {
         );
       })}
     </div>
+    {nextExamPapers && nextExamPapers.papers > 0 && onOpenPapers && (
+      <button type="button" onClick={onOpenPapers} className="mt-2 flex w-full items-center gap-3 rounded-xl border border-[#d7e0f2] bg-[#f2f6fd] px-3 py-2.5 text-left">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#16336d]"><Icon name="book" className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-[#16336d]">Past papers</span>
+          <span className="mt-0.5 block text-xs text-[#667085]">{nextExamPapers.courseCode} exam in {nextExamPapers.days} {nextExamPapers.days === 1 ? 'day' : 'days'} · {nextExamPapers.papers} {nextExamPapers.papers === 1 ? 'paper' : 'papers'}</span>
+        </span>
+        <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#98a2b3]" />
+      </button>
+    )}
   </Card>
   );
 }

@@ -566,7 +566,7 @@ export type StudentHubTask = {
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; dueAt: string;
   place: string | null; createdBy: string; done: boolean;
 };
-export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string };
+export type StudentHubTaskTag = { id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number };
 export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean };
 
 export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = ''): Promise<StudentHubTasksData> {
@@ -593,3 +593,6 @@ export const updateStudentHubTask = (id: number, body: Record<string, unknown>) 
 export const deleteStudentHubTask = (id: number) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' });
 export const toggleStudentHubTaskDone = (id: number) => taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: '{}' });
 export const createStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'POST', body: JSON.stringify(body) });
+
+export const updateStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'PUT', body: JSON.stringify(body) });
+export const deleteStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'DELETE', body: JSON.stringify(body) });
