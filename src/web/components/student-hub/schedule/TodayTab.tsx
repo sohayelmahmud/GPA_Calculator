@@ -311,15 +311,15 @@ export default function TodayTab({
 
       <Link
         to="/gpa"
-        className="mt-2 flex min-h-11 items-center justify-between gap-2 rounded-md border border-[#dce4f2] bg-[#eef2fa] px-3 py-2.5 transition hover:bg-[#e6ecf7]"
+        className="mt-2 flex min-h-[72px] items-center justify-between gap-2 rounded-3xl border border-[#dce4f2] bg-[#eef2fa] px-4 py-4 transition hover:bg-[#e6ecf7]"
       >
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-xs font-bold text-[#16336d]">
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white text-xs font-bold text-[#16336d]">
             GPA
           </div>
           <div>
-            <h3 className="text-xs font-semibold text-[#1c2f54]">GPA &amp; Marks Calculator</h3>
-            <p className="text-[11px] text-[#475467]">Track marks and plan your grades</p>
+            <h3 className="text-sm font-semibold text-[#1c2f54]">GPA &amp; Marks Calculator</h3>
+            <p className="text-xs text-[#475467]">Track marks and plan your grades</p>
           </div>
         </div>
         <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />

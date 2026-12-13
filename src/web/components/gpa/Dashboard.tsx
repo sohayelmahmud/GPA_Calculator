@@ -279,7 +279,7 @@ export default function Dashboard({
           <button
             type="button"
             onClick={() => setShowSemForm(true)}
-            className="px-3 py-1.5 rounded-md text-sm font-medium border border-dashed border-gray-400 text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition"
+            className="px-3 py-1.5 rounded-2xl text-sm font-medium border border-dashed border-gray-400 text-gray-500 hover:border-indigo-400 hover:text-indigo-600 transition"
           >
             + Semester
           </button>
@@ -348,7 +348,7 @@ export default function Dashboard({
               ) : (
                 <button
                   onClick={() => setShowCourseForm(true)}
-                  className="w-full py-3 border-2 border-dashed border-gray-300 rounded-md text-gray-600 hover:border-indigo-400 hover:text-indigo-700 transition text-sm font-medium"
+                  className="w-full py-3 border-2 border-dashed border-gray-300 rounded-2xl text-gray-600 hover:border-indigo-400 hover:text-indigo-700 transition text-sm font-medium"
                 >
                   + Add Course
                 </button>
