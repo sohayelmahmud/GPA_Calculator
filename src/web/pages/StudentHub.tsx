@@ -3,15 +3,15 @@ import type { FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
-import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
-import ExploreTab from '@/components/student-hub/explore/ExploreTab';
-import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/student-hub/papers/PapersPage';
-import TasksPage from '@/components/student-hub/tasks/TasksPage';
-import PaperViewer from '@/components/student-hub/papers/PaperViewer';
-import FloatingInstallToast from '@/components/student-hub/install/FloatingInstallToast';
-import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
-import TodayTab from '@/components/student-hub/schedule/TodayTab';
-import YouTab from '@/components/student-hub/you/YouTab';
+import BottomNavBar from '@/components/nav/BottomNavBar';
+import ExploreTab from '@/components/explore/ExploreTab';
+import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
+import TasksPage from '@/components/tasks/TasksPage';
+import PaperViewer from '@/components/papers/PaperViewer';
+import FloatingInstallToast from '@/components/install/FloatingInstallToast';
+import TimetableTab from '@/components/schedule/TimetableTab';
+import TodayTab from '@/components/schedule/TodayTab';
+import YouTab from '@/components/you/YouTab';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
   APP_INSTALLED_KEY,
@@ -68,7 +68,7 @@ import {
 } from '@/types/studentHub';
 
 export type { StudentHubTab } from '@/types/studentHub';
-export { default as StudentHubNavigation } from '@/components/student-hub/nav/BottomNavBar';
+export { default as StudentHubNavigation } from '@/components/nav/BottomNavBar';
 
 // Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
 function formatProfileLine(program: string, semester: number, section: string | null | undefined): string {

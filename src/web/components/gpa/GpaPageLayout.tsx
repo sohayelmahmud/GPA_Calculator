@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
 import { loadStudentHubTabs } from '@/lib/studentHubApi';
-import { BackButton } from '@/components/student-hub/shared';
+import { BackButton } from '@/components/shared';
 
 export default function GpaPageLayout({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
