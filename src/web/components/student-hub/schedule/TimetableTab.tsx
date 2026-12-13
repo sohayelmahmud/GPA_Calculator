@@ -42,8 +42,12 @@ function getClashDetails(
   schedule: StudentHubSchedule,
   excludedCourseCode = '',
 ): ClashDetail[] {
+  const hybridCodes = new Set(['HUM120', 'HUM162']);
+  if (hybridCodes.has(option.courseCode.toUpperCase())) return [];
   const otherSlots = slots.filter(
-    (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase(),
+    (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase()
+      && !hybridCodes.has(slot.course_code.toUpperCase())
+      && slot.teacher_name?.trim().toUpperCase() !== 'HYBRID',
   );
   const details: ClashDetail[] = [];
   for (const candidate of option.slots) {
