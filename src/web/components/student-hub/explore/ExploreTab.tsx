@@ -5,8 +5,8 @@ export default function ExploreTab() {
   return (
     <>
       <header className="mb-7">
-        <p className="text-sm font-medium text-[#667085]">Made for your campus life</p>
-        <h1 className="mt-1 text-[24px] font-semibold tracking-[-0.03em]">Explore</h1>
+        <h1 className="text-[24px] font-semibold tracking-[-0.03em]">Explore</h1>
+        <p className="mt-1 text-sm font-medium text-[#667085]">Made for your campus life</p>
       </header>
       <Link to="/gpa" className="mb-3 flex min-h-11 items-center justify-between rounded-xl bg-[#16336d] p-3 text-white shadow-[0_10px_24px_rgba(22,51,109,0.14)]">
         <div>
