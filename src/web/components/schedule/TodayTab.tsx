@@ -246,9 +246,8 @@ export default function TodayTab({
       </section>
 
 
-      <ExamCard exams={exams} />
+      <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
       <TasksCard tasks={tasks} onOpen={onOpenTasks} onToggle={onToggleTask} />
-      <PapersCard count={paperCount} nextExam={nextExamPapers} onOpen={onOpenPapers} />
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
