@@ -421,8 +421,6 @@ export async function resetRoutineOverrides(
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
   const cacheKey = `studenthub_exams_${query.toString()}`;
-  try {
-  const response = await fetch(`/api/studenthub/routine-overrides?${query.toString()}`, {
     method: 'DELETE',
     credentials: 'include',
   });
