@@ -370,8 +370,8 @@ export default function Dashboard({
       )}
 
       {confirmDeleteSem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white p-3 shadow-lg space-y-3">
+        <div className="app-popup-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="app-popup w-full max-w-sm rounded-xl p-3 shadow-lg space-y-3">
             <h3 className="text-base font-semibold text-gray-900">Delete semester?</h3>
             <p className="text-sm text-gray-600">
               Are you sure you want to delete <span className="font-medium text-gray-900">"{confirmDeleteSem.name}"</span> and all its courses?
@@ -406,8 +406,8 @@ export default function Dashboard({
       )}
 
       {confirmDeleteCourse && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-sm rounded-xl bg-white p-3 shadow-lg space-y-3">
+        <div className="app-popup-backdrop fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="app-popup w-full max-w-sm rounded-xl p-3 shadow-lg space-y-3">
             <h3 className="text-base font-semibold text-gray-900">Delete course?</h3>
             <p className="text-sm text-gray-600">
               Are you sure you want to delete <span className="font-medium text-gray-900">"{confirmDeleteCourse.name}"</span>?

@@ -28,12 +28,12 @@ export default function OnboardingTour({ isGuest }: { isGuest: boolean }) {
   const last = step === steps.length - 1;
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/45 p-4 sm:items-center" role="dialog" aria-modal="true">
-      <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-[#172235] shadow-xl">
+    <div className="app-popup-backdrop fixed inset-0 z-[70] flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true">
+      <div className="app-popup w-full max-w-sm rounded-3xl p-6 shadow-xl">
         {step === -1 ? (
           <>
             <h2 className="text-[22px] font-bold tracking-[-0.02em]">Welcome to StudentHub</h2>
-            <p className="mt-2 text-sm text-[#475467]">Your class, in one place \u2014 timetable, exams, past papers, deadlines and GPA.</p>
+            <p className="mt-2 text-sm text-[#475467]">Your class, in one place — timetable, exams, past papers, deadlines and GPA.</p>
             <p className="mt-2 text-sm font-semibold text-[#16336d]">
               {isGuest
                 ? 'Sign in and set your section to see your quiz & assignment deadlines.'

@@ -232,7 +232,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                 className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
             </div>
             {openPanel === 'tag' && (
-              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onClick={()=>setOpenPanel(null)}>
+              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={()=>setOpenPanel(null)}>
               <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
                 {tagGroups.map((g) => (
                   <div key={g.name} className="mb-2 last:mb-0">
@@ -254,7 +254,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
               </div>
             )}
             {openPanel === 'course' && (
-              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onClick={()=>setOpenPanel(null)}>
+              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={()=>setOpenPanel(null)}>
               <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e)=>e.stopPropagation()}>
                 {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                 {courses.map((c) => (

@@ -330,3 +330,17 @@ html[data-theme="glass"][data-mode="dark"] .task-popup { background-color: #1822
 html[data-mode="dark"] .task-popup [class*="bg-[#eef0ec]"] { background-color: #232d40 !important; }
 html[data-mode="dark"] .task-popup [class*="bg-red-100"], html[data-mode="dark"] .task-popup [class*="bg-red-50"] { background-color: rgba(228,67,50,.18) !important; }
 html[data-mode="dark"] .task-popup input { background-color: #1a2130 !important; color: #e6ebf2 !important; border-color: #2a3345 !important; }
+
+/* All popups: solid opaque theme background, blurred unreadable backdrop */
+.app-popup-backdrop { background: rgba(23,34,53,.45) !important; backdrop-filter: blur(18px) saturate(120%); -webkit-backdrop-filter: blur(18px) saturate(120%); }
+.app-popup, html[data-theme="glass"] .app-popup, html[data-theme="glass"] section.app-popup {
+  background-color: #f7f8f5 !important; color: #172235;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+html[data-theme="glass"] .app-popup { background-color: #eef2f8 !important; }
+html[data-mode="dark"] .app-popup, html[data-theme="glass"][data-mode="dark"] .app-popup {
+  background-color: #141b28 !important; color: #e6ebf2; border-color: rgba(255,255,255,.12) !important;
+}
+html[data-theme="glass"][data-mode="dark"] .app-popup { background-color: #182233 !important; }
+html[data-mode="dark"] .app-popup [class*="text-[#172235]"] { color: #e6ebf2 !important; }
+html[data-mode="dark"] .app-popup [class*="text-[#667085]"] { color: #9aa6b8 !important; }

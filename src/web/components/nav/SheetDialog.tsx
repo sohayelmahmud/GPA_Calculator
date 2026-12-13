@@ -59,7 +59,7 @@ export default function SheetDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#172235]/45 p-4"
+      className="app-popup-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -70,12 +70,7 @@ export default function SheetDialog({
         aria-modal="true"
         aria-labelledby="studenthub-sheet-title"
         aria-describedby="studenthub-sheet-description"
-        className="sheet-dialog flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-[0_12px_32px_rgba(23,34,53,0.22)] sm:max-h-[680px]"
-        style={{
-          backgroundColor: 'rgba(247, 248, 246, 0.96)',
-          backdropFilter: 'blur(12px)',
-          WebkitBackdropFilter: 'blur(12px)',
-        }}
+        className="sheet-dialog app-popup flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-[0_12px_32px_rgba(23,34,53,0.22)] sm:max-h-[680px]"
       >
         <header className="flex items-start justify-between gap-3 border-b border-[#e7e8e3] bg-transparent px-3.5 py-3">
           <div>
