@@ -299,3 +299,4 @@ html[data-mode="dark"] [class*="bg-emerald-100"] { background-color: rgba(16,185
 html[data-mode="dark"] [class*="bg-blue-100"] { background-color: rgba(59,130,246,.25) !important; color: #93c5fd !important; }
 html[data-mode="dark"] [class*="bg-purple-100"] { background-color: rgba(168,85,247,.25) !important; color: #d8b4fe !important; }
 .app-bottom-nav button[aria-current="page"] { background: transparent !important; }
+html[data-mode="dark"] .course-actions-pill button { border-color: transparent !important; box-shadow: none !important; }
