@@ -258,9 +258,9 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                         className={`absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold transition ${active?'bg-[#e44332] text-white scale-110':'text-[#172235]'}`}
                         style={{left:`${x}%`,top:`${y}%`,minHeight:0,minWidth:0}}>{v}</button>);})}
                     <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
-                  </> : (
                   </>)}
                 </div>
+                <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="mt-2 flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
                   {timeMode==='dial'
                     ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
                     : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
