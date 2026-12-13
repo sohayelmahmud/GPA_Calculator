@@ -8,7 +8,14 @@ function isAdmin(c: any): boolean {
   const email = c.get('user')?.email?.toLowerCase();
   return Boolean(email && allowed.includes(email));
 }
-async function ensure(c: any) {
+let ensurePromise: Promise<void> | null = null;
+function ensure(c: any): Promise<void> {
+  if (!ensurePromise) {
+    ensurePromise = ensureTables(c).catch((e) => { ensurePromise = null; throw e; });
+  }
+  return ensurePromise;
+}
+async function ensureTables(c: any) {
   await c.env.gpa_db.batch([
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`),
     c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`),
@@ -35,26 +42,22 @@ function sectionVariants(p: any): string[] {
 // (shared null-section slots included). Covers legacy routine_slots
 // and imported routine_option_slots; ids match schedule slot ids.
 async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
-  const ids = new Set<string>(); const variants = sectionVariants(p);
-  try {
-    const marks = variants.map(() => '?').join(',');
-    const rows = await c.env.gpa_db.prepare(
+  const variants = sectionVariants(p);
+  const marks = variants.map(() => '?').join(',');
+  const shorts = [...new Set(variants.map((v) => `${p.program}-${p.semester}${v.replace(new RegExp(`^${p.semester}`), '')}`))];
+  const shortMarks = shorts.map(() => '?').join(',');
+  const [legacy, imported] = await Promise.all([
+    c.env.gpa_db.prepare(
       `SELECT id FROM routine_slots WHERE UPPER(program)=? AND semester=? AND UPPER(course_code)=?
        AND (section IS NULL ${variants.length ? `OR UPPER(section) IN (${marks})` : ''})`)
-      .bind(p.program, p.semester, courseCode, ...variants).all();
-    for (const r of rows.results as any[]) ids.add(String(r.id));
-  } catch { /* table may not exist */ }
-  try {
-    const shorts = [...new Set(variants.map((v) => `${p.program}-${p.semester}${v.replace(new RegExp(`^${p.semester}`), '')}`))];
-    const marks = shorts.map(() => '?').join(',');
-    const rows = await c.env.gpa_db.prepare(
+      .bind(p.program, p.semester, courseCode, ...variants).all().catch(() => ({ results: [] })),
+    c.env.gpa_db.prepare(
       `SELECT s.id FROM routine_option_slots s JOIN routine_options o ON o.id=s.option_id
        WHERE UPPER(o.program)=? AND o.semester_no=? AND UPPER(o.course_code)=?
-       ${shorts.length ? `AND UPPER(o.section_short) IN (${marks})` : ''}`)
-      .bind(p.program, p.semester, courseCode, ...shorts).all();
-    for (const r of rows.results as any[]) ids.add(String(r.id));
-  } catch { /* table may not exist */ }
-  return [...ids];
+       ${shorts.length ? `AND UPPER(o.section_short) IN (${shortMarks})` : ''}`)
+      .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => ({ results: [] })),
+  ]);
+  return [...new Set([...legacy.results, ...imported.results].map((r: any) => String(r.id)))];
 }
 function parseSlotIds(raw: unknown): string[] | null {
   if (typeof raw !== 'string' || !raw) return null;
@@ -86,12 +89,18 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const p = profile(c);
-  const rows = await c.env.gpa_db.prepare(
-    `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
-     LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
-     WHERE (t.scope='personal' AND t.created_by=?)
-        OR (t.scope='section' AND t.program=? AND t.semester=? AND t.section IS ?)
-     ORDER BY t.due_at ASC`).bind(user.id, user.id, p.program, p.semester, p.section).all();
+  const [rows, tags] = await Promise.all([
+    c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
+       LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE (t.scope='personal' AND t.created_by=?)
+          OR (t.scope='section' AND t.program=? AND t.semester=? AND t.section IS ?)
+       ORDER BY t.due_at ASC`).bind(user.id, user.id, p.program, p.semester, p.section).all(),
+    c.env.gpa_db.prepare(
+      `SELECT id,scope,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
+       OR (scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)) ORDER BY title`)
+      .bind(user.id, p.program, p.semester, p.section).all(),
+  ]);
   // Course section tasks: only students whose visible schedule
   // (overrides/dropped/added applied client-side) contains a CR slot.
   // No-course section tasks: whole same section. Admin/creator always
@@ -105,10 +114,6 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
     if (ids === null) return true;
     return ids.some((id) => mySlots.has(id));
   });
-  const tags = await c.env.gpa_db.prepare(
-    `SELECT id,scope,title,color,base_title AS baseTitle,deleted FROM task_tags WHERE (scope='personal' AND created_by=?)
-     OR (scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)) ORDER BY title`)
-    .bind(user.id, p.program, p.semester, p.section).all();
   return c.json({ tasks: visibleRows.map(mapTask), tags: tags.results, isAdmin: isAdmin(c) });
 });
 
@@ -124,7 +129,7 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const r = await c.env.gpa_db.prepare(
     `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place, user.id, new Date().toISOString()).run();
-  return c.json({ id: r.meta.last_row_id }, 201);
+  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place, createdBy: user.id, done: false } }, 201);
 });
 
 async function visible(c: any, id: number) {
@@ -196,6 +201,7 @@ async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitl
   const rows = scope === 'personal'
     ? await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='personal' AND created_by=?").bind(userId).all()
     : await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='section' AND program=? AND semester=? AND (section=? OR section IS NULL)").bind(p.program, p.semester, p.section).all();
+  const updates: any[] = [];
   for (const r of rows.results as any[]) {
     let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
     if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
@@ -203,9 +209,10 @@ async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitl
     const updated = next
       ? tags.map((x) => String(x.title).toLowerCase() === oldTitle.toLowerCase() ? { ...x, title: next.title, color: next.color } : x)
       : tags.filter((x) => String(x.title).toLowerCase() !== oldTitle.toLowerCase());
-    await c.env.gpa_db.prepare('UPDATE tasks SET tag=?,tag_color=?,tags_json=? WHERE id=?')
-      .bind(updated[0]?.title || '', updated[0]?.color || '#16336d', JSON.stringify(updated), r.id).run();
+    updates.push(c.env.gpa_db.prepare('UPDATE tasks SET tag=?,tag_color=?,tags_json=? WHERE id=?')
+      .bind(updated[0]?.title || '', updated[0]?.color || '#16336d', JSON.stringify(updated), r.id));
   }
+  if (updates.length) await c.env.gpa_db.batch(updates);
 }
 async function upsertTag(c: any, body: any, remove: boolean) {
   const user = c.get('user');

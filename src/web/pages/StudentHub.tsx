@@ -876,16 +876,51 @@ export default function StudentHub({
           canUse={Boolean(user)}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
+            // Optimistic: show the task and close the form instantly;
+            // the request runs in the background (no refetch — the
+            // create response carries the real task). On failure the
+            // refresh below reverts to server truth.
             const body = { scope: draft.scope, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
-            if (editing) await updateStudentHubTask(editing.id, body); else await createStudentHubTask(body);
-            await refreshTasks();
+            const optimistic: StudentHubTask = {
+              id: editing?.id ?? -Date.now(), scope: draft.scope,
+              program: draft.scope === 'section' ? (currentProgram ?? null) : null,
+              semester: draft.scope === 'section' ? (currentSemester ?? null) : null,
+              section: draft.scope === 'section' ? (currentSection ?? null) : null,
+              title: draft.title, tag: draft.tags[0]?.title ?? '', tagColor: draft.tags[0]?.color ?? '#16336d',
+              tags: draft.tags, courseCode: draft.courseCode || null, slotIds: editing?.slotIds ?? [],
+              dueAt: draft.dueAt, place: draft.place || null, createdBy: user?.id ?? '', done: editing?.done ?? false,
+            };
+            setTasks((cur) => [...cur.filter((x) => x.id !== optimistic.id), optimistic]
+              .sort((a, b) => a.dueAt.localeCompare(b.dueAt)));
+            void (async () => {
+              try {
+                if (editing) { await updateStudentHubTask(editing.id, body); }
+                else {
+                  const res = await createStudentHubTask(body) as { task?: StudentHubTask };
+                  if (res.task) setTasks((cur) => cur.map((x) => x.id === optimistic.id ? res.task! : x));
+                }
+              } catch { await refreshTasks().catch(() => {}); }
+            })();
           }}
-          onDelete={async (task) => { await deleteStudentHubTask(task.id); await refreshTasks(); }}
+          onDelete={async (task) => {
+            setTasks((cur) => cur.filter((x) => x.id !== task.id));
+            void deleteStudentHubTask(task.id).catch(() => refreshTasks().catch(() => {}));
+          }}
           onCreateTag={async (scope, title, color) => {
-            await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks();
+            setTaskTags((cur) => [...cur, { id: -Date.now(), scope, title, color }]);
+            void createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection })
+              .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
-          onUpdateTag={async (tag) => { await updateStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks(); }}
-          onDeleteTag={async (tag) => { await deleteStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection }); await refreshTasks(); }}
+          onUpdateTag={async (tag) => {
+            setTaskTags((cur) => cur.map((x) => (tag.id && x.id === tag.id) || x.title === tag.baseTitle ? { ...x, title: tag.title, color: tag.color } : x));
+            void updateStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection })
+              .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
+          }}
+          onDeleteTag={async (tag) => {
+            setTaskTags((cur) => cur.filter((x) => !(tag.id && x.id === tag.id) && x.title !== tag.baseTitle && x.title !== tag.title));
+            void deleteStudentHubTaskTag({ ...tag, program: currentProgram, semester: currentSemester, section: currentSection })
+              .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
+          }}
         />
       )}
       {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => setActiveTab('Tasks')} />}
