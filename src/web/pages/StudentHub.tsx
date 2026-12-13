@@ -1,0 +1,950 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useLocation } from 'react-router-dom';
+import type { AuthUser } from '@shared/types';
+import type { AppData, GradeScaleEntry } from '@shared/types';
+import BottomNavBar from '@/components/student-hub/nav/BottomNavBar';
+import ExploreTab from '@/components/student-hub/explore/ExploreTab';
+import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/student-hub/papers/PapersPage';
+import TasksPage from '@/components/student-hub/tasks/TasksPage';
+import PaperViewer from '@/components/student-hub/papers/PaperViewer';
+import FloatingInstallToast from '@/components/student-hub/install/FloatingInstallToast';
+import TimetableTab from '@/components/student-hub/schedule/TimetableTab';
+import TodayTab from '@/components/student-hub/schedule/TodayTab';
+import YouTab from '@/components/student-hub/you/YouTab';
+import type { StudentHubExam } from '@/lib/studentHubApi';
+import {
+  APP_INSTALLED_KEY,
+  cacheStudentHubSchedule,
+  fetchRemovedCourseCodes,
+  fetchStudentHubExams,
+  fetchStudentHubPapers,
+  fetchStudentHubTasks,
+  createStudentHubTask,
+  updateStudentHubTask,
+  deleteStudentHubTask,
+  toggleStudentHubTaskDone,
+  createStudentHubTaskTag,
+  type StudentHubTask,
+  type StudentHubTaskTag,
+  type StudentHubPaper,
+  type StudentHubPaperCourse,
+  fetchStudentHubSchedule,
+  getDroppedCoursesStorageKey,
+  getStoredFlag,
+  installPromptStore,
+  hasPendingAcademicProfileSync,
+  hasPendingDroppedCourseSync,
+  INSTALL_DISMISSED_KEY,
+  loadDroppedCourseCodes,
+  loadAcademicProfile,
+  loadStudentHubSchedule,
+  loadStudentHubTabs,
+  migrateLegacyDroppedCourseCodes,
+  resetRoutineOverrides,
+  saveDroppedCourseCodes,
+  saveAcademicProfileForUser,
+  saveAcademicProfileLocally,
+  saveRoutineOverride,
+  saveStudentHubTabs,
+  setPendingAcademicProfileSync,
+  setPendingDroppedCourseSync,
+  setStoredFlag,
+  fetchStudentHubAvailability,
+  updateRemovedCourseCodes,
+  updateAcademicProfile,
+} from '@/lib/studentHubApi';
+import type {
+  BeforeInstallPromptEvent,
+  RoutineSectionChoice,
+  SavedAcademicProfile,
+  StudentHubSchedule,
+  StudentHubTab,
+} from '@/types/studentHub';
+import {
+  NULL_SECTION_SELECTION,
+  isStudentHubTab,
+  studentHubWeekDays,
+} from '@/types/studentHub';
+
+export type { StudentHubTab } from '@/types/studentHub';
+export { default as StudentHubNavigation } from '@/components/student-hub/nav/BottomNavBar';
+
+// Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
+function formatProfileLine(program: string, semester: number, section: string | null | undefined): string {
+  const cleanSection = section?.trim().toUpperCase() || '';
+  if (!cleanSection) return `${program}-${semester}`;
+  const suffix = cleanSection.startsWith(String(semester)) ? cleanSection : `${semester}${cleanSection}`;
+  return `${program}-${suffix}`;
+}
+
+export default function StudentHub({
+  user,
+  data,
+  updateGradeScale,
+  resetGradeScale,
+  onLogout,
+  onUserUpdated,
+  onProgramSemesterSelect,
+}: {
+  user: AuthUser | null;
+  data: AppData;
+  updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
+  resetGradeScale: () => void;
+  onLogout: () => void;
+  onUserUpdated: (user: AuthUser) => void;
+  onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
+}) {
+  const location = useLocation();
+  const routeState = location.state && typeof location.state === 'object'
+    ? location.state as Record<string, unknown>
+    : {};
+  const requestedTab = routeState.activeTab;
+  const requestedYouSubpage = routeState.studentHubYouPage;
+  const isYouSubpage =
+    requestedYouSubpage === 'teachers'
+    || requestedYouSubpage === 'courses'
+    || requestedYouSubpage === 'settings';
+  const [activeTab, setActiveTab] = useState<StudentHubTab>(
+    () => isStudentHubTab(requestedTab) ? requestedTab : 'Today',
+  );
+  const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [installDismissed, setInstallDismissed] = useState(
+    () => getStoredFlag(INSTALL_DISMISSED_KEY),
+  );
+  const [appInstalled, setAppInstalled] = useState(() => getStoredFlag(APP_INSTALLED_KEY));
+  const [editingAcademicProfile, setEditingAcademicProfile] = useState(false);
+  const [academicProfile, setAcademicProfile] = useState({ program: '', semester: '', section: '' });
+  const [localAcademicProfile, setLocalAcademicProfile] = useState<SavedAcademicProfile | null>(
+    () => loadAcademicProfile(user?.id),
+  );
+  const [savingAcademicProfile, setSavingAcademicProfile] = useState(false);
+  const [academicProfileError, setAcademicProfileError] = useState('');
+  const [schedule, setSchedule] = useState<StudentHubSchedule>({ courses: [], slots: [] });
+  const [droppedCourseState, setDroppedCourseState] = useState<{ storageKey: string; codes: string[] }>({
+    storageKey: '',
+    codes: [],
+  });
+  const [coursePreferenceError, setCoursePreferenceError] = useState('');
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+  const [availablePrograms, setAvailablePrograms] = useState<string[]>([]);
+  const [hasConfiguredAvailability, setHasConfiguredAvailability] = useState(false);
+  const [profileAvailability, setProfileAvailability] = useState<{
+    key: string;
+    semesters: number[];
+    sectionChoices: RoutineSectionChoice[];
+  }>({ key: '', semesters: [], sectionChoices: [] });
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState('');
+  const [availabilityRetry, setAvailabilityRetry] = useState(0);
+  const [exams, setExams] = useState<StudentHubExam[]>([]);
+  const [papers, setPapers] = useState<StudentHubPaper[]>([]);
+  const [paperCourses, setPaperCourses] = useState<StudentHubPaperCourse[]>([]);
+  const [openPaper, setOpenPaper] = useState<StudentHubPaper | null>(null);
+  const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
+  const [openAddSignal, setOpenAddSignal] = useState(0);
+  const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
+  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [tasks, setTasks] = useState<StudentHubTask[]>([]);
+  const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
+  useEffect(() => {
+    if (!user) { setIsAdmin(false); return; }
+    let cancelled = false;
+    void fetch('/api/admin/whoami')
+      .then(async (r): Promise<{ isAdmin?: boolean }> => (r.ok ? await r.json() : { isAdmin: false }))
+      .then((d: { isAdmin?: boolean }) => { if (!cancelled) setIsAdmin(Boolean(d.isAdmin)); })
+      .catch(() => { if (!cancelled) setIsAdmin(false); });
+    return () => { cancelled = true; };
+  }, [user]);
+
+  // Phone back should close the paper viewer, not exit the app.
+  useEffect(() => {
+    if (!openPaper) return;
+    window.history.pushState({ paperViewer: true }, '');
+    const onPop = () => setOpenPaper(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [openPaper]);
+  const [navigationError, setNavigationError] = useState('');
+  const [clock, setClock] = useState(() => new Date());
+  const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+  // Session owner right now, for owner-binding the removed-courses
+  // sync chain below (M18).
+  const userIdRef = useRef<string | null>(user?.id ?? null);
+  userIdRef.current = user?.id ?? null;
+
+  useEffect(() => {
+    if (editingAcademicProfile) return;
+    // Same source the schedule uses: saved user profile if complete,
+    // otherwise the local profile. A signed-in user with no saved
+    // programme used to see a blank form over a working timetable.
+    const currentProfile = user?.program && user.semester ? user : localAcademicProfile;
+    setAcademicProfile({
+      program: currentProfile?.program ?? '',
+      semester: currentProfile?.semester ? String(currentProfile.semester) : '',
+      section: currentProfile?.section ?? '',
+    });
+  }, [editingAcademicProfile, user, localAcademicProfile]);
+
+  useEffect(() => {
+    const handleInstallPrompt = () => {
+      // studentHubApi captured the event (possibly before this page mounted)
+      // and already cleared the installed flag if it fired again.
+      const stored = installPromptStore.event;
+      if (stored) {
+        setAppInstalled(false);
+        setInstallPrompt(stored as BeforeInstallPromptEvent);
+      }
+    };
+    handleInstallPrompt();
+    const handleInstalled = () => {
+      setAppInstalled(true);
+      setInstallPrompt(null);
+      installPromptStore.event = null;
+      setStoredFlag(APP_INSTALLED_KEY);
+    };
+
+    window.addEventListener('studenthub:install-prompt', handleInstallPrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('studenthub:install-prompt', handleInstallPrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchStudentHubAvailability()
+      .then(({ programs }) => {
+        if (cancelled) return;
+        setAvailablePrograms(programs);
+        setHasConfiguredAvailability(programs.length > 0);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          console.error('Unable to load timetable program availability:', error);
+          setAvailabilityError('Could not load programmes. Check your connection and reopen this tab.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!academicProfile.program) {
+      setProfileAvailability({ key: '', semesters: [], sectionChoices: [] });
+      setAvailabilityLoading(false);
+      return;
+    }
+
+    const semester = Number(academicProfile.semester);
+    const validSemester = Number.isInteger(semester) && semester > 0 ? semester : undefined;
+    const key = `${academicProfile.program}-${validSemester ?? ''}`;
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    setAvailabilityError('');
+    void fetchStudentHubAvailability(academicProfile.program, validSemester)
+      .then((availability) => {
+        if (cancelled) return;
+        if (availability.programs.length) {
+          setAvailablePrograms(availability.programs);
+          setHasConfiguredAvailability(true);
+        }
+        setProfileAvailability({
+          key,
+          semesters: availability.semesters,
+          sectionChoices: availability.sectionChoices,
+        });
+        if (validSemester !== undefined) {
+          setAcademicProfile((current) => {
+            if (
+              current.program !== academicProfile.program
+              || current.semester !== academicProfile.semester
+            ) return current;
+            if (availability.sectionChoices.length === 1) {
+              return { ...current, section: availability.sectionChoices[0].section ?? NULL_SECTION_SELECTION };
+            }
+            if (
+              !availability.sectionChoices.some(
+                (choice) => choice.section === (
+                  current.section === NULL_SECTION_SELECTION
+                    ? null
+                    : current.section.trim() || null
+                ),
+              )
+            ) {
+              return { ...current, section: '' };
+            }
+            return current;
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          console.error('Unable to load timetable sections:', error);
+          setAvailabilityError('Could not load semesters/sections. Check your connection and try again.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAvailabilityLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [academicProfile.program, academicProfile.semester, availabilityRetry]);
+
+  const hour = new Date().getHours();
+  const greeting =
+    hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 17
+        ? 'Good afternoon'
+        : hour >= 17 && hour < 21
+          ? 'Good evening'
+          : 'Good night';
+
+  const today = new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  }).format(new Date());
+  const hasSavedUserProfile = Boolean(user?.program && user.semester);
+  const currentProgram = hasSavedUserProfile ? user?.program : localAcademicProfile?.program;
+  const currentSemester = hasSavedUserProfile ? user?.semester : localAcademicProfile?.semester;
+  const currentSection = hasSavedUserProfile ? user?.section : localAcademicProfile?.section;
+  const activeSectionChoices =
+    profileAvailability.key === `${academicProfile.program}-${academicProfile.semester}`
+      ? profileAvailability.sectionChoices
+      : [];
+  const selectedSectionShort = activeSectionChoices.find(
+    (choice) => choice.section === (currentSection?.trim() || null),
+  )?.short;
+  const academicProfileLine = currentProgram && currentSemester
+    ? (selectedSectionShort ?? formatProfileLine(currentProgram, currentSemester, currentSection))
+    : 'Program and semester not set';
+  const droppedCoursesStorageKey = getDroppedCoursesStorageKey(
+    user?.id ?? null,
+    currentProgram ?? undefined,
+    currentSemester ?? undefined,
+  );
+  const droppedCourseCodes = droppedCourseState.storageKey === droppedCoursesStorageKey
+    ? droppedCourseState.codes
+    : loadDroppedCourseCodes(droppedCoursesStorageKey);
+  const droppedCourseSet = new Set(droppedCourseCodes);
+  const visibleSchedule: StudentHubSchedule = {
+    ...schedule,
+    courses: schedule.courses.filter((course) => !droppedCourseSet.has(course.code.toUpperCase())),
+    slots: schedule.slots.filter((slot) => !droppedCourseSet.has(slot.course_code.toUpperCase())),
+  };
+  useEffect(() => {
+    if (!currentProgram || !currentSemester) {
+      setExams([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchStudentHubExams(currentProgram, currentSemester, currentSection ?? null)
+      .then((list) => { if (!cancelled) setExams(list); })
+      .catch(() => { if (!cancelled) setExams([]); });
+    return () => { cancelled = true; };
+  }, [currentProgram, currentSemester, currentSection]);
+
+  const refreshTasks = async () => {
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id);
+    setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true);
+  };
+  useEffect(() => {
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    let cancelled = false;
+    void fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id)
+      .then((data) => { if (!cancelled) { setTasks(data.tasks); setTaskTags(data.tags); if (data.isAdmin) setIsAdmin(true); } })
+      .catch(() => { if (!cancelled) { setTasks([]); setTaskTags([]); } });
+    return () => { cancelled = true; };
+  }, [user, currentProgram, currentSemester, currentSection]);
+
+  const toggleTask = async (task: StudentHubTask) => {
+    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done: !x.done } : x));
+    try { await toggleStudentHubTaskDone(task.id); } catch { await refreshTasks().catch(() => {}); }
+  };
+
+  const myCourseCodes = schedule.courses
+    .map((course) => course.code.toUpperCase())
+    .filter((code) => !droppedCourseSet.has(code));
+  const myCourseCodesKey = myCourseCodes.join(',');
+  useEffect(() => {
+    if (!myCourseCodesKey) return;
+    let cancelled = false;
+    void fetchStudentHubPapers(myCourseCodesKey.split(','))
+      .then((result) => {
+        if (cancelled) return;
+        setPapers(result.papers);
+        setPaperCourses(result.allCourses);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPapers([]);
+        setPaperCourses([]);
+      });
+    return () => { cancelled = true; };
+  }, [myCourseCodesKey]);
+
+  const removedCourses = schedule.courses.filter((course) => droppedCourseSet.has(course.code.toUpperCase()));
+
+  useEffect(() => {
+    if (user?.program && user.semester) {
+      const profile = {
+        program: user.program,
+        semester: user.semester,
+        section: user.section ?? null,
+      };
+      setLocalAcademicProfile(profile);
+      try {
+        saveAcademicProfileForUser(profile, user.id);
+      } catch (error) {
+        console.error('Unable to cache the account academic profile:', error);
+      }
+    } else {
+      setLocalAcademicProfile(loadAcademicProfile(user?.id));
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let cancelled = false;
+    const sync = async () => {
+      if (!hasPendingAcademicProfileSync(user.id)) return;
+      const profile = loadAcademicProfile(user.id);
+      if (!profile) return;
+      try {
+        const updatedUser = await updateAcademicProfile(profile);
+        if (cancelled) return;
+        setPendingAcademicProfileSync(user.id, false);
+        onUserUpdated(updatedUser);
+      } catch (error) {
+        if (!cancelled) console.error('Unable to sync the cached academic profile:', error);
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'Papers' && activeTab !== 'Tasks' && !navigationTabs.includes(activeTab)) setActiveTab('Today');
+  }, [activeTab, navigationTabs]);
+
+  const syncRemovedCourses = (codes: string[], storageKey: string) => {
+    const ownerId = user?.id ?? null;
+    const request = droppedCourseSyncRef.current.then(async () => {
+      // Account switched while this sync waited: skip the PUT so the
+      // previous account's list cannot overwrite the next account's.
+      // The pending flag stays set, so the owner's next sign-in
+      // re-syncs from local storage.
+      if (userIdRef.current !== ownerId) return;
+      const savedCodes = await updateRemovedCourseCodes(codes);
+      if (JSON.stringify(loadDroppedCourseCodes(storageKey)) === JSON.stringify(codes)) {
+        saveDroppedCourseCodes(storageKey, savedCodes);
+        setPendingDroppedCourseSync(storageKey, false);
+        setDroppedCourseState({ storageKey, codes: savedCodes });
+      }
+    });
+    droppedCourseSyncRef.current = request.catch(() => undefined);
+    return request;
+  };
+
+  useEffect(() => {
+    const storedCodes = user
+      ? migrateLegacyDroppedCourseCodes(user.id, currentProgram ?? undefined, currentSemester ?? undefined)
+      : loadDroppedCourseCodes(droppedCoursesStorageKey);
+    setDroppedCourseState({
+      storageKey: droppedCoursesStorageKey,
+      codes: storedCodes,
+    });
+    setCoursePreferenceError('');
+    if (!user) return;
+
+    let cancelled = false;
+    const sync = async () => {
+      try {
+        if (hasPendingDroppedCourseSync(droppedCoursesStorageKey)) {
+          await syncRemovedCourses(
+            loadDroppedCourseCodes(droppedCoursesStorageKey),
+            droppedCoursesStorageKey,
+          );
+          return;
+        }
+        const localCodesAtFetchStart = loadDroppedCourseCodes(droppedCoursesStorageKey);
+        await droppedCourseSyncRef.current;
+        const serverCodes = await fetchRemovedCourseCodes();
+        if (
+          cancelled
+          || hasPendingDroppedCourseSync(droppedCoursesStorageKey)
+          || JSON.stringify(loadDroppedCourseCodes(droppedCoursesStorageKey)) !== JSON.stringify(localCodesAtFetchStart)
+        ) return;
+        saveDroppedCourseCodes(droppedCoursesStorageKey, serverCodes);
+        setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: serverCodes });
+      } catch (error) {
+        if (!cancelled) {
+          setCoursePreferenceError(
+            `Removed courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+          );
+        }
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [currentProgram, currentSemester, droppedCoursesStorageKey, user?.id]);
+
+  useEffect(() => {
+    if (!currentProgram || !currentSemester) {
+      setSchedule({ courses: [], slots: [] });
+      setScheduleError('');
+      setScheduleLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const cachedSchedule = loadStudentHubSchedule(
+      currentProgram,
+      currentSemester,
+      currentSection ?? null,
+      user?.id ?? null,
+    );
+    setSchedule(cachedSchedule ?? { courses: [], slots: [] });
+    setScheduleLoading(!cachedSchedule);
+    setScheduleError('');
+    const refresh = () => {
+      void fetchStudentHubSchedule(currentProgram, currentSemester, currentSection ?? null)
+        .then((result) => {
+          if (!cancelled) {
+            cacheStudentHubSchedule(
+              currentProgram,
+              currentSemester,
+              currentSection ?? null,
+              result,
+              user?.id ?? null,
+            );
+            setSchedule(result);
+            setScheduleError('');
+          }
+        })
+        .catch((error: unknown) => {
+          if (!cancelled && !cachedSchedule) {
+            setScheduleError(error instanceof Error ? error.message : 'Unable to load your timetable');
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setScheduleLoading(false);
+        });
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', refresh);
+    };
+  }, [currentProgram, currentSemester, currentSection, user?.id]);
+
+  const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
+  const todaySlots = visibleSchedule.slots
+    .filter((slot) => slot.day_of_week === todayDay)
+    .sort((a, b) => {
+      const [ah, am] = a.start_time.split(':').map(Number);
+      const [bh, bm] = b.start_time.split(':').map(Number);
+      return ah * 60 + am - (bh * 60 + bm);
+    });
+  const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
+  const activeSlot = todaySlots.find((slot) => {
+    const [startHour, startMinute] = slot.start_time.split(':').map(Number);
+    const [endHour, endMinute] = slot.end_time.split(':').map(Number);
+    return nowMinutes >= startHour * 60 + startMinute && nowMinutes < endHour * 60 + endMinute;
+  });
+  const nextSlot = activeSlot ?? todaySlots.find((slot) => {
+    const [hour, minute] = slot.start_time.split(':').map(Number);
+    return hour * 60 + minute > nowMinutes;
+  });
+  // End time, not start: a second class already running alongside the
+  // hero class must still appear in "Rest of today".
+  const remainingSlots = todaySlots.filter((slot) => {
+    const [hour, minute] = slot.end_time.split(':').map(Number);
+    return hour * 60 + minute > nowMinutes;
+  });
+
+  const installApp = async (): Promise<boolean> => {
+    if (!installPrompt) return false;
+    try {
+      await installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setAppInstalled(true);
+        setStoredFlag(APP_INSTALLED_KEY);
+      }
+      setInstallPrompt(null);
+      installPromptStore.event = null;
+      return true;
+    } catch (error) {
+      console.error('Unable to open the StudentHub install prompt:', error);
+      return false;
+    }
+  };
+
+  const dismissInstallPrompt = () => {
+    setInstallDismissed(true);
+    setStoredFlag(INSTALL_DISMISSED_KEY);
+  };
+
+  const changeDroppedCourse = (courseCode: string, remove: boolean) => {
+    const normalizedCode = courseCode.trim().toUpperCase();
+    const nextCodes = remove
+      ? [...new Set([...droppedCourseCodes, normalizedCode])]
+      : droppedCourseCodes.filter((code) => code !== normalizedCode);
+    setDroppedCourseState({ storageKey: droppedCoursesStorageKey, codes: nextCodes });
+    setCoursePreferenceError('');
+    try {
+      if (user) setPendingDroppedCourseSync(droppedCoursesStorageKey, true);
+      saveDroppedCourseCodes(droppedCoursesStorageKey, nextCodes);
+    } catch (error) {
+      console.error('Unable to save dropped courses locally:', error);
+      setCoursePreferenceError('This change applies for this session, but could not be saved on this device.');
+      return;
+    }
+    if (user) {
+      void syncRemovedCourses(nextCodes, droppedCoursesStorageKey).catch((error: unknown) => {
+        setCoursePreferenceError(
+          `Removed courses are saved on this device but could not sync: ${error instanceof Error ? error.message : 'Please try again.'}`,
+        );
+      });
+    }
+  };
+
+  const showInstallToast =
+    Boolean(installPrompt) &&
+    !installDismissed &&
+    !appInstalled &&
+    (activeTab === 'Today' || (activeTab === 'You' && !isYouSubpage));
+
+  const saveAcademicProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (activeSectionChoices.length > 0 && !academicProfile.section) {
+      setAcademicProfileError('Please select your section.');
+      return;
+    }
+
+    setSavingAcademicProfile(true);
+    setAcademicProfileError('');
+    const updatedProfile = {
+      program: academicProfile.program,
+      semester: Number(academicProfile.semester),
+      section: academicProfile.section === NULL_SECTION_SELECTION
+        ? null
+        : academicProfile.section || null,
+    };
+
+    try {
+      if (user) saveAcademicProfileForUser(updatedProfile, user.id);
+      else saveAcademicProfileLocally(updatedProfile);
+    } catch (error) {
+      console.error('Unable to save the academic profile locally:', error);
+      setAcademicProfileError('Could not save your profile on this device. Check your browser storage settings and try again.');
+      setSavingAcademicProfile(false);
+      return;
+    }
+
+    setLocalAcademicProfile(updatedProfile);
+    if (!user) {
+      try {
+        await onProgramSemesterSelect(updatedProfile.program, updatedProfile.semester);
+        setEditingAcademicProfile(false);
+      } catch (error) {
+        setAcademicProfileError(error instanceof Error ? error.message : 'Could not select the GPA semester.');
+      } finally {
+        setSavingAcademicProfile(false);
+      }
+      return;
+    }
+
+    onUserUpdated({ ...user, ...updatedProfile });
+    try {
+      setPendingAcademicProfileSync(user.id, true);
+      const updatedUser = await updateAcademicProfile(updatedProfile);
+      setPendingAcademicProfileSync(user.id, false);
+      onUserUpdated(updatedUser);
+      await onProgramSemesterSelect(updatedProfile.program, updatedProfile.semester);
+      setEditingAcademicProfile(false);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Please try again.';
+      setAcademicProfileError(`Saved on this device, but could not sync your account or select its GPA semester: ${detail}`);
+    } finally {
+      setSavingAcademicProfile(false);
+    }
+  };
+
+  const toggleAcademicProfile = () => {
+    setAcademicProfileError('');
+    if (editingAcademicProfile) {
+      setEditingAcademicProfile(false);
+    } else {
+      const currentProfile = user ?? localAcademicProfile;
+      setAcademicProfile({
+        program: currentProfile?.program ?? '',
+        semester: currentProfile?.semester ? String(currentProfile.semester) : '',
+        section: currentProfile?.section ?? '',
+      });
+      setEditingAcademicProfile(true);
+    }
+  };
+
+  const updateNavigationTabs = (tabs: StudentHubTab[]) => {
+    try {
+      const savedTabs = saveStudentHubTabs(tabs);
+      setNavigationTabs(savedTabs);
+      setNavigationError('');
+      if (!savedTabs.includes(activeTab)) setActiveTab('Today');
+    } catch (error) {
+      console.error('Unable to save customized navigation tabs:', error);
+      setNavigationError('Could not save your tab preferences on this device.');
+    }
+  };
+
+  const refreshScheduleAfterRoutineChange = async () => {
+    if (!currentProgram || !currentSemester) {
+      throw new Error('Choose a program and semester before editing the timetable.');
+    }
+    const updatedSchedule = await fetchStudentHubSchedule(
+      currentProgram,
+      currentSemester,
+      currentSection ?? null,
+    );
+    cacheStudentHubSchedule(
+      currentProgram,
+      currentSemester,
+      currentSection ?? null,
+      updatedSchedule,
+      user?.id ?? null,
+    );
+    setSchedule(updatedSchedule);
+  };
+
+  const applyRoutineOption = async (
+    action: 'add' | 'edit' | 'drop' | 'restore',
+    courseCode: string,
+    optionId?: string,
+  ) => {
+    if (!user) throw new Error('Sign in to save timetable changes.');
+    if (!currentProgram || !currentSemester) {
+      throw new Error('Choose a program and semester before editing the timetable.');
+    }
+    await saveRoutineOverride({
+      program: currentProgram,
+      semester: currentSemester,
+      section: currentSection ?? null,
+      action,
+      courseCode,
+      optionId,
+    });
+    await refreshScheduleAfterRoutineChange();
+  };
+
+  const resetRoutine = async () => {
+    if (!user) throw new Error('Sign in to reset timetable changes.');
+    if (!currentProgram || !currentSemester) {
+      throw new Error('Choose a program and semester before resetting the timetable.');
+    }
+    await resetRoutineOverrides(currentProgram, currentSemester, currentSection ?? null);
+    await refreshScheduleAfterRoutineChange();
+  };
+
+  return (
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
+      {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
+      {activeTab === 'Today' && (
+        <TodayTab
+          greeting={greeting}
+          name={user?.name}
+          today={today}
+          activeSlot={activeSlot}
+          nextSlot={nextSlot}
+          todaySlots={todaySlots}
+          remainingSlots={remainingSlots}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+          exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
+          paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
+          nextExamPapers={(() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (!upcoming) return null;
+            return {
+              courseCode: upcoming.exam.courseCode,
+              days: upcoming.days,
+              papers: papers.filter((paper) => paper.courseCode === upcoming.exam.courseCode.toUpperCase()).length,
+            };
+          })()}
+          onOpenPapers={() => {
+            const now = new Date(); now.setHours(0, 0, 0, 0);
+            const upcoming = exams
+              .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
+              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .filter((x) => x.days >= 0)
+              .sort((a, b) => a.days - b.days)[0];
+            if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
+            setActiveTab('Papers');
+          }}
+          onOpenTimetable={() => setActiveTab('Timetable')}
+          tasks={tasks}
+          onOpenTasks={() => setActiveTab('Tasks')}
+          onToggleTask={(task) => void toggleTask(task)}
+        />
+      )}
+      {activeTab === 'Timetable' && (
+        <TimetableTab
+          today={today}
+          todayDay={todayDay}
+          profileLine={academicProfileLine}
+          program={currentProgram ?? undefined}
+          semester={currentSemester ?? undefined}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+          canEdit={Boolean(user)}
+          onApplyRoutineOption={applyRoutineOption}
+          onDropRoutineGroup={(courseCode) => applyRoutineOption('drop', courseCode)}
+          onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
+          onResetRoutine={resetRoutine}
+          openAddSignal={openAddSignal}
+        />
+      )}
+      {activeTab === 'Papers' && (
+        <PapersPage
+          papers={papers}
+          allCourses={paperCourses}
+          myCourses={visibleSchedule.courses}
+          recent={recentPapers}
+          isAdmin={isAdmin}
+          canBookmark={Boolean(user)}
+          openCourse={openPaperCourse}
+          onUploaded={() => {
+            void fetchStudentHubPapers(myCourseCodesKey.split(','))
+              .then((result) => { setPapers(result.papers); setPaperCourses(result.allCourses); })
+              .catch(() => {});
+          }}
+          onOpenPaper={(paper, set) => {
+            setRecentPapers(rememberRecentPaper(paper));
+            setOpenPaperSet(set);
+            setOpenPaper(paper);
+          }}
+        />
+      )}
+      {activeTab === 'Tasks' && (
+        <TasksPage
+          tasks={tasks}
+          tags={taskTags}
+          isAdmin={isAdmin}
+          canUse={Boolean(user)}
+          onToggle={toggleTask}
+          onSave={async (draft, editing) => {
+            const body = { scope: draft.scope, title: draft.title, tag: draft.tag, tagColor: draft.tagColor, dueAt: draft.dueAt, place: draft.place, program: currentProgram, semester: currentSemester, section: currentSection };
+            if (editing) await updateStudentHubTask(editing.id, body); else await createStudentHubTask(body);
+            await refreshTasks();
+          }}
+          onDelete={async (task) => { await deleteStudentHubTask(task.id); await refreshTasks(); }}
+          onCreateTag={async (scope, title, color) => {
+            await createStudentHubTaskTag({ scope, title, color, program: currentProgram, semester: currentSemester, section: currentSection });
+          }}
+        />
+      )}
+      {activeTab === 'Explore' && <ExploreTab />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={() => setOpenPaper(null)} />}
+      {activeTab === 'You' && (
+        <YouTab
+          user={user}
+          data={data}
+          updateGradeScale={updateGradeScale}
+          resetGradeScale={resetGradeScale}
+          onUserUpdated={onUserUpdated}
+          onLogout={onLogout}
+          profileLine={academicProfileLine}
+          schedule={visibleSchedule}
+          scheduleLoading={scheduleLoading}
+          scheduleError={scheduleError}
+          removedCourses={removedCourses}
+          preferenceError={coursePreferenceError}
+          onRemoveCourse={(courseCode) => changeDroppedCourse(courseCode, true)}
+          onRestoreCourse={(courseCode) => changeDroppedCourse(courseCode, false)}
+          onAddCourse={() => { setActiveTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
+          navigationTabs={navigationTabs}
+          navigationError={navigationError}
+          onNavigationTabsChange={updateNavigationTabs}
+          programOptions={
+            hasConfiguredAvailability
+              ? [...new Set([...availablePrograms, academicProfile.program].filter(Boolean))]
+              : [...new Set([academicProfile.program].filter(Boolean))]
+          }
+          semesterOptions={
+            hasConfiguredAvailability
+              ? profileAvailability.semesters
+              : Array.from({ length: 8 }, (_, index) => index + 1)
+          }
+          sectionChoices={
+            hasConfiguredAvailability
+              ? activeSectionChoices
+              : []
+          }
+          availabilityLoading={availabilityLoading}
+          availabilityError={availabilityError}
+          onRetryAvailability={() => setAvailabilityRetry((n) => n + 1)}
+          editing={editingAcademicProfile}
+          academicProfile={academicProfile}
+          saving={savingAcademicProfile}
+          error={academicProfileError}
+          onToggleEdit={toggleAcademicProfile}
+          onProfileChange={(update) => {
+            setAcademicProfile((current) => {
+              const next = update(current);
+              if (next.program !== current.program) {
+                return { ...next, semester: '', section: '' };
+              }
+              if (next.semester !== current.semester) return { ...next, section: '' };
+              return next;
+            });
+          }}
+          onSave={saveAcademicProfile}
+          canPromptInstall={Boolean(installPrompt)}
+          appInstalled={appInstalled}
+          onInstallApp={installApp}
+        />
+      )}
+      {!isYouSubpage && (
+        <BottomNavBar
+          activeTab={activeTab}
+          visibleTabs={navigationTabs}
+          userName={user?.name}
+          onTabSelect={setActiveTab}
+        />
+      )}
+    </div>
+  );
+}
