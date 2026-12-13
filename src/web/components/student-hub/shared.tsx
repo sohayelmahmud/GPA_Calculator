@@ -57,7 +57,7 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     case 'moon':
       return <svg {...common}><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z" /></svg>;
     case 'bookmark':
-      return <svg {...common} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>;
+      return <svg {...common} strokeWidth={2.8} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>;
     case 'clock':
       return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
     case 'grip':
