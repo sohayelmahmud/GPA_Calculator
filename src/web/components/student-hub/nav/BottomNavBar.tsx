@@ -25,8 +25,8 @@ export default function BottomNavBar({
   return (
     <nav aria-label="Main navigation" className="app-bottom-nav fixed bottom-[calc(env(safe-area-inset-bottom)+10px)] left-1/2 z-20 flex w-[min(calc(100%-40px),448px)] -translate-x-1/2 items-center justify-around rounded-xl border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
       {activeIndex >= 0 && (
-        <span aria-hidden className="nav-slider pointer-events-none absolute top-1.5 bottom-1.5 rounded-[10px] bg-[#e7ebf2] transition-all duration-300 ease-out"
-          style={{ left: `calc(6px + ${activeIndex} * ((100% - 12px) / ${tabsToShow.length}))`, width: `calc((100% - 12px) / ${tabsToShow.length})` }} />
+        <span aria-hidden className="nav-slider pointer-events-none absolute top-1.5 bottom-1.5 rounded-[10px] bg-[#e7ebf2]"
+          style={{ left: '6px', width: `calc((100% - 12px) / ${tabsToShow.length})`, transform: `translateX(${activeIndex * 100}%)`, transition: 'transform 300ms ease-out' }} />
       )}
       {tabsToShow.map((name) => tabs.find((tab) => tab.name === name)!).filter(Boolean).map(({ name, icon }) => {
         const selected = activeTab === name;
