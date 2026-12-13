@@ -302,3 +302,4 @@ html[data-mode="dark"] [class*="bg-purple-100"] { background-color: rgba(168,85,
 html[data-mode="dark"] .course-actions-pill button { border-color: transparent !important; box-shadow: none !important; }
 html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.62) !important; }
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.68) !important; }
+.app-bottom-nav button { transition: color .3s ease !important; background: transparent !important; }
