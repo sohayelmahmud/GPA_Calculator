@@ -7,7 +7,7 @@ const SEEN_KEY = 'studenthub_onboarding_seen_v1';
 const steps = [
   { icon: 'calendar', title: 'Timetable & exams', text: 'Your classes, rooms and final exam datesheet in one place.' },
   { icon: 'book', title: 'Past papers', text: 'Previous papers with solutions for your courses.' },
-  { icon: 'check', title: 'Deadlines & tasks', text: 'Quiz and assignment deadlines, plus your personal tasks.' },
+  { icon: 'check', title: 'Deadlines & tasks', text: 'Sign in and set your section to see quiz and assignment deadlines, plus your personal tasks.' },
   { icon: 'star', title: 'GPA calculator', text: 'SGPA, CGPA and marks, calculated for you.' },
 ] as const;
 
@@ -33,7 +33,12 @@ export default function OnboardingTour({ isGuest }: { isGuest: boolean }) {
         {step === -1 ? (
           <>
             <h2 className="text-[22px] font-bold tracking-[-0.02em]">Welcome to StudentHub</h2>
-            <p className="mt-2 text-sm text-[#475467]">Your class, in one place — timetable, exams, past papers, deadlines and GPA.</p>
+            <p className="mt-2 text-sm text-[#475467]">Your class, in one place \u2014 timetable, exams, past papers, deadlines and GPA.</p>
+            <p className="mt-2 text-sm font-semibold text-[#16336d]">
+              {isGuest
+                ? 'Sign in and set your section to see your quiz & assignment deadlines.'
+                : 'Set your section to see your quiz & assignment deadlines.'}
+            </p>
             <div className="mt-5 flex flex-col gap-2">
               {isGuest && (
                 <Link to="/auth" onClick={finish} className="rounded-full bg-[#16336d] py-3 text-center text-sm font-bold text-white">
