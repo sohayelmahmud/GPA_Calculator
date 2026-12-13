@@ -102,8 +102,14 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
       <button type="button" onClick={() => onOpen(paper)} className="block w-full text-left">
         <PaperThumb paper={paper} />
         <span className="block px-2 py-1.5">
-          <span className="block truncate text-[13px] font-bold text-[#172235]">
-            {showCourse ? paper.courseCode : paper.term}{paper.title ? ` · ${paper.title}` : ''}
+          <span className="flex items-center justify-between gap-1">
+            <span className="truncate text-[13px] font-bold text-[#172235]">
+              {showCourse ? paper.courseCode : paper.term}{paper.title && !/solution|solved|solve|lab/i.test(paper.title) ? ` · ${paper.title}` : ''}
+            </span>
+            <span className="flex shrink-0 gap-1">
+              {/solution|solved|solve/i.test(paper.title ?? '') && <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800">Solved</span>}
+              {/lab/i.test(paper.title ?? '') && <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">Lab</span>}
+            </span>
           </span>
           <span className="block truncate text-[11px] text-[#667085]">
             {[showCourse ? paper.term : null, pages ? `${pages}P` : null, paper.sizeBytes ? formatSize(paper.sizeBytes) : null].filter(Boolean).join(' - ')}
