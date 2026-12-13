@@ -45,7 +45,8 @@ function getClashDetails(
   if (option.theoryInstructor?.trim().toUpperCase() === 'HYBRID' || option.labInstructor?.trim().toUpperCase() === 'HYBRID') return [];
   const otherSlots = slots.filter(
     (slot) => slot.course_code.toUpperCase() !== excludedCourseCode.toUpperCase()
-      && slot.teacher_name?.trim().toUpperCase() !== 'HYBRID',
+      && slot.teacher_name?.trim().toUpperCase() !== 'HYBRID'
+      && slot.slot_type?.trim().toUpperCase() !== 'HYBRID',
   );
   const details: ClashDetail[] = [];
   for (const candidate of option.slots) {
