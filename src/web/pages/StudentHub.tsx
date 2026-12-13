@@ -790,7 +790,6 @@ export default function StudentHub({
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
-          paperCount={navigationTabs.includes('Papers') ? 0 : papers.length}
           nextExamPapers={(() => {
             const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
