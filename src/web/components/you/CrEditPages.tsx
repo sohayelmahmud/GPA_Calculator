@@ -241,7 +241,6 @@ export function CrTimetablePage(props: PageProps) {
                 <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })} className={`${inputClass} mt-1.5`}>
                   <option value="Lecture">Lecture</option>
                   <option value="Hybrid">Hybrid</option>
-                  <option value="Seminar">Seminar</option>
                   <option value="Lab">Lab</option>
                 </select>
               </label>

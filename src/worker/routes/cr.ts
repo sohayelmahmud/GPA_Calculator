@@ -64,7 +64,7 @@ function parseSlotBody(body: any) {
     const start = body?.start ?? body?.start_time ?? body?.from;
     const end = body?.end ?? body?.end_time ?? body?.to;
     const typeRaw = norm(body?.type ?? body?.slot_type)?.toLowerCase();
-    const type = typeRaw?.includes('lab') ? 'Lab' : typeRaw?.includes('hybrid') ? 'Hybrid' : typeRaw?.includes('seminar') ? 'Seminar' : typeRaw ? 'Lecture' : null;
+    const type = typeRaw?.includes('lab') ? 'Lab' : typeRaw?.includes('hybrid') ? 'Hybrid' : typeRaw ? 'Lecture' : null;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode) || !day || !type) return null;
     if (!validTime(start) || !validTime(end) || end <= start) return null;
     return {
