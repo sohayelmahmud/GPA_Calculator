@@ -314,3 +314,6 @@ html[data-mode="dark"] [class*="bg-emerald-100"] { background-color: #065f46 !im
 html[data-mode="dark"] [class*="bg-blue-100"] { background-color: #1e40af !important; color: #bfdbfe !important; }
 html[data-mode="dark"] [class*="bg-purple-100"] { background-color: #6b21a8 !important; color: #e9d5ff !important; }
 html[data-mode="dark"] [class*="bg-amber-100"] { background-color: #92400e !important; color: #fde68a !important; }
+
+@keyframes task-popup{from{opacity:0;transform:scale(.6) translate(30%,30%)}to{opacity:1;transform:scale(1) translate(0,0)}}
+.task-popup{animation:task-popup .28s cubic-bezier(.2,.9,.3,1.2);transform-origin:bottom right}

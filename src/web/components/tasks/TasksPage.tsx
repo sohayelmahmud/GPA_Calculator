@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroups } from './TasksCard';
@@ -37,6 +37,11 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
   const [newColor, setNewColor] = useState(PALETTE[0]);
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [error, setError] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [timeMode, setTimeMode] = useState<'dial'|'keys'>('dial');
+  const [dialPart, setDialPart] = useState<'hour'|'minute'>('hour');
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(()=>{ if(openPanel) panelRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}); },[openPanel]);
   const [saving, setSaving] = useState(false);
   const visible = tasks.filter((t) => t.scope === view);
   const groups = taskGroups(visible);
@@ -49,14 +54,14 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
     { name: 'Priority', options: PRIORITY },
     { name: 'Personal', options: custom('personal', 'Personal') },
   ];
-  const startAdd = () => { setEditing(null); setDraft(emptyDraft(view)); setOpenPanel(null); setError(''); };
+  const startAdd = () => { setEditing(null); if(!draft || draft.scope!==view) setDraft(emptyDraft(view)); setFormOpen(true); setOpenPanel(null); setError(''); };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task); setOpenPanel(null);
     setDraft({ scope: task.scope, title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Academic' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '' });
-    setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError('');
+    setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError(''); setFormOpen(true);
   };
   const toggleTag = (tag: TaskTagSel) => {
     if (!draft) return;
@@ -71,7 +76,7 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
     setSaving(true); setError('');
     try {
       await onSave({ ...draft, dueAt: new Date(`${draft.date}T${draft.time || '23:59'}`).toISOString() }, editing);
-      setDraft(null); setEditing(null);
+      setDraft(null); setEditing(null); setFormOpen(false);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save task'); }
     finally { setSaving(false); }
   };
@@ -140,8 +145,9 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to see section deadlines and add personal tasks.</p></Card>}
       {view === 'section' && !isAdmin && canUse && <p className="mt-3 text-xs text-[#667085]">Section tasks are added by verified CR/owner. You can mark your own done.</p>}
-      {draft && (
-        <Card compact dense className="mt-3">
+      {draft && formOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto p-4" style={{background:'linear-gradient(180deg,#c7dbfb,#eef1ea 55%,#fadfc2)'}} onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
+        <div className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
           <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${draft.scope} task`}</h2>
           <div className="mt-3 space-y-3">
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. EW Assignment 4"
@@ -161,7 +167,8 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                 className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
             </div>
             {openPanel === 'tag' && (
-              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
+              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onClick={()=>setOpenPanel(null)}>
+              <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
                 {tagGroups.map((g) => (
                   <div key={g.name} className="mb-2 last:mb-0">
                     <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
@@ -179,9 +186,11 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                   </div>
                 ))}
               </div>
+              </div>
             )}
             {openPanel === 'course' && (
-              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-2">
+              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/30 p-4" onClick={()=>setOpenPanel(null)}>
+              <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e)=>e.stopPropagation()}>
                 {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                 {courses.map((c) => (
                   <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}
@@ -190,19 +199,20 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                   </button>
                 ))}
               </div>
+              </div>
             )}
             <div className="flex gap-2">
               <button type="button" onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
-                className="flex-1 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='date'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Date · {new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
               </button>
               <button type="button" onClick={() => setOpenPanel(openPanel === 'time' ? null : 'time')}
-                className="flex-1 rounded-full bg-white px-4 py-2.5 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='time'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Time · {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
               </button>
             </div>
             {openPanel === 'date' && (
-              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
+              <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-3">
                 <div className="flex items-center justify-between">
                   <button type="button" aria-label="Previous month" onClick={() => setCalMonth(new Date(calMonth.getFullYear(), calMonth.getMonth() - 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>‹</button>
                   <p className="text-sm font-bold text-[#172235]">{calMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
@@ -223,45 +233,61 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
                 </div>
               </div>
             )}
-            {openPanel === 'time' && (
-              <div className="rounded-2xl border border-[#e7e8e3] bg-white/70 p-3">
-                <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Hour</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <button key={h} type="button" onClick={() => setDraft({ ...draft, time: `${pad(h)}:${draft.time.slice(3)}` })}
-                      className={`rounded-full px-2.5 py-1.5 text-xs font-bold ${Number(draft.time.slice(0, 2)) === h ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
-                      {h === 0 ? '12 AM' : h < 12 ? `${h} AM` : h === 12 ? '12 PM' : `${h - 12} PM`}
-                    </button>
-                  ))}
+            {openPanel === 'time' && (() => {
+              const h24=Number(draft.time.slice(0,2)), minute=Number(draft.time.slice(3));
+              const ampm=h24>=12?'PM':'AM'; const h12=h24%12===0?12:h24%12;
+              const setTime=(hh:number,mm:number,ap:string)=>{const H=ap==='PM'?(hh%12)+12:hh%12;setDraft({...draft,time:`${pad(H)}:${pad(mm)}`});};
+              const vals=dialPart==='hour'?[12,1,2,3,4,5,6,7,8,9,10,11]:[0,5,10,15,20,25,30,35,40,45,50,55];
+              const sel=dialPart==='hour'?h12:Math.round(minute/5)*5%60;
+              return (
+              <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-4 transition-all duration-300">
+                <p className="text-sm text-[#667085]">Select time</p>
+                <div className="mt-2 flex items-stretch gap-2">
+                  <button type="button" onClick={()=>setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='hour'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(h12)}</button>
+                  <span className="self-center text-3xl font-bold">:</span>
+                  <button type="button" onClick={()=>setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='minute'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(minute)}</button>
+                  <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
+                    {(['AM','PM'] as const).map(ap=><button key={ap} type="button" onClick={()=>setTime(h12,minute,ap)} className={`flex-1 px-3 text-sm font-bold ${ampm===ap?'bg-[#e44332] text-white':'text-[#475467]'}`} style={{minHeight:0}}>{ap}</button>)}
+                  </div>
                 </div>
-                <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Minute</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {[0, 15, 30, 45, 59].map((m) => (
-                    <button key={m} type="button" onClick={() => setDraft({ ...draft, time: `${draft.time.slice(0, 2)}:${pad(m)}` })}
-                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${Number(draft.time.slice(3)) === m ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>{pad(m)}</button>
-                  ))}
-                  <input type="number" min={0} max={59} aria-label="Minute" value={Number(draft.time.slice(3))}
-                    onChange={(e) => { const m = Math.min(59, Math.max(0, Number(e.target.value) || 0)); setDraft({ ...draft, time: `${draft.time.slice(0, 2)}:${pad(m)}` }); }}
-                    className="w-16 rounded-full border border-[#e1e4df] bg-white px-3 py-1.5 text-xs font-bold text-[#1d2939]" />
+                <div className="relative mx-auto mt-4 h-64 w-64 transition-all duration-300" key={timeMode}>
+                  {timeMode==='dial' ? <>
+                    <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
+                    {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
+                      <button key={v} type="button" onClick={()=>{if(dialPart==='hour'){setTime(v,minute,ampm);setDialPart('minute');}else setTime(h12,v,ampm);}}
+                        className={`absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold transition ${active?'bg-[#e44332] text-white scale-110':'text-[#172235]'}`}
+                        style={{left:`${x}%`,top:`${y}%`,minHeight:0,minWidth:0}}>{v}</button>);})}
+                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
+                  </> : (
+                    <div className="flex h-full flex-col justify-center gap-3">
+                      <label className="text-xs font-bold text-[#667085]">Hour<input type="number" min={1} max={12} value={h12} onChange={e=>setTime(Math.min(12,Math.max(1,Number(e.target.value)||1)),minute,ampm)} className="mt-1 w-full rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-3xl font-bold text-red-600" /></label>
+                      <label className="text-xs font-bold text-[#667085]">Minute<input type="number" min={0} max={59} value={minute} onChange={e=>setTime(h12,Math.min(59,Math.max(0,Number(e.target.value)||0)),ampm)} className="mt-1 w-full rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-3xl font-bold text-red-600" /></label>
+                    </div>
+                  )}
                 </div>
-              </div>
-            )}
+                <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="mt-2 flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
+                  {timeMode==='dial'
+                    ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
+                    : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
+                </button>
+              </div>);})()}
             <input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Portal / Class / MS Teams / Print"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
             <div className="flex gap-4">
               <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
-              <button type="button" onClick={() => { setDraft(null); setEditing(null); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+              <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
             </div>
           </div>
-        </Card>
+        </div>
+        </div>
       )}
       <Card compact dense className="mt-3">
         {visible.length === 0
           ? <p className="py-4 text-center text-sm text-[#667085]">No {view} tasks yet.</p>
           : <>{section('Today', groups.today, 'text-red-700')}{section('Upcoming', groups.upcoming, 'text-[#667085]')}{section('Done', groups.done, 'text-emerald-700')}</>}
       </Card>
-      {canAdd && !draft && (
+      {canAdd && !formOpen && (
         <button type="button" aria-label="Add task" onClick={startAdd}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
