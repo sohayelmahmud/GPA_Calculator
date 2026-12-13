@@ -310,7 +310,7 @@ export default function YouTab({
               onChange={(v) => onProfileChange((current) => ({ ...current, program: v }))} />
 
             <Picker label="Semester" placeholder="Select semester" value={academicProfile.semester}
-              options={semesterOptions.map((semester) => ({ value: semester, label: `Semester ${semester}` }))}
+              options={semesterOptions.map((semester) => ({ value: String(semester), label: `Semester ${semester}` }))}
               onChange={(v) => onProfileChange((current) => ({ ...current, semester: v }))} />
 
             {sectionChoices.length > 0 && (
