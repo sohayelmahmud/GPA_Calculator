@@ -5,7 +5,7 @@ import ExamCard from '../exams/ExamCard';
 import TasksCard from '../tasks/TasksCard';
 import PapersCard from '../papers/PapersCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
-import type { RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
+import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import { loadMode, spreadMode, type AppMode } from '@/lib/theme';
 
@@ -48,6 +48,14 @@ function formatHeroTimeRange(start: string, end: string): string {
   return `${startFormatted} – ${endFormatted}`;
 }
 
+function MakeupTag() {
+  return (
+    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">
+      MAKEUP
+    </span>
+  );
+}
+
 export default function TodayTab({
   greeting,
   name,
@@ -72,6 +80,7 @@ export default function TodayTab({
   isGuest,
   needsSectionGuide = false,
   onSetSection,
+  upcomingMakeup = [],
 }: {
   greeting: string;
   name?: string | null;
@@ -96,6 +105,7 @@ export default function TodayTab({
   isGuest?: boolean;
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
+  upcomingMakeup?: MakeupClass[];
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
@@ -150,6 +160,35 @@ export default function TodayTab({
       heroStatusBadge = activeSlot ? 'NOW' : 'UP NEXT';
     }
   }
+
+  // Before its day: own section, no MAKEUP tag (title says it).
+  // On the day it joins hero/rest instead, with the tag.
+  const upcomingMakeupSection = upcomingMakeup.length > 0 && (
+    <Card compact dense className="mt-2">
+      <h2 className="text-sm font-semibold text-[#172235]">Upcoming Makeup Class</h2>
+      <div className="mt-2 space-y-2">
+        {upcomingMakeup.map((makeup) => (
+          <div key={makeup.id} className="flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0">
+            <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
+              {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${makeup.date}T12:00:00`))}
+              <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+                {formatStudentHubTime(makeup.start)} – {formatStudentHubTime(makeup.end)}
+              </span>
+            </div>
+            <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#c48b45]" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-[#172235]">
+                {makeup.courseCode} · {makeup.courseName}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                {[makeup.room, makeup.teacher].filter(Boolean).join(' · ') || 'Room to be announced'}
+              </p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
 
   return (
     <>
@@ -227,6 +266,7 @@ export default function TodayTab({
                 {heroSlot.course?.name ??
                   schedule.courses.find((course) => course.code === heroSlot.course_code)?.name ??
                   'Class'}
+                {heroSlot.makeup && <MakeupTag />}
               </h2>
               <p className="mt-1 text-xs font-medium text-white/80">
                 {heroSlot.teacher_name || 'Instructor not set'}
@@ -280,6 +320,7 @@ export default function TodayTab({
       </section>
 
 
+      {restSlots.length === 0 && upcomingMakeupSection}
       {needsSectionGuide ? (
         <Card compact dense className="mt-2">
           <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
@@ -346,6 +387,7 @@ export default function TodayTab({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-[#172235]">
                       {slot.course_code} · {courseTitle}
+                      {slot.makeup && <MakeupTag />}
                       {(parseMinutes(slot.start_time) ?? Infinity) <= nowMinutes && (
                         <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-800">
                           NOW
@@ -353,8 +395,7 @@ export default function TodayTab({
                       )}
                     </p>
                     <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                      {slot.slot_type}
-                      {slot.teacher_name ? ` · ${slot.teacher_name}` : ''}
+                      {[slot.slot_type, slot.teacher_name].filter(Boolean).join(' · ')}
                     </p>
                     {slot.room && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
@@ -369,6 +410,8 @@ export default function TodayTab({
           </div>
         </Card>
       )}
+
+      {restSlots.length > 0 && upcomingMakeupSection}
 
       <Link
         to="/gpa"

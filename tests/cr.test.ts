@@ -41,3 +41,38 @@ test('crSectionLabel formats programme-section', () => {
     assert.equal(crSectionLabel({ program: 'BCS', semester: 2, section: 'B' }), 'BCS-2B');
     assert.equal(crSectionLabel({ program: 'BAI', semester: 1, section: null }), 'BAI-1');
 });
+
+import { makeupStatus, sortMakeupForCr, timesOverlap, weekdayOfDate } from '../src/shared/makeup.ts';
+
+test('makeupStatus splits past/today/upcoming by local date', () => {
+    assert.equal(makeupStatus('2026-12-13', '2026-12-14'), 'past');
+    assert.equal(makeupStatus('2026-12-14', '2026-12-14'), 'today');
+    assert.equal(makeupStatus('2026-12-20', '2026-12-14'), 'upcoming');
+});
+
+test('weekdayOfDate is timezone-safe', () => {
+    assert.equal(weekdayOfDate('2026-12-14'), 'Mon');
+    assert.equal(weekdayOfDate('2026-12-19'), 'Sat');
+    assert.equal(weekdayOfDate('2026-12-20'), 'Sun');
+    assert.equal(weekdayOfDate('not-a-date'), '');
+});
+
+test('timesOverlap warns on real overlap, not back-to-back', () => {
+    assert.equal(timesOverlap('10:00', '12:00', '11:30', '13:00'), true);
+    assert.equal(timesOverlap('10:00', '11:30', '11:30', '13:00'), false);
+    assert.equal(timesOverlap('08:30', '10:00', '11:30', '13:00'), false);
+    assert.equal(timesOverlap('', '', '11:30', '13:00'), false);
+});
+
+test('sortMakeupForCr: upcoming soonest first, past greyed at bottom', () => {
+    const list = [
+        { date: '2026-12-10', start: '08:30' },
+        { date: '2026-12-20', start: '10:00' },
+        { date: '2026-12-14', start: '12:30' },
+        { date: '2026-12-12', start: '08:30' },
+    ];
+    assert.deepEqual(
+        sortMakeupForCr(list, '2026-12-14').map((m) => m.date),
+        ['2026-12-14', '2026-12-20', '2026-12-12', '2026-12-10'],
+    );
+});

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
+import { localDateString, weekdayOfDate } from '@shared/makeup';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
@@ -71,6 +72,7 @@ import {
 import type {
   BeforeInstallPromptEvent,
   RoutineSectionChoice,
+  RoutineSlot,
   SavedAcademicProfile,
   StudentHubSchedule,
   StudentHubTab,
@@ -720,12 +722,40 @@ export default function StudentHub({
   }, [currentProgram, currentSemester, currentSection, user?.id]);
 
   const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
-  const todaySlots = timetableSchedule.slots
-    .filter((slot) => slot.day_of_week === todayDay)
-    .sort((a, b) => {
+  // Makeup classes: dropped/hidden courses hide them like regular
+  // slots; past dates never reach student views (CR list keeps them).
+  const todayDate = localDateString(clock);
+  const visibleMakeup = (schedule.makeupClasses ?? [])
+    .filter((makeup) => makeup.date >= todayDate
+      && !droppedCourseSet.has(makeup.courseCode.toUpperCase())
+      && !hiddenCourseSet.has(makeup.courseCode.toUpperCase()))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  const upcomingMakeup = visibleMakeup.filter((makeup) => makeup.date > todayDate);
+  // On its day a makeup joins today's classes (hero/rest) as a
+  // tagged slot; before that it lives in Upcoming Makeup Class.
+  const todayMakeupSlots: RoutineSlot[] = visibleMakeup
+    .filter((makeup) => makeup.date === todayDate)
+    .map((makeup) => ({
+      id: `makeup:${makeup.id}`,
+      section: makeup.section,
+      course_code: makeup.courseCode,
+      day_of_week: weekdayOfDate(makeup.date) as RoutineSlot['day_of_week'],
+      start_time: makeup.start,
+      end_time: makeup.end,
+      room: makeup.room,
+      teacher_name: makeup.teacher,
+      slot_type: '',
+      course: { code: makeup.courseCode, name: makeup.courseName, credits: 0, has_lab: false },
+      makeup: true,
+      makeupDate: makeup.date,
+    }));
+  const todaySlots = [
+    ...timetableSchedule.slots.filter((slot) => slot.day_of_week === todayDay),
+    ...todayMakeupSlots,
+  ].sort((a, b) => {
       const [ah, am] = a.start_time.split(':').map(Number);
       const [bh, bm] = b.start_time.split(':').map(Number);
-      return ah * 60 + am - (bh * 60 + bm);
+      return (ah * 60 + am || 0) - (bh * 60 + bm || 0);
     });
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const activeSlot = todaySlots.find((slot) => {
@@ -1083,6 +1113,7 @@ export default function StudentHub({
           isGuest={!user}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
+          upcomingMakeup={upcomingMakeup}
         />
       )}
       {activeTab === 'Timetable' && (
@@ -1101,6 +1132,7 @@ export default function StudentHub({
           onRestoreRoutineGroup={(courseCode) => applyRoutineOption('restore', courseCode)}
           onResetRoutine={resetRoutine}
           openAddSignal={openAddSignal}
+          makeupClasses={visibleMakeup}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
         />

@@ -752,3 +752,163 @@ crRoutes.delete('/api/studenthub/cr/exams', async (c) => {
     if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true });
 });
+
+// ─── Makeup classes ───
+// One-time extra class on a specific date, added by the section CR
+// (owner: any section). Past rows are never auto-deleted; the CR
+// list greys them and only the CR deletes. Students receive upcoming
+// rows merged into the schedule response (routines.ts) and filter by
+// their local date, so a past makeup disappears from Home/Timetable
+// by itself.
+function parseMakeupBody(body: any) {
+    const target = parseTarget(body);
+    const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
+    const date = norm(body?.date);
+    const start = body?.start ?? body?.start_time ?? body?.startTime;
+    const end = body?.end ?? body?.end_time ?? body?.endTime;
+    if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return null;
+    if (!validTime(start) || !validTime(end) || end <= start) return null;
+    return {
+        target,
+        courseCode,
+        date,
+        start: start as string,
+        end: end as string,
+        room: norm(body?.room)?.slice(0, 60) ?? '',
+        teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
+    };
+}
+
+function makeupRow(row: any) {
+    return {
+        id: String(row.id),
+        program: String(row.program).toUpperCase(),
+        semester: Number(row.semester),
+        section: row.section ?? null,
+        courseCode: String(row.course_code ?? '').toUpperCase(),
+        courseName: row.course_name ?? row.course_code ?? '',
+        date: String(row.date ?? ''),
+        start: String(row.start_time ?? ''),
+        end: String(row.end_time ?? ''),
+        room: row.room ?? '',
+        teacher: row.teacher ?? '',
+    };
+}
+
+async function loadMakeup(c: any, id: string) {
+    await ensureCrTables(c.env.gpa_db);
+    const row = await c.env.gpa_db
+        .prepare('SELECT * FROM makeup_classes WHERE id = ?')
+        .bind(id)
+        .first()
+        .catch(() => null);
+    if (!row) return null;
+    return {
+        row,
+        target: {
+            program: String(row.program).toUpperCase(),
+            semester: Number(row.semester),
+            section: row.section ?? null,
+        } as Target,
+    };
+}
+
+crRoutes.get('/api/studenthub/cr/makeup', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const target = parseTarget({
+        program: c.req.query('program'),
+        semester: c.req.query('semester'),
+        section: c.req.query('section'),
+    });
+    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    await ensureCrTables(c.env.gpa_db);
+    const rows = await c.env.gpa_db
+        .prepare(
+            `SELECT m.*, p.name AS course_name
+             FROM makeup_classes m
+             LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(m.course_code)
+             WHERE UPPER(m.program) = ? AND m.semester = ?
+             ORDER BY m.date ASC, m.start_time ASC`,
+        )
+        .bind(target.program, target.semester)
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    const canon = canonSection(target.section, target.semester);
+    const makeupClasses = (rows.results as any[])
+        .filter((row) => canonSection(row.section, target.semester) === canon)
+        .map(makeupRow);
+    return c.json({ makeupClasses });
+});
+
+crRoutes.post('/api/studenthub/cr/makeup', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const makeup = parseMakeupBody(await c.req.json().catch(() => ({})));
+    if (!makeup) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
+    if (!(await authorize(c, makeup.target))) return c.json({ error: 'Forbidden' }, 403);
+    if (!(await presetCourse(c, makeup.courseCode))) {
+        const known = await c.env.gpa_db
+            .prepare('SELECT id FROM routine_slots WHERE UPPER(course_code) = ? LIMIT 1')
+            .bind(makeup.courseCode)
+            .first()
+            .catch(() => null);
+        if (!known) return c.json({ error: 'Unknown course code.' }, 400);
+    }
+    await ensureCrTables(c.env.gpa_db);
+    const id = crypto.randomUUID();
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO makeup_classes
+             (id, program, semester, section, course_code, date, start_time, end_time, room, teacher, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+            id, makeup.target.program, makeup.target.semester,
+            canonSection(makeup.target.section, makeup.target.semester),
+            makeup.courseCode, makeup.date, makeup.start, makeup.end,
+            makeup.room, makeup.teacher, user.id, new Date().toISOString(),
+        )
+        .run();
+    return c.json({ ok: true, id }, 201);
+});
+
+crRoutes.put('/api/studenthub/cr/makeup/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadMakeup(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    const body = await c.req.json().catch(() => ({}));
+    const makeup = parseMakeupBody({ ...existing.target, ...body });
+    if (!makeup) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
+    if (!(await authorize(c, makeup.target))) return c.json({ error: 'Forbidden' }, 403);
+    await c.env.gpa_db
+        .prepare(
+            `UPDATE makeup_classes SET program = ?, semester = ?, section = ?,
+               course_code = ?, date = ?, start_time = ?, end_time = ?, room = ?, teacher = ?
+             WHERE id = ?`,
+        )
+        .bind(
+            makeup.target.program, makeup.target.semester,
+            canonSection(makeup.target.section, makeup.target.semester),
+            makeup.courseCode, makeup.date, makeup.start, makeup.end,
+            makeup.room, makeup.teacher, id,
+        )
+        .run();
+    return c.json({ ok: true });
+});
+
+crRoutes.delete('/api/studenthub/cr/makeup/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadMakeup(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    await c.env.gpa_db.prepare('DELETE FROM makeup_classes WHERE id = ?').bind(id).run();
+    return c.json({ ok: true });
+});

@@ -4,6 +4,7 @@ import type {
   RoutineSectionChoice,
   SavedAcademicProfile,
   StudentHubAvailability,
+  MakeupClass,
   StudentHubSchedule,
   StudentHubTab,
 } from '@/types/studentHub';
@@ -422,6 +423,7 @@ export async function fetchStudentHubSchedule(
     sectionChoices: normalizeSectionChoices(result.sectionChoices),
     needsSection: result.needsSection ?? false,
     hasOverrides: result.hasOverrides ?? false,
+    makeupClasses: Array.isArray(result.makeupClasses) ? result.makeupClasses : [],
   };
 }
 
@@ -780,3 +782,36 @@ export const updateCrExam = (input: CrExamInput) =>
   crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save exam');
 export const deleteCrExam = (input: { program: string; semester: number; section: string | null; courseCode: string; date: string }) =>
   crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'DELETE', body: JSON.stringify(input) }, 'Unable to delete exam');
+
+export type { MakeupClass } from '@/types/studentHub';
+export interface MakeupInput {
+  program: string; semester: number; section: string | null;
+  courseCode: string; date: string; start: string; end: string;
+  room: string; teacher: string;
+}
+export async function fetchCrMakeup(target: { program: string; semester: number; section: string | null }): Promise<MakeupClass[]> {
+  const query = new URLSearchParams({ program: target.program, semester: String(target.semester) });
+  if (target.section) query.set('section', target.section);
+  const data = await crRequest<{ makeupClasses?: MakeupClass[] }>(
+    `/api/studenthub/cr/makeup?${query.toString()}`, {}, 'Unable to load makeup classes',
+  );
+  return (Array.isArray(data.makeupClasses) ? data.makeupClasses : []).map((m) => ({
+    id: String(m?.id ?? ''),
+    program: String(m?.program ?? target.program),
+    semester: Number(m?.semester ?? target.semester),
+    section: m?.section ?? target.section,
+    courseCode: String(m?.courseCode ?? ''),
+    courseName: String(m?.courseName ?? m?.courseCode ?? ''),
+    date: String(m?.date ?? ''),
+    start: String(m?.start ?? ''),
+    end: String(m?.end ?? ''),
+    room: String(m?.room ?? ''),
+    teacher: String(m?.teacher ?? ''),
+  }));
+}
+export const createCrMakeup = (input: MakeupInput) =>
+  crRequest<{ ok: boolean; id: string }>('/api/studenthub/cr/makeup', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add makeup class');
+export const updateCrMakeup = (id: string, input: MakeupInput) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/makeup/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save makeup class');
+export const deleteCrMakeup = (id: string) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/makeup/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Unable to delete makeup class');

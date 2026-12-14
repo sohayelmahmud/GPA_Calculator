@@ -72,6 +72,23 @@ export interface RoutineSlot {
   teacher_name: string;
   slot_type: string;
   course?: ScheduleCourse;
+  // One-time makeup class merged into today's list (tagged in UI).
+  makeup?: boolean;
+  makeupDate?: string;
+}
+
+export interface MakeupClass {
+  id: string;
+  program: string;
+  semester: number;
+  section: string | null;
+  courseCode: string;
+  courseName: string;
+  date: string;
+  start: string;
+  end: string;
+  room: string;
+  teacher: string;
 }
 
 export interface StudentHubSchedule {
@@ -83,6 +100,7 @@ export interface StudentHubSchedule {
   sectionChoices?: RoutineSectionChoice[];
   needsSection?: boolean;
   hasOverrides?: boolean;
+  makeupClasses?: MakeupClass[];
 }
 
 export interface StudentHubAvailability {

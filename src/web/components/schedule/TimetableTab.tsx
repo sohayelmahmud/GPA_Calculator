@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 import type {
   ActiveRoutineGroup,
+  MakeupClass,
   RoutineOptionGroup,
   RoutineSlot,
   StudentHubSchedule,
@@ -9,6 +10,7 @@ import type {
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
+import { localDateString } from '@shared/makeup';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -25,7 +27,7 @@ function getCurrentWeekDates(referenceDate: Date, weekDays: readonly string[]) {
   return weekDays.map((day, index) => {
     const date = new Date(monday);
     date.setDate(monday.getDate() + index);
-    return { day, dayNumber: date.getDate(), isToday: index === mondayIndex };
+    return { day, dayNumber: date.getDate(), isToday: index === mondayIndex, date: localDateString(date) };
   });
 }
 
@@ -184,6 +186,7 @@ export default function TimetableTab({
   onRestoreRoutineGroup,
   onResetRoutine,
   openAddSignal,
+  makeupClasses = [],
   needsSectionGuide = false,
   onSetSection,
 }: {
@@ -201,6 +204,7 @@ export default function TimetableTab({
   onRestoreRoutineGroup: (courseCode: string) => Promise<void>;
   onResetRoutine: () => Promise<void>;
   openAddSignal?: number;
+  makeupClasses?: MakeupClass[];
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
@@ -230,9 +234,30 @@ export default function TimetableTab({
     () => getCurrentWeekDates(weekReference, studentHubWeekDays),
     [weekReference],
   );
-  const selectedSlots = schedule.slots
-    .filter((slot) => slot.day_of_week === selectedDay)
-    .sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
+  // Makeup sits inside its weekday, sorted by time, but only in the
+  // week its exact date falls in — this page shows the current week,
+  // so a makeup three weeks away must not look like this Saturday.
+  const selectedDate = weekDays.find((item) => item.day === selectedDay)?.date;
+  const selectedMakeup: RoutineSlot[] = makeupClasses
+    .filter((makeup) => makeup.date === selectedDate)
+    .map((makeup) => ({
+      id: `makeup:${makeup.id}`,
+      section: makeup.section,
+      course_code: makeup.courseCode,
+      day_of_week: selectedDay as RoutineSlot['day_of_week'],
+      start_time: makeup.start,
+      end_time: makeup.end,
+      room: makeup.room,
+      teacher_name: makeup.teacher,
+      slot_type: '',
+      course: { code: makeup.courseCode, name: makeup.courseName, credits: 0, has_lab: false },
+      makeup: true,
+      makeupDate: makeup.date,
+    }));
+  const selectedSlots = [
+    ...schedule.slots.filter((slot) => slot.day_of_week === selectedDay),
+    ...selectedMakeup,
+  ].sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
   const matchingCourses = searchCourses(availableCourses, search, 100);
   const currentCourse = availableCourses.find((course) => course.code === selectedCourse);
@@ -529,7 +554,7 @@ export default function TimetableTab({
         <Skeleton rows={4} />
       ) : scheduleError ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{scheduleError}</p>
-      ) : !schedule.slots.length ? (
+      ) : !schedule.slots.length && !selectedSlots.length ? (
         <Card compact dense>
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="calendar" className="h-5 w-5" />
@@ -564,7 +589,12 @@ export default function TimetableTab({
               </div>
               <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-md ${slotAccentBars[index % slotAccentBars.length]}`} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#172235]">{slot.course_code} - {getCourseName(slot, schedule)}</p>
+                <p className="truncate text-xs font-semibold text-[#172235]">
+                  {slot.course_code} - {getCourseName(slot, schedule)}
+                  {slot.makeup && (
+                    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">MAKEUP</span>
+                  )}
+                </p>
                 <p className="mt-0.5 truncate text-[11px] text-[#667085]">
                   {slot.slot_type ? (
                     <span className="font-semibold text-[#16336d]">
@@ -575,6 +605,12 @@ export default function TimetableTab({
                   {slot.room ? <span className="font-semibold text-[#16336d]">{slot.room}</span> : null}
                   {slot.room && slot.teacher_name ? ' · ' : ''}
                   {slot.teacher_name || ''}
+                  {slot.makeup && slot.makeupDate ? (
+                    <span className="font-semibold text-amber-700">
+                      {(slot.room || slot.teacher_name) ? ' · ' : ''}
+                      {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${slot.makeupDate}T12:00:00`))} only
+                    </span>
+                  ) : null}
                 </p>
               </div>
             </div>

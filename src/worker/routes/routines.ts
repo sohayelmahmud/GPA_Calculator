@@ -5,6 +5,7 @@ import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
 import { canonSection } from '../../shared/crSections';
+import { ensureCrTables } from '../cr';
 
 export const routineRoutes = new Hono<AppContext>();
 
@@ -717,10 +718,48 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                     a.start_time.localeCompare(b.start_time),
             );
 
+    // Makeup classes for this section, merged into the schedule so
+    // Home/Timetable need no extra request. Server keeps a 1-day
+    // grace window; the client filters by its local date, so past
+    // makeup vanishes from student views but stays for the CR.
+    let makeupClasses: unknown[] = [];
+    if (!needsSection && selectedChoice) {
+        await ensureCrTables(c.env.gpa_db);
+        const canon = canonSection(selectedChoice.section_code, semester);
+        const rows = await c.env.gpa_db
+            .prepare(
+                `SELECT m.*, p.name AS course_name
+                 FROM makeup_classes m
+                 LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(m.course_code)
+                 WHERE UPPER(m.program) = ? AND m.semester = ?
+                   AND m.date >= date('now', '-1 day')
+                 ORDER BY m.date ASC, m.start_time ASC`,
+            )
+            .bind(program, semester)
+            .all()
+            .catch(() => ({ results: [] as any[] }));
+        makeupClasses = (rows.results as any[])
+            .filter((row) => canonSection(row.section, semester) === canon)
+            .map((row) => ({
+                id: String(row.id),
+                program,
+                semester,
+                section: row.section ?? null,
+                courseCode: String(row.course_code ?? '').toUpperCase(),
+                courseName: row.course_name ?? row.course_code ?? '',
+                date: String(row.date ?? ''),
+                start: String(row.start_time ?? ''),
+                end: String(row.end_time ?? ''),
+                room: row.room ?? '',
+                teacher: row.teacher ?? '',
+            }));
+    }
+
     return c.json({
         term: effectiveTerm,
         courses: [...courses.values()],
         slots,
+        makeupClasses,
         options,
         groups,
         sectionChoices,
