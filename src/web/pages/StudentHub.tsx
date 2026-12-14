@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { tabHistoryMode } from '@shared/backNavigation';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
@@ -13,6 +14,7 @@ import OnboardingTour from '@/components/onboarding/OnboardingTour';
 import TimetableTab from '@/components/schedule/TimetableTab';
 import TodayTab from '@/components/schedule/TodayTab';
 import YouTab from '@/components/you/YouTab';
+import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
   APP_INSTALLED_KEY,
@@ -108,6 +110,7 @@ export default function StudentHub({
   onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
 }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const routeState = location.state && typeof location.state === 'object'
     ? location.state as Record<string, unknown>
     : {};
@@ -122,6 +125,49 @@ export default function StudentHub({
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
   useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
+
+  // Phone back-button rules: Home (Today) is the bottom of the
+  // history stack, at most one navbar page sits above it, subpages
+  // push on top of their parent. Back from a subpage returns to its
+  // parent, back from a navbar page returns Home, back from Home
+  // exits the app. See src/shared/backNavigation.ts.
+  const seededRef = useRef(false);
+  useEffect(() => {
+    if (seededRef.current) return;
+    seededRef.current = true;
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0 || routeState.seeded) return;
+    const initialTab = isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today';
+    const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
+    if (initialTab === 'Today' && !hasSubpage) return;
+    navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
+    if (initialTab !== 'Today') {
+      navigate('/', { state: { activeTab: initialTab, seeded: true } });
+    }
+    if (hasSubpage) {
+      navigate('/', { state: { ...routeState, activeTab: initialTab, seeded: true } });
+    }
+    // Runs once on mount to shape the initial history stack.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Back/forward: the history entry carries the tab to show.
+  useEffect(() => {
+    if (isStudentHubTab(requestedTab) && requestedTab !== activeTab) {
+      setActiveTab(requestedTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
+  const selectTab = (tab: StudentHubTab) => {
+    const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
+    if (tab === activeTab) {
+      if (subpageOpen) navigate(-1);
+      return;
+    }
+    const mode = tabHistoryMode(activeTab, tab);
+    if (mode === 'back') { navigate(-1); return; }
+    navigate('/', { replace: mode === 'replace', state: { activeTab: tab, seeded: true } });
+    setActiveTab(tab);
+  };
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
     () => getStoredFlag(INSTALL_DISMISSED_KEY),
@@ -196,13 +242,19 @@ export default function StudentHub({
   }, [user]);
 
   // Phone back should close the paper viewer, not exit the app.
+  const paperTrapRef = useRef(false);
   useEffect(() => {
     if (!openPaper) return;
     window.history.pushState({ paperViewer: true }, '');
-    const onPop = () => setOpenPaper(null);
+    paperTrapRef.current = true;
+    const onPop = () => { paperTrapRef.current = false; setOpenPaper(null); };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [openPaper]);
+  const closePaper = () => {
+    if (paperTrapRef.current) window.history.back();
+    else setOpenPaper(null);
+  };
   const [navigationError, setNavigationError] = useState('');
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -503,7 +555,7 @@ export default function StudentHub({
   }, []);
 
   useEffect(() => {
-    if (activeTab !== 'Papers' && activeTab !== 'Tasks' && !navigationTabs.includes(activeTab)) setActiveTab('Today');
+    if (activeTab !== 'Papers' && activeTab !== 'Tasks' && !navigationTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
@@ -858,7 +910,7 @@ export default function StudentHub({
       const savedTabs = saveStudentHubTabs(tabs);
       setNavigationTabs(savedTabs);
       setNavigationError('');
-      if (!savedTabs.includes(activeTab)) setActiveTab('Today');
+      if (!savedTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
     } catch (error) {
       console.error('Unable to save customized navigation tabs:', error);
       setNavigationError('Could not save your tab preferences on this device.');
@@ -921,7 +973,7 @@ export default function StudentHub({
     ? { program: currentProgram, semester: currentSemester, section: currentSection ?? null }
     : null;
   const openSectionSetup = () => {
-    setActiveTab('You');
+    selectTab('You');
     setEditingAcademicProfile(true);
     setOpenProgramPickerSignal((n) => n + 1);
   };
@@ -943,6 +995,7 @@ export default function StudentHub({
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} />
+      <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
       {activeTab === 'Today' && (
         <TodayTab
           greeting={greeting}
@@ -978,14 +1031,14 @@ export default function StudentHub({
               .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
-            setActiveTab('Papers');
+            selectTab('Papers');
           }}
-          onOpenPapersPage={() => { setOpenPaperCourse(null); setActiveTab('Papers'); }}
+          onOpenPapersPage={() => { setOpenPaperCourse(null); selectTab('Papers'); }}
           paperCount={papers.length}
           showPapersCard={!navigationTabs.includes('Papers')}
-          onOpenTimetable={() => setActiveTab('Timetable')}
+          onOpenTimetable={() => selectTab('Timetable')}
           tasks={tasks}
-          onOpenTasks={() => setActiveTab('Tasks')}
+          onOpenTasks={() => selectTab('Tasks')}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
           needsSectionGuide={needsSectionGuide}
@@ -1095,8 +1148,8 @@ export default function StudentHub({
           }}
         />
       )}
-      {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => setActiveTab('Tasks')} />}
-      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={() => setOpenPaper(null)} />}
+      {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => selectTab('Tasks')} />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}
@@ -1116,7 +1169,7 @@ export default function StudentHub({
           hiddenCourseCodes={hiddenCourseCodes}
           onHideCourse={(courseCode) => changeHiddenCourse(courseCode, true)}
           onUnhideCourse={(courseCode) => changeHiddenCourse(courseCode, false)}
-          onAddCourse={() => { setActiveTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
+          onAddCourse={() => { selectTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
           navigationTabs={navigationTabs}
           navigationError={navigationError}
           onNavigationTabsChange={updateNavigationTabs}
@@ -1178,12 +1231,13 @@ export default function StudentHub({
           onSetSection={openSectionSetup}
         />
       )}
+      </ErrorBoundary>
       {!isYouSubpage && (
         <BottomNavBar
           activeTab={activeTab}
           visibleTabs={navigationTabs}
           userName={user?.name}
-          onTabSelect={setActiveTab}
+          onTabSelect={selectTab}
         />
       )}
     </div>

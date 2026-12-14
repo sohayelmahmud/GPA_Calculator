@@ -385,16 +385,16 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
                 program: target.program,
                 semester: target.semester,
                 section: target.section,
-                courseCode: String(row.course_code).toUpperCase(),
+                courseCode: String(row.course_code ?? '').toUpperCase(),
                 courseName: row.course_name ?? row.course_title ?? row.course_code,
-                day: String(row.day).slice(0, 3),
-                start: row.from_time,
-                end: row.to_time,
+                day: String(row.day ?? '').slice(0, 3),
+                start: String(row.from_time ?? ''),
+                end: String(row.to_time ?? ''),
                 room: row.room ?? '',
                 teacher: (String(row.slot_type).toLowerCase().includes('lab')
                     ? row.lab_instructor || row.theory_instructor
                     : row.theory_instructor) ?? '',
-                type: String(row.slot_type).toLowerCase().includes('lab') ? 'Lab' : 'Lecture',
+                type: String(row.slot_type ?? '').toLowerCase().includes('lab') ? 'Lab' : String(row.slot_type ?? '').toLowerCase().includes('hybrid') ? 'Hybrid' : 'Lecture',
             };
             slots.set(slot.id, slot);
             tuples.add(tupleOf({
@@ -409,14 +409,14 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
             program: target.program,
             semester: target.semester,
             section: row.section ?? target.section,
-            courseCode: String(row.course_code).toUpperCase(),
+            courseCode: String(row.course_code ?? '').toUpperCase(),
             courseName: row.course_name ?? row.course_code,
             day: String(row.day_of_week).slice(0, 3),
             start: row.start_time,
             end: row.end_time,
             room: row.room ?? '',
             teacher: row.teacher_name ?? '',
-            type: String(row.slot_type).toLowerCase().includes('lab') ? 'Lab' : 'Lecture',
+            type: String(row.slot_type ?? '').toLowerCase().includes('lab') ? 'Lab' : String(row.slot_type ?? '').toLowerCase().includes('hybrid') ? 'Hybrid' : 'Lecture',
         };
         if (slots.has(slot.id)) continue;
         const tuple = tupleOf({

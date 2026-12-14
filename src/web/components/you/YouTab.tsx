@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
@@ -15,6 +15,8 @@ import TeacherInfoPage from './TeacherInfoPage';
 import { CrExamsPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
+import OverlayPicker from '../shared/OverlayPicker';
+import ErrorBoundary from '../shared/ErrorBoundary';
 
 function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -28,35 +30,12 @@ function isMobilePhoneDevice(): boolean {
   return /Android|iPhone|iPod/i.test(navigator.userAgent);
 }
 
-function Picker({ label, value, placeholder, options, onChange, openSignal = 0 }: {
+function Picker(props: {
   label: string; value: string; placeholder: string;
   options: Array<{ value: string; label: string }>; onChange: (v: string) => void;
   openSignal?: number;
 }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => { if (openSignal > 0) setOpen(true); }, [openSignal]);
-  const selected = options.find((o) => o.value === value);
-  return (
-    <div className="block text-xs font-medium text-[#5e6876]">
-      {label}
-      <button type="button" onClick={() => setOpen(!open)}
-        className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]">
-        <span>{selected?.label ?? placeholder}</span>
-        <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition ${open ? '-rotate-90' : 'rotate-90'}`} />
-      </button>
-      {open && (
-        <div className="mt-1.5 max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white/70 p-2">
-          {options.map((o) => (
-            <button key={o.value} type="button" onClick={() => { onChange(o.value); setOpen(false); }}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${o.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}>
-              {o.label}
-              {o.value === value && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4"><path d="M20 6L9 17l-5-5" /></svg>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+  return <OverlayPicker {...props} />;
 }
 
 export default function YouTab({
@@ -165,7 +144,6 @@ export default function YouTab({
   onSetSection?: () => void;
 }) {
   const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
-  const [crPage, setCrPage] = useState<'timetable' | 'exams' | 'apply' | null>(null);
   const [crMessage, setCrMessage] = useState('');
   const [crApplying, setCrApplying] = useState(false);
   const [crApplyError, setCrApplyError] = useState('');
@@ -182,6 +160,21 @@ export default function YouTab({
     requestedSubpage === 'teachers' || requestedSubpage === 'courses' || requestedSubpage === 'settings'
       ? requestedSubpage
       : null;
+  // CR pages are history subpages: phone back returns to profile.
+  const requestedCrPage = routeState.studentHubCrPage;
+  const crPage = requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'apply'
+    ? requestedCrPage
+    : null;
+  const openCrPage = (page: 'timetable' | 'exams' | 'apply') => {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubCrPage: page },
+    });
+  };
+  const closeCrPage = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate('/', { replace: true, state: { activeTab: 'You' } });
+  };
   const requestedSettingsPage = routeState.studentHubSettingsPage;
   const initialSettingsPage: SettingsPage =
     requestedSettingsPage === 'gradeScale'
@@ -263,33 +256,37 @@ export default function YouTab({
         resetGradeScale={resetGradeScale}
         initialPage={initialSettingsPage}
         onLogout={onLogout}
-        onBack={() => navigate('/', { replace: true, state: { activeTab: 'You' } })}
+        onBack={closeCrPage}
       />
     );
   }
 
   if (crPage === 'timetable') {
     return (
+      <ErrorBoundary onBack={closeCrPage} resetKey="cr-timetable">
       <CrTimetablePage
         crSections={crSections}
         isOwner={isOwner}
         profileTarget={profileTarget}
         courseCodes={courseCodes}
-        onBack={() => setCrPage(null)}
+        onBack={closeCrPage}
         onChanged={() => onCrTimetableChanged?.()}
       />
+      </ErrorBoundary>
     );
   }
   if (crPage === 'exams') {
     return (
+      <ErrorBoundary onBack={closeCrPage} resetKey="cr-exams">
       <CrExamsPage
         crSections={crSections}
         isOwner={isOwner}
         profileTarget={profileTarget}
         courseCodes={courseCodes}
-        onBack={() => setCrPage(null)}
+        onBack={closeCrPage}
         onChanged={() => onCrExamsChanged?.()}
       />
+      </ErrorBoundary>
     );
   }
 
@@ -336,7 +333,7 @@ export default function YouTab({
       setCrMessage('');
       crShots.forEach((s) => URL.revokeObjectURL(s.url));
       setCrShots([]);
-      setCrPage(null);
+      closeCrPage();
     } catch (applyError) {
       setCrApplyError(applyError instanceof Error ? applyError.message : 'Unable to send CR application');
     } finally {
@@ -351,7 +348,7 @@ export default function YouTab({
     return (
       <div>
         <header className="mb-5 flex items-center gap-3">
-          <button type="button" onClick={() => setCrPage(null)} aria-label="Back"
+          <button type="button" onClick={closeCrPage} aria-label="Back"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] transition hover:bg-[#dce4f2]">
             <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
               <path d="M15 5l-7 7 7 7" />
@@ -591,7 +588,7 @@ export default function YouTab({
             <button
               key={row.page}
               type="button"
-              onClick={() => setCrPage(row.page)}
+              onClick={() => openCrPage(row.page)}
               className="flex w-full items-center gap-3 rounded-[22px] border border-[#e7e8e3] bg-white p-3.5 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
             >
               <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${row.tone}`}>
@@ -633,7 +630,7 @@ export default function YouTab({
           ) : (
             <button
               type="button"
-              onClick={() => setCrPage('apply')}
+              onClick={() => openCrPage('apply')}
               className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958]"
             >
               Apply to be CR

@@ -344,3 +344,7 @@ html[data-mode="dark"] .app-popup, html[data-theme="glass"][data-mode="dark"] .a
 html[data-theme="glass"][data-mode="dark"] .app-popup { background-color: #182233 !important; }
 html[data-mode="dark"] .app-popup [class*="text-[#172235]"] { color: #e6ebf2 !important; }
 html[data-mode="dark"] .app-popup [class*="text-[#667085]"] { color: #9aa6b8 !important; }
+
+/* Picker overlay: always solid, never frosted/translucent */
+.picker-overlay { background-color: #ffffff !important; }
+html[data-mode="dark"] .picker-overlay { background-color: #1a2130 !important; }

@@ -8,6 +8,7 @@ import {
 } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
+import OverlayPicker from '../shared/OverlayPicker';
 import { TaskEntry, taskGroups } from './TasksCard';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
@@ -268,21 +269,16 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
               />
             ) : draft.scope === 'section' && draft.target && (
               crSections.length > 1 && !editing ? (
-                <label className="block text-xs font-medium text-[#5e6876]">
-                  Section
-                  <select
-                    value={crSectionLabel(draft.target)}
-                    onChange={(e) => {
-                      const next = crSections.find((entry) => crSectionLabel(entry) === e.target.value);
-                      if (next) setDraft({ ...draft, target: { program: next.program, semester: next.semester, section: next.section } });
-                    }}
-                    className="mt-1.5 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]"
-                  >
-                    {crSections.map((entry) => (
-                      <option key={crSectionLabel(entry)} value={crSectionLabel(entry)}>{crSectionLabel(entry)}</option>
-                    ))}
-                  </select>
-                </label>
+                <OverlayPicker
+                  label="Section"
+                  placeholder="Select section"
+                  value={crSectionLabel(draft.target)}
+                  options={crSections.map((entry) => ({ value: crSectionLabel(entry), label: crSectionLabel(entry) }))}
+                  onChange={(value) => {
+                    const next = crSections.find((entry) => crSectionLabel(entry) === value);
+                    if (next) setDraft({ ...draft, target: { program: next.program, semester: next.semester, section: next.section } });
+                  }}
+                />
               ) : (
                 <p className="text-xs font-semibold text-[#16336d]">For {crSectionLabel(draft.target)}</p>
               )

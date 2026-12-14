@@ -546,8 +546,9 @@ export async function updateAcademicProfile(profile: AcademicProfile): Promise<A
 }
 
 export function formatStudentHubTime(value: string): string {
-  const [hours, minutes] = value.split(':').map(Number);
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return value;
+  const text = typeof value === 'string' ? value : String(value ?? '');
+  const [hours, minutes] = text.split(':').map(Number);
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) return text;
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
     new Date(2000, 0, 1, hours, minutes),
   );
@@ -719,7 +720,22 @@ export async function fetchCrSlots(target: { program: string; semester: number; 
   const data = await crRequest<{ slots?: CrSlot[] }>(
     `/api/studenthub/cr/slots?${query.toString()}`, {}, 'Unable to load section timetable',
   );
-  return data.slots ?? [];
+  // Normalize defensively: one malformed slot row must never blank
+  // the whole page.
+  return (Array.isArray(data.slots) ? data.slots : []).map((slot) => ({
+    id: String(slot?.id ?? ''),
+    program: String(slot?.program ?? target.program),
+    semester: Number(slot?.semester ?? target.semester),
+    section: slot?.section ?? target.section,
+    courseCode: String(slot?.courseCode ?? ''),
+    courseName: String(slot?.courseName ?? slot?.courseCode ?? ''),
+    day: String(slot?.day ?? ''),
+    start: String(slot?.start ?? ''),
+    end: String(slot?.end ?? ''),
+    room: String(slot?.room ?? ''),
+    teacher: String(slot?.teacher ?? ''),
+    type: String(slot?.type ?? 'Lecture'),
+  }));
 }
 export const createCrSlot = (input: CrSlotInput) =>
   crRequest<{ ok: boolean; id: string }>('/api/studenthub/cr/slots', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add class');

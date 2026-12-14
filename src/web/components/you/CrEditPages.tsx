@@ -17,6 +17,7 @@ import {
 } from '@/lib/studentHubApi';
 import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
+import OverlayPicker from '../shared/OverlayPicker';
 
 export interface CrProfileTarget {
   program: string | null;
@@ -83,20 +84,13 @@ function SectionPicker({ props, options, target, onChange, onOwnerChange }: {
     return <p className="text-xs font-semibold text-[#16336d]">{crSectionLabel(target)}</p>;
   }
   return (
-    <label className={labelClass}>
-      Section
-      <select
-        value={crSectionLabel(target)}
-        onChange={(event) => onChange(event.target.value)}
-        className={`${inputClass} mt-1.5`}
-      >
-        {options.map((option) => (
-          <option key={crSectionLabel(option)} value={crSectionLabel(option)}>
-            {crSectionLabel(option)}
-          </option>
-        ))}
-      </select>
-    </label>
+    <OverlayPicker
+      label="Section"
+      placeholder="Select section"
+      value={crSectionLabel(target)}
+      options={options.map((option) => ({ value: crSectionLabel(option), label: crSectionLabel(option) }))}
+      onChange={onChange}
+    />
   );
 }
 
@@ -237,20 +231,20 @@ export function CrTimetablePage(props: PageProps) {
               </datalist>
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <label className={labelClass}>
-                Day
-                <select value={draft.day} onChange={(event) => setDraft({ ...draft, day: event.target.value })} className={`${inputClass} mt-1.5`}>
-                  {DAYS.map((day) => <option key={day} value={day}>{day}</option>)}
-                </select>
-              </label>
-              <label className={labelClass}>
-                Type
-                <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value })} className={`${inputClass} mt-1.5`}>
-                  <option value="Lecture">Lecture</option>
-                  <option value="Hybrid">Hybrid</option>
-                  <option value="Lab">Lab</option>
-                </select>
-              </label>
+              <OverlayPicker
+                label="Day"
+                placeholder="Select day"
+                value={draft.day}
+                options={DAYS.map((day) => ({ value: day, label: day }))}
+                onChange={(day) => setDraft({ ...draft, day })}
+              />
+              <OverlayPicker
+                label="Type"
+                placeholder="Select type"
+                value={draft.type}
+                options={['Lecture', 'Hybrid', 'Lab'].map((type) => ({ value: type, label: type }))}
+                onChange={(type) => setDraft({ ...draft, type })}
+              />
               <label className={labelClass}>
                 Start
                 <input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5`} />

@@ -1,56 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchStudentHubAvailability } from '@/lib/studentHubApi';
 import type { RoutineSectionChoice } from '@/types/studentHub';
-import { Icon } from '../shared';
+import OverlayPicker from './OverlayPicker';
 
 export interface SectionTargetValue {
   program: string;
   semester: number;
   section: string | null;
-}
-
-function Picker({ label, value, placeholder, options, onChange }: {
-  label: string;
-  value: string;
-  placeholder: string;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const selected = options.find((option) => option.value === value);
-  return (
-    <div className="block text-xs font-medium text-[#5e6876]">
-      {label}
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]"
-      >
-        <span>{selected?.label ?? placeholder}</span>
-        <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition ${open ? '-rotate-90' : 'rotate-90'}`} />
-      </button>
-      {open && (
-        <div className="mt-1.5 max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white/70 p-2">
-          {options.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => { onChange(option.value); setOpen(false); }}
-              className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${option.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}
-            >
-              {option.label}
-              {option.value === value && (
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-                  <path d="M20 6L9 17l-5-5" />
-                </svg>
-              )}
-            </button>
-          ))}
-          {options.length === 0 && <p className="px-3 py-2 text-xs text-[#98a2b3]">Loading…</p>}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // Program / Semester / Section pickers over the same availability data
@@ -110,7 +66,7 @@ export default function OwnerSectionPicker({ value, onChange }: {
 
   return (
     <div className="space-y-3">
-      <Picker
+      <OverlayPicker
         label="Program"
         placeholder="Select program"
         value={program}
@@ -118,7 +74,7 @@ export default function OwnerSectionPicker({ value, onChange }: {
         onChange={(next) => { setProgram(next); setSemester(null); setSection(null); setSemesters([]); setChoices([]); emittedKey.current = ''; }}
       />
       {program && (
-        <Picker
+        <OverlayPicker
           label="Semester"
           placeholder="Select semester"
           value={semester ? String(semester) : ''}
@@ -127,7 +83,7 @@ export default function OwnerSectionPicker({ value, onChange }: {
         />
       )}
       {program && semester && choices.length > 1 && (
-        <Picker
+        <OverlayPicker
           label="Section"
           placeholder="Select section"
           value={section ?? ''}
