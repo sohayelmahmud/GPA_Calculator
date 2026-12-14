@@ -130,6 +130,34 @@ function PageShell({ title, subtitle, onBack, children }: {
   );
 }
 
+// Add/edit form as a popup over the page (same pattern as the task
+// form), so tapping edit on the last entry opens the form right there
+// instead of expanding unseen at the top of the page. Backdrop tap or
+// Cancel closes. Picker overlays inside use z-[59]+, above this z-50
+// backdrop, so course/day/type pickers still overlay the popup.
+function FormPopup({ title, error, onClose, children }: {
+  title: string;
+  error: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p className="text-sm font-bold text-[#172235]">{title}</p>
+        {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+        <div className="mt-3 space-y-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 interface SlotDraft {
   id: string | null;
   courseCode: string;
@@ -223,11 +251,9 @@ export function CrTimetablePage(props: PageProps) {
   return (
     <PageShell title="Edit section timetable" subtitle="Changes apply to the whole section" onBack={props.onBack}>
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
-      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
-        <Card compact dense className="mt-3">
-          <p className="text-sm font-bold text-[#172235]">{draft.id ? 'Edit class' : 'Add class'}</p>
-          <div className="mt-3 space-y-3">
+        <FormPopup title={draft.id ? 'Edit class' : 'Add class'} error={error} onClose={() => setDraft(null)}>
             <CourseSearchPicker
               value={draft.courseCode}
               valueName={draft.courseName}
@@ -286,10 +312,9 @@ export function CrTimetablePage(props: PageProps) {
               </button>
               <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
             </div>
-          </div>
-        </Card>
+        </FormPopup>
       )}
-      {!draft && target && (
+      {target && (
         <button
           type="button"
           onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })}
@@ -429,11 +454,9 @@ export function CrExamsPage(props: PageProps) {
   return (
     <PageShell title="Edit section exams" subtitle="Changes apply to the whole section" onBack={props.onBack}>
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
-      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
-        <Card compact dense className="mt-3">
-          <p className="text-sm font-bold text-[#172235]">{draft.originalCourseCode ? 'Edit exam' : 'Add exam'}</p>
-          <div className="mt-3 space-y-3">
+        <FormPopup title={draft.originalCourseCode ? 'Edit exam' : 'Add exam'} error={error} onClose={() => setDraft(null)}>
             <CourseSearchPicker
               value={draft.courseCode}
               valueName={draft.courseName}
@@ -467,10 +490,9 @@ export function CrExamsPage(props: PageProps) {
               </button>
               <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
             </div>
-          </div>
-        </Card>
+        </FormPopup>
       )}
-      {!draft && target && (
+      {target && (
         <button
           type="button"
           onClick={() => setDraft({
