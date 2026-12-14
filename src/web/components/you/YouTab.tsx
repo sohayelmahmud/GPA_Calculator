@@ -490,7 +490,7 @@ export default function YouTab({
                   <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3">
                     <path d="M3 18h18l-1.2-9.2-4.8 3.6L12 5l-3 7.4-4.8-3.6L3 18zm0 2h18v1.5H3V20z" />
                   </svg>
-                  Global CR
+                  Owner
                 </span>
               )}
               {user && !isOwner && crSections.length > 0 && (
@@ -589,7 +589,7 @@ export default function YouTab({
           <Card compact dense>
             <p className="text-sm font-bold text-[#172235]">
               {isOwner
-                ? `Global CR${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
+                ? `Owner${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
                 : `CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`}
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
