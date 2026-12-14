@@ -319,7 +319,7 @@ html[data-theme="glass"] .task-popup { background-color: #eef2f8 !important; }
 html[data-mode="dark"] .task-popup { background-color: #141b28 !important; color: #e6ebf2; }
 html[data-theme="glass"][data-mode="dark"] .task-popup { background-color: #182233 !important; color: #e6ebf2; }
 html[data-mode="dark"] .task-popup [class*="bg-[#eef0ec]"] { background-color: #232d40 !important; }
-html[data-mode="dark"] .task-popup [class*="bg-red-100"], html[data-mode="dark"] .task-popup [class*="bg-red-50"] { background-color: rgba(228,67,50,.18) !important; }
+html[data-mode="dark"] .task-popup [class*="bg-red-100"], html[data-mode="dark"] .task-popup [class*="bg-red-50"]:not([class*="bg-red-500"]) { background-color: rgba(228,67,50,.18) !important; }
 html[data-mode="dark"] .task-popup input { background-color: #1a2130 !important; color: #e6ebf2 !important; border-color: #2a3345 !important; }
 
 /* All popups: solid opaque theme background, blurred unreadable backdrop */
@@ -408,12 +408,12 @@ html[data-mode="dark"] [class*="bg-[#f2f4f7]"],
 html[data-mode="dark"] [class*="bg-[#eaedf3]"],
 html[data-mode="dark"] [class*="bg-[#e7ebf2]"],
 html[data-mode="dark"] [class*="bg-[#f2f4f1]"] { background-color: rgba(255,255,255,.08) !important; }
-html[data-mode="dark"] [class*="bg-emerald-50"],
-html[data-mode="dark"] [class*="bg-green-50"] { background-color: rgba(16,185,129,.14) !important; border-color: rgba(16,185,129,.35) !important; }
-html[data-mode="dark"] [class*="bg-indigo-50"] { background-color: rgba(99,102,241,.16) !important; border-color: rgba(99,102,241,.38) !important; }
-html[data-mode="dark"] [class*="bg-amber-50"] { background-color: rgba(245,158,11,.14) !important; border-color: rgba(245,158,11,.35) !important; }
-html[data-mode="dark"] [class*="bg-red-50"] { background-color: rgba(228,67,50,.14) !important; border-color: rgba(228,67,50,.35) !important; }
-html[data-mode="dark"] [class*="bg-slate-50"] { background-color: rgba(255,255,255,.07) !important; border-color: rgba(255,255,255,.14) !important; }
+html[data-mode="dark"] [class*="bg-emerald-50"]:not([class*="bg-emerald-500"]),
+html[data-mode="dark"] [class*="bg-green-50"]:not([class*="bg-green-500"]) { background-color: rgba(16,185,129,.14) !important; border-color: rgba(16,185,129,.35) !important; }
+html[data-mode="dark"] [class*="bg-indigo-50"]:not([class*="bg-indigo-500"]) { background-color: rgba(99,102,241,.16) !important; border-color: rgba(99,102,241,.38) !important; }
+html[data-mode="dark"] [class*="bg-amber-50"]:not([class*="bg-amber-500"]) { background-color: rgba(245,158,11,.14) !important; border-color: rgba(245,158,11,.35) !important; }
+html[data-mode="dark"] [class*="bg-red-50"]:not([class*="bg-red-500"]) { background-color: rgba(228,67,50,.14) !important; border-color: rgba(228,67,50,.35) !important; }
+html[data-mode="dark"] [class*="bg-slate-50"]:not([class*="bg-slate-500"]) { background-color: rgba(255,255,255,.07) !important; border-color: rgba(255,255,255,.14) !important; }
 html[data-mode="dark"] [class*="text-emerald-700"],
 html[data-mode="dark"] [class*="text-emerald-800"] { color: #6ee7b7 !important; }
 html[data-mode="dark"] [class*="text-amber-700"],
@@ -436,3 +436,8 @@ html[data-mode="dark"] [class*="hover:bg-emerald-50"]:hover,
 html[data-mode="dark"] [class*="hover:bg-green-50"]:hover,
 html[data-mode="dark"] [class*="hover:bg-red-50"]:hover,
 html[data-mode="dark"] [class*="hover:bg-[#fef3f2]"]:hover { background-color: rgba(255,255,255,.08) !important; }
+
+/* Deadline marker dot: red in light, bright coral in dark (plain red-500
+   was also caught by the pale bg-red-50 dark rule above and vanished). */
+.deadline-dot { background-color: #ef4444; }
+html[data-mode="dark"] .deadline-dot { background-color: #ff7a6b !important; }

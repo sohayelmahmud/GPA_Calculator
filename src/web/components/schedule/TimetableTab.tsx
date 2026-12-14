@@ -582,7 +582,7 @@ export default function TimetableTab({
                   {date.getDate()}
                   <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
                     {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
-                    {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
+                    {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
                     {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
                   </span>
                 </button>
@@ -591,7 +591,7 @@ export default function TimetableTab({
           </div>
           <p className="mt-2 flex flex-wrap gap-3 text-[10px] font-semibold text-[#667085]">
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />Exam</span>
-            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-red-500" />Deadline</span>
+            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full deadline-dot" />Deadline</span>
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />Makeup</span>
           </p>
         </div>
@@ -616,7 +616,7 @@ export default function TimetableTab({
                 <span className="mt-1 flex h-1.5 items-center gap-0.5">
                   {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
                   {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
-                  {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
+                  {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
                   {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
                 </span>
               </button>
