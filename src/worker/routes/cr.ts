@@ -67,19 +67,27 @@ function parseSlotBody(body: any) {
     const typeRaw = norm(body?.type ?? body?.slot_type)?.toLowerCase();
     const type = typeRaw?.includes('lab') ? 'Lab' : typeRaw?.includes('hybrid') ? 'Hybrid' : typeRaw ? 'Lecture' : null;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode) || !type) return null;
-    // Hybrid classes have no fixed day/time/room: accept empty
-    // values and store '' (the columns are NOT NULL, so empty
-    // string, never null). Any day/time/room sent is dropped.
+    // Hybrid: day/time/room optional — preserve whatever was
+    // given, empty stored as '' (columns are NOT NULL). A given
+    // time needs both start and end, valid, end after start.
     const hybrid = type === 'Hybrid';
-    if (!hybrid && (!day || !validTime(start) || !validTime(end) || end <= start)) return null;
+    if (hybrid) {
+        if (dayRaw && !day) return null;
+        const hasStart = Boolean(norm(start));
+        const hasEnd = Boolean(norm(end));
+        if (hasStart !== hasEnd) return null;
+        if (hasStart && (!validTime(start) || !validTime(end) || (end as string) <= (start as string))) return null;
+    } else if (!day || !validTime(start) || !validTime(end) || end <= start) {
+        return null;
+    }
     return {
         target,
         courseCode,
-        day: hybrid ? '' : day as string,
-        start: hybrid ? '' : start as string,
-        end: hybrid ? '' : end as string,
+        day: day ?? '',
+        start: norm(start) ?? '',
+        end: norm(end) ?? '',
         type,
-        room: hybrid ? '' : norm(body?.room)?.slice(0, 60) ?? '',
+        room: norm(body?.room)?.slice(0, 60) ?? '',
         teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
     };
 }

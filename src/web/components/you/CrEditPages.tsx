@@ -169,9 +169,14 @@ export function CrTimetablePage(props: PageProps) {
   const save = async () => {
     if (!target || !draft) return;
     const hybrid = draft.type === 'Hybrid';
-    if (!draft.courseCode.trim() || (!hybrid && (!draft.day || !draft.start || !draft.end || draft.end <= draft.start))) {
+    // Hybrid: day/time/room optional, but a given time needs both
+    // start and end with end after start.
+    const timeInvalid = hybrid
+      ? Boolean(draft.start) !== Boolean(draft.end) || (Boolean(draft.start) && draft.end <= draft.start)
+      : !draft.day || !draft.start || !draft.end || draft.end <= draft.start;
+    if (!draft.courseCode.trim() || timeInvalid) {
       setError(hybrid
-        ? 'Pick a course from the search.'
+        ? 'Pick a course from the search. If you give a time, give both start and end.'
         : 'Pick a course from the search and a valid start/end time.');
       return;
     }
@@ -182,11 +187,11 @@ export function CrTimetablePage(props: PageProps) {
       semester: target.semester,
       section: target.section,
       courseCode: draft.courseCode.trim().toUpperCase(),
-      // Hybrid has no fixed day/time/room.
-      day: hybrid ? '' : draft.day,
-      start: hybrid ? '' : draft.start,
-      end: hybrid ? '' : draft.end,
-      room: hybrid ? '' : draft.room.trim(),
+      // Hybrid day/time/room are optional — keep whatever was given.
+      day: draft.day,
+      start: draft.start,
+      end: draft.end,
+      room: draft.room.trim(),
       teacher: draft.teacher.trim(),
       type: draft.type,
     };
@@ -230,11 +235,13 @@ export function CrTimetablePage(props: PageProps) {
             />
             <div className="grid grid-cols-2 gap-2">
               <OverlayPicker
-                label="Day"
+                label={draftHybrid ? 'Day (optional)' : 'Day'}
                 placeholder="Select day"
                 value={draft.day}
-                disabled={draftHybrid}
-                options={DAYS.map((day) => ({ value: day, label: day }))}
+                options={[
+                  ...(draftHybrid ? [{ value: '', label: 'No day' }] : []),
+                  ...DAYS.map((day) => ({ value: day, label: day })),
+                ]}
                 onChange={(day) => setDraft({ ...draft, day })}
               />
               <OverlayPicker
@@ -243,9 +250,9 @@ export function CrTimetablePage(props: PageProps) {
                 value={draft.type}
                 options={['Lecture', 'Hybrid', 'Lab'].map((type) => ({ value: type, label: type }))}
                 onChange={(type) => setDraft(type === 'Hybrid'
-                  // Hybrid: no day/time/room — clear and disable them.
-                  ? { ...draft, type, day: '', start: '', end: '', room: '' }
-                  // Back to Lecture/Lab: re-enable, restore defaults if cleared.
+                  // Hybrid: day/time/room become optional — keep values.
+                  ? { ...draft, type }
+                  // Back to Lecture/Lab: restore defaults if left empty.
                   : {
                       ...draft, type,
                       day: draft.day || 'Mon',
@@ -253,21 +260,21 @@ export function CrTimetablePage(props: PageProps) {
                       end: draft.end || '10:00',
                     })}
               />
-              <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
-                Start
-                <input type="time" value={draft.start} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
+              <label className={labelClass}>
+                {draftHybrid ? 'Start (optional)' : 'Start'}
+                <input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
               </label>
-              <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
-                End
-                <input type="time" value={draft.end} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
+              <label className={labelClass}>
+                {draftHybrid ? 'End (optional)' : 'End'}
+                <input type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
               </label>
             </div>
-            <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
-              Room
-              <input value={draft.room} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
+            <label className={labelClass}>
+              {draftHybrid ? 'Room (optional)' : 'Room'}
+              <input value={draft.room} onChange={(event) => setDraft({ ...draft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5`} />
             </label>
             {draftHybrid && (
-              <p className="text-[11px] text-[#667085]">Hybrid class — no fixed day, time or room.</p>
+              <p className="text-[11px] text-[#667085]">Hybrid — day, time and room are optional.</p>
             )}
             <label className={labelClass}>
               Teacher
@@ -310,17 +317,11 @@ export function CrTimetablePage(props: PageProps) {
             </div>
             <PencilButton
               label={`Edit ${slot.courseCode} class`}
-              onClick={() => setDraft(slot.type === 'Hybrid'
-                ? {
-                    id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName,
-                    day: '', start: '', end: '', room: '',
-                    teacher: slot.teacher, type: slot.type,
-                  }
-                : {
-                    id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
-                    start: slot.start, end: slot.end, room: slot.room,
-                    teacher: slot.teacher, type: slot.type,
-                  })}
+              onClick={() => setDraft({
+                id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
+                start: slot.start, end: slot.end, room: slot.room,
+                teacher: slot.teacher, type: slot.type,
+              })}
             />
             <button
               type="button"
