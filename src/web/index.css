@@ -371,7 +371,7 @@ html[data-mode="dark"] .confirm-pop button[class*="border-[#dce4f2]"] { border-c
    out-specify the Glass section[class*="bg-white"] frost rule, which was
    painting the Home ExamCard (a <section class="bg-white">) plain frosted
    navy/white and hiding the amber entirely. */
-html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(250,236,200,.66) !important; border-color: rgba(205,170,100,.5) !important; backdrop-filter: blur(24px) saturate(145%); -webkit-backdrop-filter: blur(24px) saturate(145%); }
+html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(253,246,224,.74) !important; border-color: rgba(220,190,130,.45) !important; backdrop-filter: blur(24px) saturate(118%); -webkit-backdrop-filter: blur(24px) saturate(118%); }
 html[data-mode="dark"] .exam-surface { background-color: #2a2114 !important; border-color: rgba(227,185,111,.35) !important; }
 /* Glass dark follows Classic's deep, mature golden (#2a2114): darker and
    less saturated than a bright amber, translucency/blur kept for glass. */
@@ -387,7 +387,7 @@ html[data-mode="dark"] [class*="text-[#7f5d22]"] { color: #e3b96f !important; }
    pale surface while text recoloured light = washed out. Dedicated class;
    Glass-dark/light keep their previous look. */
 .papers-subcard { background-color: #f2f6fd !important; border-color: #d7e0f2 !important; }
-html[data-theme="glass"] .papers-subcard { background-color: rgba(255,255,255,.42) !important; border-color: rgba(255,255,255,.65) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
+html[data-theme="glass"] .papers-subcard { background-color: rgba(226,238,255,.82) !important; border-color: rgba(147,178,255,.6) !important; backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%); }
 html[data-mode="dark"] .papers-subcard { background-color: #1c2739 !important; border-color: rgba(147,178,255,.28) !important; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard { background-color: rgba(26,33,48,.42) !important; border-color: rgba(255,255,255,.14) !important; }
 .papers-subcard-tile { background-color: #ffffff; color: #16336d; }
