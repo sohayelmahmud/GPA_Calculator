@@ -986,11 +986,6 @@ export default function StudentHub({
       setIsOwner(status.isOwner);
     }
   };
-  const crCourseCodes = [...new Set([
-    ...schedule.courses.map((course) => course.code.toUpperCase()),
-    ...(schedule.options ?? []).map((option) => option.courseCode.toUpperCase()),
-  ])].sort();
-
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
@@ -1219,7 +1214,6 @@ export default function StudentHub({
             semester: currentSemester ?? null,
             section: currentSection ?? null,
           }}
-          courseCodes={crCourseCodes}
           onCrTimetableChanged={() => {
             if (currentProgram && currentSemester) {
               void refreshScheduleAfterRoutineChange().catch(() => {});

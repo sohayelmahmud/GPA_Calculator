@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { AppContext } from '../types';
 import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
+import { searchCourses, type SearchableCourse } from '../../shared/courseSearch';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -181,6 +182,63 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
         await refreshOptionCount(c, previous.option_id);
     }
 }
+
+// Course search for the CR timetable/exam forms: preset_courses is
+// the catalogue (searched by code, name and aliases, so "oop" finds
+// CSC241). Courses already used by timetable slots / exam rows but
+// missing from preset_courses (e.g. MTH092) stay selectable as a
+// fallback so existing entries remain editable; preset rows always
+// win on name/aliases. Signed-in only (requireAuth covers this path).
+crRoutes.get('/api/studenthub/courses', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const q = (c.req.query('q') ?? '').trim().slice(0, 60);
+    const db = c.env.gpa_db;
+    const rows = async <T,>(sql: string): Promise<T[]> => {
+        try {
+            const result = await db.prepare(sql).all<T>();
+            return result.results ?? [];
+        } catch {
+            return [];
+        }
+    };
+    const [presetRows, slotRows, examRows] = await Promise.all([
+        rows<{ code: string; name: string; aliases: string | null }>(
+            'SELECT code, name, aliases FROM preset_courses WHERE approved = 1 ORDER BY code ASC',
+        ),
+        rows<{ code: string }>(
+            'SELECT DISTINCT course_code AS code FROM routine_slots WHERE course_code IS NOT NULL',
+        ),
+        rows<{ code: string; name: string | null }>(
+            'SELECT DISTINCT course_code AS code, course_title AS name FROM exam_slots WHERE course_code IS NOT NULL',
+        ),
+    ]);
+    const byCode = new Map<string, SearchableCourse>();
+    const add = (course: SearchableCourse) => {
+        const code = course.code?.trim().toUpperCase();
+        if (code) byCode.set(code, { ...course, code });
+    };
+    for (const course of CUI_BCS_COURSES) add(course);
+    for (const row of slotRows) if (!byCode.has(row.code.trim().toUpperCase())) add({ code: row.code, name: row.code.trim().toUpperCase() });
+    for (const row of examRows) {
+        const code = row.code.trim().toUpperCase();
+        const existing = byCode.get(code);
+        if (!existing || (row.name?.trim() && existing.name === code)) {
+            add({ code, name: row.name?.trim() || code });
+        }
+    }
+    for (const row of presetRows) {
+        let aliases: string[] = [];
+        try {
+            const parsed: unknown = row.aliases ? JSON.parse(row.aliases) : [];
+            if (Array.isArray(parsed)) aliases = parsed.filter((a): a is string => typeof a === 'string');
+        } catch { /* keep empty aliases */ }
+        add({ code: row.code, name: row.name, aliases });
+    }
+    const courses = searchCourses([...byCode.values()], q, q ? 30 : 50)
+        .map((course) => ({ code: course.code, name: course.name, aliases: course.aliases ?? [] }));
+    return c.json({ courses });
+});
 
 crRoutes.get('/api/studenthub/cr/status', async (c) => {
     const user = c.get('user');

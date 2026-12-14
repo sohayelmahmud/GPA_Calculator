@@ -709,6 +709,24 @@ export const applyForCr = async (message: string | undefined, screenshots: Blob[
   return parseJsonResponse<{ ok: boolean }>(response, 'Unable to send CR application');
 };
 
+export interface CourseSearchResult {
+  code: string; name: string; aliases: string[];
+}
+
+// Preset-course search for CR forms ("oop" -> CSC241). Signed-in only.
+export async function searchPresetCourses(q: string): Promise<CourseSearchResult[]> {
+  const data = await crRequest<{ courses?: CourseSearchResult[] }>(
+    `/api/studenthub/courses?q=${encodeURIComponent(q)}`, {}, 'Unable to search courses',
+  );
+  return (Array.isArray(data.courses) ? data.courses : [])
+    .filter((course) => course?.code)
+    .map((course) => ({
+      code: String(course.code).toUpperCase(),
+      name: String(course.name ?? course.code),
+      aliases: Array.isArray(course.aliases) ? course.aliases : [],
+    }));
+}
+
 export interface CrSlot {
   id: string; program: string; semester: number; section: string | null;
   courseCode: string; courseName: string; day: string;

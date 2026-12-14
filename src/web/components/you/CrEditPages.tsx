@@ -18,6 +18,7 @@ import {
 import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import OverlayPicker from '../shared/OverlayPicker';
+import CourseSearchPicker from '../shared/CourseSearchPicker';
 
 export interface CrProfileTarget {
   program: string | null;
@@ -29,7 +30,6 @@ interface PageProps {
   crSections: CrSection[];
   isOwner: boolean;
   profileTarget: CrProfileTarget;
-  courseCodes: string[];
   onBack: () => void;
   onChanged: () => void;
 }
@@ -133,6 +133,7 @@ function PageShell({ title, subtitle, onBack, children }: {
 interface SlotDraft {
   id: string | null;
   courseCode: string;
+  courseName: string;
   day: string;
   start: string;
   end: string;
@@ -167,7 +168,7 @@ export function CrTimetablePage(props: PageProps) {
   const save = async () => {
     if (!target || !draft) return;
     if (!draft.courseCode.trim() || !draft.start || !draft.end || draft.end <= draft.start) {
-      setError('Course code and a valid start/end time are required.');
+      setError('Pick a course from the search and a valid start/end time.');
       return;
     }
     setSaving(true);
@@ -217,19 +218,11 @@ export function CrTimetablePage(props: PageProps) {
         <Card compact dense className="mt-3">
           <p className="text-sm font-bold text-[#172235]">{draft.id ? 'Edit class' : 'Add class'}</p>
           <div className="mt-3 space-y-3">
-            <label className={labelClass}>
-              Course code
-              <input
-                value={draft.courseCode}
-                onChange={(event) => setDraft({ ...draft, courseCode: event.target.value.toUpperCase() })}
-                list="cr-course-codes"
-                placeholder="e.g. CSC241"
-                className={`${inputClass} mt-1.5`}
-              />
-              <datalist id="cr-course-codes">
-                {props.courseCodes.map((code) => <option key={code} value={code} />)}
-              </datalist>
-            </label>
+            <CourseSearchPicker
+              value={draft.courseCode}
+              valueName={draft.courseName}
+              onChange={(courseCode, courseName) => setDraft({ ...draft, courseCode, courseName })}
+            />
             <div className="grid grid-cols-2 gap-2">
               <OverlayPicker
                 label="Day"
@@ -274,7 +267,7 @@ export function CrTimetablePage(props: PageProps) {
       {!draft && target && (
         <button
           type="button"
-          onClick={() => setDraft({ id: null, courseCode: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })}
+          onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })}
           className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
         >
           Add class
@@ -298,7 +291,7 @@ export function CrTimetablePage(props: PageProps) {
             <PencilButton
               label={`Edit ${slot.courseCode} class`}
               onClick={() => setDraft({
-                id: slot.id, courseCode: slot.courseCode, day: slot.day,
+                id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
                 start: slot.start, end: slot.end, room: slot.room,
                 teacher: slot.teacher, type: slot.type,
               })}
@@ -325,6 +318,7 @@ interface ExamDraft {
   originalCourseCode: string | null;
   originalDate: string | null;
   courseCode: string;
+  courseName: string;
   date: string;
   start: string;
   end: string;
@@ -358,7 +352,7 @@ export function CrExamsPage(props: PageProps) {
   const save = async () => {
     if (!target || !draft) return;
     if (!draft.courseCode.trim() || !draft.date || !draft.start || !draft.end || draft.end <= draft.start) {
-      setError('Course code, date and a valid start/end time are required.');
+      setError('Pick a course from the search, a date and a valid start/end time.');
       return;
     }
     setSaving(true);
@@ -413,19 +407,11 @@ export function CrExamsPage(props: PageProps) {
         <Card compact dense className="mt-3">
           <p className="text-sm font-bold text-[#172235]">{draft.originalCourseCode ? 'Edit exam' : 'Add exam'}</p>
           <div className="mt-3 space-y-3">
-            <label className={labelClass}>
-              Course code
-              <input
-                value={draft.courseCode}
-                onChange={(event) => setDraft({ ...draft, courseCode: event.target.value.toUpperCase() })}
-                list="cr-exam-course-codes"
-                placeholder="e.g. CSC241"
-                className={`${inputClass} mt-1.5`}
-              />
-              <datalist id="cr-exam-course-codes">
-                {props.courseCodes.map((code) => <option key={code} value={code} />)}
-              </datalist>
-            </label>
+            <CourseSearchPicker
+              value={draft.courseCode}
+              valueName={draft.courseName}
+              onChange={(courseCode, courseName) => setDraft({ ...draft, courseCode, courseName })}
+            />
             <label className={labelClass}>
               Date
               <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
@@ -461,7 +447,7 @@ export function CrExamsPage(props: PageProps) {
         <button
           type="button"
           onClick={() => setDraft({
-            originalCourseCode: null, originalDate: null, courseCode: '',
+            originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
             date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
             rooms: '', teacher: '',
           })}
@@ -489,7 +475,7 @@ export function CrExamsPage(props: PageProps) {
               label={`Edit ${exam.courseCode} exam`}
               onClick={() => setDraft({
                 originalCourseCode: exam.courseCode, originalDate: exam.date,
-                courseCode: exam.courseCode, date: exam.date,
+                courseCode: exam.courseCode, courseName: exam.courseTitle, date: exam.date,
                 start: exam.startTime, end: exam.endTime,
                 rooms: exam.rooms.join(', '), teacher: exam.teacher,
               })}

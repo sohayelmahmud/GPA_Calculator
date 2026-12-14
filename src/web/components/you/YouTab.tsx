@@ -81,7 +81,6 @@ export default function YouTab({
   crApplication = null,
   onApplyCr,
   profileTarget = { program: null, semester: null, section: null },
-  courseCodes = [],
   onCrTimetableChanged,
   onCrExamsChanged,
   openProgramPickerSignal = 0,
@@ -136,7 +135,6 @@ export default function YouTab({
   crApplication?: CrApplication | null;
   onApplyCr?: (message: string, screenshots: Blob[]) => Promise<void>;
   profileTarget?: CrProfileTarget;
-  courseCodes?: string[];
   onCrTimetableChanged?: () => void;
   onCrExamsChanged?: () => void;
   openProgramPickerSignal?: number;
@@ -268,7 +266,6 @@ export default function YouTab({
         crSections={crSections}
         isOwner={isOwner}
         profileTarget={profileTarget}
-        courseCodes={courseCodes}
         onBack={closeCrPage}
         onChanged={() => onCrTimetableChanged?.()}
       />
@@ -282,7 +279,6 @@ export default function YouTab({
         crSections={crSections}
         isOwner={isOwner}
         profileTarget={profileTarget}
-        courseCodes={courseCodes}
         onBack={closeCrPage}
         onChanged={() => onCrExamsChanged?.()}
       />
