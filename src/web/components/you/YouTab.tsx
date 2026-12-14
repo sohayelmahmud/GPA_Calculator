@@ -585,17 +585,19 @@ export default function YouTab({
       </Card>
 
       {user && canManageCr && (
-        <div className="mt-2.5 space-y-2.5">
-          <Card compact dense>
+        <Card primary flush className="mt-2.5 divide-y divide-[#eef0ec] overflow-hidden">
+          <div className="px-3.5 py-3">
             <p className="text-sm font-bold text-[#172235]">
               {isOwner
-                ? `Owner${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
-                : `CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`}
+                ? `You're the Owner${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
+                : `You're CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`}
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
-              {isOwner ? 'You can manage deadlines in Tasks, and any section timetable and exams here.' : 'You can manage deadlines in Tasks, and your section timetable and exams here.'}
+              {isOwner
+                ? 'You can manage deadlines in Tasks, and any section timetable and exams here.'
+                : 'You can manage deadlines in Tasks, and your section timetable and exams here.'}
             </p>
-          </Card>
+          </div>
           {([
             { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'calendar', tone: 'bg-[#e8edf7] text-[#16336d]' },
             { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'book', tone: 'bg-[#f5f1e7] text-[#795916]' },
@@ -604,19 +606,19 @@ export default function YouTab({
               key={row.page}
               type="button"
               onClick={() => openCrPage(row.page)}
-              className="flex w-full items-center gap-3 rounded-[22px] border border-[#e7e8e3] bg-white p-3.5 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+              className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#f7f8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
             >
-              <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] ${row.tone}`}>
-                <Icon name={row.icon} />
+              <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${row.tone}`}>
+                <Icon name={row.icon} className="h-[18px] w-[18px]" />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold text-[#172235]">{row.title}</span>
-                <span className="mt-0.5 block text-xs text-[#667085]">{row.subtitle}</span>
+                <span className="mt-0.5 block truncate text-xs text-[#667085]">{row.subtitle}</span>
               </span>
-              <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
+              <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
             </button>
           ))}
-        </div>
+        </Card>
       )}
 
       {user && crApplication && (
