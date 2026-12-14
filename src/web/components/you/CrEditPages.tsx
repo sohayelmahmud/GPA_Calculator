@@ -150,6 +150,7 @@ export function CrTimetablePage(props: PageProps) {
   const [draft, setDraft] = useState<SlotDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  const draftHybrid = draft?.type === 'Hybrid';
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
@@ -167,8 +168,11 @@ export function CrTimetablePage(props: PageProps) {
 
   const save = async () => {
     if (!target || !draft) return;
-    if (!draft.courseCode.trim() || !draft.start || !draft.end || draft.end <= draft.start) {
-      setError('Pick a course from the search and a valid start/end time.');
+    const hybrid = draft.type === 'Hybrid';
+    if (!draft.courseCode.trim() || (!hybrid && (!draft.day || !draft.start || !draft.end || draft.end <= draft.start))) {
+      setError(hybrid
+        ? 'Pick a course from the search.'
+        : 'Pick a course from the search and a valid start/end time.');
       return;
     }
     setSaving(true);
@@ -178,10 +182,11 @@ export function CrTimetablePage(props: PageProps) {
       semester: target.semester,
       section: target.section,
       courseCode: draft.courseCode.trim().toUpperCase(),
-      day: draft.day,
-      start: draft.start,
-      end: draft.end,
-      room: draft.room.trim(),
+      // Hybrid has no fixed day/time/room.
+      day: hybrid ? '' : draft.day,
+      start: hybrid ? '' : draft.start,
+      end: hybrid ? '' : draft.end,
+      room: hybrid ? '' : draft.room.trim(),
       teacher: draft.teacher.trim(),
       type: draft.type,
     };
@@ -199,7 +204,7 @@ export function CrTimetablePage(props: PageProps) {
   };
 
   const remove = async (slot: CrSlot) => {
-    if (!window.confirm(`Delete ${slot.courseCode} on ${slot.day}? This changes the timetable for the whole section.`)) return;
+    if (!window.confirm(`Delete ${slot.courseCode}${slot.day ? ` on ${slot.day}` : ''}? This changes the timetable for the whole section.`)) return;
     try {
       await deleteCrSlot(slot.id);
       if (draft?.id === slot.id) setDraft(null);
@@ -228,6 +233,7 @@ export function CrTimetablePage(props: PageProps) {
                 label="Day"
                 placeholder="Select day"
                 value={draft.day}
+                disabled={draftHybrid}
                 options={DAYS.map((day) => ({ value: day, label: day }))}
                 onChange={(day) => setDraft({ ...draft, day })}
               />
@@ -236,21 +242,33 @@ export function CrTimetablePage(props: PageProps) {
                 placeholder="Select type"
                 value={draft.type}
                 options={['Lecture', 'Hybrid', 'Lab'].map((type) => ({ value: type, label: type }))}
-                onChange={(type) => setDraft({ ...draft, type })}
+                onChange={(type) => setDraft(type === 'Hybrid'
+                  // Hybrid: no day/time/room — clear and disable them.
+                  ? { ...draft, type, day: '', start: '', end: '', room: '' }
+                  // Back to Lecture/Lab: re-enable, restore defaults if cleared.
+                  : {
+                      ...draft, type,
+                      day: draft.day || 'Mon',
+                      start: draft.start || '08:30',
+                      end: draft.end || '10:00',
+                    })}
               />
-              <label className={labelClass}>
+              <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
                 Start
-                <input type="time" value={draft.start} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
+                <input type="time" value={draft.start} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, start: event.target.value })} className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
               </label>
-              <label className={labelClass}>
+              <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
                 End
-                <input type="time" value={draft.end} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
+                <input type="time" value={draft.end} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, end: event.target.value })} className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
               </label>
             </div>
-            <label className={labelClass}>
+            <label className={`${labelClass} ${draftHybrid ? 'opacity-50' : ''}`}>
               Room
-              <input value={draft.room} onChange={(event) => setDraft({ ...draft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5`} />
+              <input value={draft.room} disabled={draftHybrid} onChange={(event) => setDraft({ ...draft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5 disabled:cursor-not-allowed disabled:bg-[#f2f4f1]`} />
             </label>
+            {draftHybrid && (
+              <p className="text-[11px] text-[#667085]">Hybrid class — no fixed day, time or room.</p>
+            )}
             <label className={labelClass}>
               Teacher
               <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
@@ -277,9 +295,11 @@ export function CrTimetablePage(props: PageProps) {
         {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => (
           <div key={slot.id} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5">
             <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
-              {slot.day}
+              {slot.day || 'Hybrid'}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                {formatStudentHubTime(slot.start)} – {formatStudentHubTime(slot.end)}
+                {slot.start || slot.end
+                  ? `${formatStudentHubTime(slot.start)} – ${formatStudentHubTime(slot.end)}`
+                  : 'Any time'}
               </span>
             </div>
             <div className="min-w-0 flex-1">
@@ -290,11 +310,17 @@ export function CrTimetablePage(props: PageProps) {
             </div>
             <PencilButton
               label={`Edit ${slot.courseCode} class`}
-              onClick={() => setDraft({
-                id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
-                start: slot.start, end: slot.end, room: slot.room,
-                teacher: slot.teacher, type: slot.type,
-              })}
+              onClick={() => setDraft(slot.type === 'Hybrid'
+                ? {
+                    id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName,
+                    day: '', start: '', end: '', room: '',
+                    teacher: slot.teacher, type: slot.type,
+                  }
+                : {
+                    id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
+                    start: slot.start, end: slot.end, room: slot.room,
+                    teacher: slot.teacher, type: slot.type,
+                  })}
             />
             <button
               type="button"

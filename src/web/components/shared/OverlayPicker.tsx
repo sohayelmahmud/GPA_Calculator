@@ -5,18 +5,20 @@ import { Icon } from '../shared';
 // just under the field (never pushes content down, never the native
 // OS select popup). Solid background in every theme (see
 // .picker-overlay in index.css). Tap outside or Escape closes.
-export default function OverlayPicker({ label, value, placeholder, options, onChange, openSignal = 0 }: {
+export default function OverlayPicker({ label, value, placeholder, options, onChange, openSignal = 0, disabled = false }: {
   label: string;
   value: string;
   placeholder: string;
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   openSignal?: number;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [flipUp, setFlipUp] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { if (openSignal > 0) setOpen(true); }, [openSignal]);
+  useEffect(() => { if (openSignal > 0 && !disabled) setOpen(true); }, [openSignal, disabled]);
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
@@ -33,15 +35,16 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
     setOpen(!open);
   };
   return (
-    <div className="relative block text-xs font-medium text-[#5e6876]">
+    <div className={`relative block text-xs font-medium text-[#5e6876] ${disabled ? 'opacity-50' : ''}`}>
       {label}
       <button
         ref={buttonRef}
         type="button"
+        disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={toggle}
-        className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]"
+        className="mt-1.5 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] disabled:cursor-not-allowed disabled:bg-[#f2f4f1]"
       >
         <span className="truncate">{selected?.label ?? placeholder}</span>
         <Icon name="chevron" className={`h-4 w-4 shrink-0 text-[#98a2b3] transition ${open ? '-rotate-90' : 'rotate-90'}`} />

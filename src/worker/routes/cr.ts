@@ -66,16 +66,20 @@ function parseSlotBody(body: any) {
     const end = body?.end ?? body?.end_time ?? body?.to;
     const typeRaw = norm(body?.type ?? body?.slot_type)?.toLowerCase();
     const type = typeRaw?.includes('lab') ? 'Lab' : typeRaw?.includes('hybrid') ? 'Hybrid' : typeRaw ? 'Lecture' : null;
-    if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode) || !day || !type) return null;
-    if (!validTime(start) || !validTime(end) || end <= start) return null;
+    if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode) || !type) return null;
+    // Hybrid classes have no fixed day/time/room: accept empty
+    // values and store '' (the columns are NOT NULL, so empty
+    // string, never null). Any day/time/room sent is dropped.
+    const hybrid = type === 'Hybrid';
+    if (!hybrid && (!day || !validTime(start) || !validTime(end) || end <= start)) return null;
     return {
         target,
         courseCode,
-        day,
-        start,
-        end,
+        day: hybrid ? '' : day as string,
+        start: hybrid ? '' : start as string,
+        end: hybrid ? '' : end as string,
         type,
-        room: norm(body?.room)?.slice(0, 60) ?? '',
+        room: hybrid ? '' : norm(body?.room)?.slice(0, 60) ?? '',
         teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
     };
 }
@@ -165,7 +169,7 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
                to_time = excluded.to_time, slot_type = excluded.slot_type,
                room = excluded.room`,
         )
-        .bind(slotId, option.id, Number(orderRow?.n ?? 1), DAY_NAMES[slot.day], slot.start, slot.end, slot.type, slot.room)
+        .bind(slotId, option.id, Number(orderRow?.n ?? 1), DAY_NAMES[slot.day] ?? '', slot.start, slot.end, slot.type, slot.room)
         .run();
     if (slot.teacher) {
         await c.env.gpa_db
@@ -485,7 +489,11 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
         slots.set(slot.id, slot);
         tuples.add(tuple);
     }
-    const dayOrder = (d: string) => DAYS.indexOf(d as (typeof DAYS)[number]);
+    // No-day (hybrid) slots sort after Saturday, not before Monday.
+    const dayOrder = (d: string) => {
+        const index = DAYS.indexOf(d as (typeof DAYS)[number]);
+        return index === -1 ? DAYS.length : index;
+    };
     return c.json({
         slots: [...slots.values()].sort(
             (a, b) => dayOrder(a.day) - dayOrder(b.day) || a.start.localeCompare(b.start),
