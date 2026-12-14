@@ -10,7 +10,7 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
-import { enqueueTaskOp, isValidTaskQueue, type TaskQueueOp } from '@shared/offlineQueue';
+import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
 export type { TaskQueueOp } from '@shared/offlineQueue';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
@@ -819,17 +819,18 @@ export function enqueueTaskMutation(userId: string, op: TaskQueueOp): void {
 let replayInFlight: Promise<number> | null = null;
 
 // Replays queued ops in order. Returns how many were applied.
-// Stops at the first network failure (rest stay queued); an op the
-// server actively rejects (4xx — task deleted, permission gone) is
-// dropped so it cannot block the queue forever.
+// Stops at the first retryable failure — network, 5xx, and 401/408/
+// 429 exactly like the GPA queue — with that op and the rest still
+// queued, so offline edits survive a session expiring and replay
+// after re-login. Only a genuine rejection (other 4xx — validation,
+// permission gone, task deleted) drops its op, so it cannot block
+// the queue forever.
 export function replayTaskQueue(userId: string): Promise<number> {
   if (replayInFlight) return replayInFlight;
   replayInFlight = (async () => {
-    let applied = 0;
-    let queue = loadTaskQueue(userId);
-    while (queue.length) {
-      const [op, ...rest] = queue;
-      try {
+    const { applied } = await replayTaskOps(
+      loadTaskQueue(userId),
+      async (op) => {
         if (op.kind === 'create') {
           const res = await createStudentHubTask(op.body) as { task?: StudentHubTask };
           if (op.done && res.task) await toggleStudentHubTaskDone(res.task.id, true);
@@ -840,15 +841,10 @@ export function replayTaskQueue(userId: string): Promise<number> {
         } else {
           await toggleStudentHubTaskDone(op.id, op.done);
         }
-        applied += 1;
-      } catch (error) {
-        const status = (error as { status?: number })?.status;
-        if (isNetworkError(error) || !status || status >= 500) break;
-        // Server said no for good: drop this op, keep replaying.
-      }
-      queue = rest;
-      writeCache(taskQueueKey(userId), queue);
-    }
+      },
+      (error) => isNetworkError(error) || isRetryableReplayStatus((error as { status?: number })?.status),
+      (remaining) => writeCache(taskQueueKey(userId), remaining),
+    );
     return applied;
   })().finally(() => { replayInFlight = null; });
   return replayInFlight;

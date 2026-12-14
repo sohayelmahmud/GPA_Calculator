@@ -92,3 +92,50 @@ export function isValidTaskQueue(value: unknown): value is TaskQueueOp[] {
     return false;
   });
 }
+
+// Replay failure classification, mirroring the GPA queue
+// (src/web/hooks/useData.ts): 401 (session expired), 408 and 429 are
+// retryable — the op stays queued and replay stops, so a student's
+// offline edits survive until they sign in again / the limit clears.
+// 5xx and status-less (network) failures are retryable too. Other
+// 4xx are genuine rejections (400 validation, 403 permission gone,
+// 404 task deleted, 409 conflict, 422 unprocessable): retrying can
+// never succeed, so those ops drop instead of blocking the queue.
+export function isRetryableReplayStatus(status: number | undefined): boolean {
+  return !status || status >= 500 || status === 401 || status === 408 || status === 429;
+}
+
+export interface ReplayResult {
+  applied: number;
+  remaining: TaskQueueOp[];
+  dropped: TaskQueueOp[];
+}
+
+// Replays ops in order through `apply`. Stops at the first retryable
+// failure with that op and everything after it still queued, in
+// order; drops genuinely-rejected ops and keeps replaying.
+// `onProgress` receives the remaining queue after each settled op so
+// the caller can persist it (a crash mid-replay loses nothing).
+export async function replayTaskOps(
+  queue: TaskQueueOp[],
+  apply: (op: TaskQueueOp) => Promise<void>,
+  isRetryable: (error: unknown) => boolean,
+  onProgress?: (remaining: TaskQueueOp[]) => void,
+): Promise<ReplayResult> {
+  let applied = 0;
+  const dropped: TaskQueueOp[] = [];
+  let remaining = [...queue];
+  while (remaining.length) {
+    const [op, ...rest] = remaining;
+    try {
+      await apply(op);
+      applied += 1;
+    } catch (error) {
+      if (isRetryable(error)) break;
+      dropped.push(op);
+    }
+    remaining = rest;
+    onProgress?.(remaining);
+  }
+  return { applied, remaining, dropped };
+}
