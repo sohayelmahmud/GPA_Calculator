@@ -205,6 +205,27 @@ export function getStudentHubScheduleStorageKey(
   return `${SCHEDULE_CACHE_KEY}:${encodeURIComponent(userId ?? 'guest')}:${encodeURIComponent(program)}:${semester}:${encodeURIComponent(section ?? 'all')}`;
 }
 
+// Old cached schedules predate makeup type/note — default them.
+export function normalizeMakeupClasses(list: unknown): MakeupClass[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((m: any) => ({
+    id: String(m?.id ?? ''),
+    program: String(m?.program ?? ''),
+    semester: Number(m?.semester ?? 0),
+    section: m?.section ?? null,
+    courseCode: String(m?.courseCode ?? ''),
+    courseName: String(m?.courseName ?? m?.courseCode ?? ''),
+    date: String(m?.date ?? ''),
+    start: String(m?.start ?? ''),
+    end: String(m?.end ?? ''),
+    room: String(m?.room ?? ''),
+    teacher: String(m?.teacher ?? ''),
+    type: String(m?.type ?? '').toLowerCase().includes('lab') ? 'Lab'
+      : String(m?.type ?? '').toLowerCase().includes('hybrid') ? 'Hybrid' : 'Lecture',
+    note: String(m?.note ?? ''),
+  }));
+}
+
 export function loadStudentHubSchedule(
   program: string,
   semester: number,
@@ -224,7 +245,8 @@ export function loadStudentHubSchedule(
       console.error('Ignoring invalid cached StudentHub schedule.');
       return null;
     }
-    return schedule as StudentHubSchedule;
+    const parsed = schedule as StudentHubSchedule;
+    return { ...parsed, makeupClasses: normalizeMakeupClasses(parsed.makeupClasses) };
   } catch (error) {
     console.error('Unable to load the cached StudentHub schedule:', error);
     return null;
@@ -477,7 +499,7 @@ export async function fetchStudentHubSchedule(
     sectionChoices: normalizeSectionChoices(result.sectionChoices),
     needsSection: result.needsSection ?? false,
     hasOverrides: result.hasOverrides ?? false,
-    makeupClasses: Array.isArray(result.makeupClasses) ? result.makeupClasses : [],
+    makeupClasses: normalizeMakeupClasses(result.makeupClasses),
   };
 }
 
@@ -962,6 +984,7 @@ export interface MakeupInput {
   program: string; semester: number; section: string | null;
   courseCode: string; date: string; start: string; end: string;
   room: string; teacher: string;
+  type: 'Lecture' | 'Lab' | 'Hybrid'; note: string;
 }
 export async function fetchCrMakeup(target: { program: string; semester: number; section: string | null }): Promise<MakeupClass[]> {
   const query = new URLSearchParams({ program: target.program, semester: String(target.semester) });
@@ -969,18 +992,11 @@ export async function fetchCrMakeup(target: { program: string; semester: number;
   const data = await crRequest<{ makeupClasses?: MakeupClass[] }>(
     `/api/studenthub/cr/makeup?${query.toString()}`, {}, 'Unable to load makeup classes',
   );
-  return (Array.isArray(data.makeupClasses) ? data.makeupClasses : []).map((m) => ({
-    id: String(m?.id ?? ''),
-    program: String(m?.program ?? target.program),
-    semester: Number(m?.semester ?? target.semester),
-    section: m?.section ?? target.section,
-    courseCode: String(m?.courseCode ?? ''),
-    courseName: String(m?.courseName ?? m?.courseCode ?? ''),
-    date: String(m?.date ?? ''),
-    start: String(m?.start ?? ''),
-    end: String(m?.end ?? ''),
-    room: String(m?.room ?? ''),
-    teacher: String(m?.teacher ?? ''),
+  return normalizeMakeupClasses(data.makeupClasses).map((m) => ({
+    ...m,
+    program: m.program || target.program,
+    semester: m.semester || target.semester,
+    section: m.section ?? target.section,
   }));
 }
 export const createCrMakeup = (input: MakeupInput) =>

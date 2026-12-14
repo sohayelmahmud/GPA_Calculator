@@ -181,8 +181,11 @@ export default function TodayTab({
                 {makeup.courseCode} · {makeup.courseName}
               </p>
               <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                {[makeup.room, makeup.teacher].filter(Boolean).join(' · ') || 'Room to be announced'}
+                {[makeup.type, makeup.room, makeup.teacher].filter(Boolean).join(' · ')}
               </p>
+              {makeup.note && (
+                <p className="mt-0.5 text-[11px] text-[#667085]">{makeup.note}</p>
+              )}
             </div>
           </div>
         ))}
@@ -269,8 +272,13 @@ export default function TodayTab({
                 {heroSlot.makeup && <MakeupTag />}
               </h2>
               <p className="mt-1 text-xs font-medium text-white/80">
-                {heroSlot.teacher_name || 'Instructor not set'}
+                {heroSlot.makeup && !heroSlot.room && heroSlot.slot_type
+                  ? `${heroSlot.slot_type} · ${heroSlot.teacher_name || 'Instructor not set'}`
+                  : heroSlot.teacher_name || 'Instructor not set'}
               </p>
+              {heroSlot.makeup && heroSlot.makeupNote && (
+                <p className="mt-1 text-xs text-white/75">{heroSlot.makeupNote}</p>
+              )}
               {heroSlot.room && (
                 <div className="mt-3">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
@@ -397,6 +405,9 @@ export default function TodayTab({
                     <p className="mt-0.5 truncate text-[11px] text-[#667085]">
                       {[slot.slot_type, slot.teacher_name].filter(Boolean).join(' · ')}
                     </p>
+                    {slot.makeup && slot.makeupNote && (
+                      <p className="mt-0.5 text-[11px] text-[#667085]">{slot.makeupNote}</p>
+                    )}
                     {slot.room && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
                         <Icon name="pin" className="h-3 w-3 text-[#16336d]" />

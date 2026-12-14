@@ -3,6 +3,17 @@
 
 export type MakeupStatus = 'past' | 'today' | 'upcoming';
 
+// Same types as regular timetable slots.
+export const MAKEUP_TYPES = ['Lecture', 'Lab', 'Hybrid'] as const;
+export type MakeupType = (typeof MAKEUP_TYPES)[number];
+
+export function normalizeMakeupType(value: unknown): MakeupType {
+    const raw = String(value ?? '').trim().toLowerCase();
+    if (raw.includes('lab')) return 'Lab';
+    if (raw.includes('hybrid')) return 'Hybrid';
+    return 'Lecture';
+}
+
 export function makeupStatus(date: string, today: string): MakeupStatus {
     if (date < today) return 'past';
     if (date > today) return 'upcoming';

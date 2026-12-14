@@ -249,10 +249,11 @@ export default function TimetableTab({
       end_time: makeup.end,
       room: makeup.room,
       teacher_name: makeup.teacher,
-      slot_type: '',
+      slot_type: makeup.type,
       course: { code: makeup.courseCode, name: makeup.courseName, credits: 0, has_lab: false },
       makeup: true,
       makeupDate: makeup.date,
+      makeupNote: makeup.note,
     }));
   const selectedSlots = [
     ...schedule.slots.filter((slot) => slot.day_of_week === selectedDay),
@@ -612,6 +613,9 @@ export default function TimetableTab({
                     </span>
                   ) : null}
                 </p>
+                {slot.makeup && slot.makeupNote && (
+                  <p className="mt-0.5 text-[11px] text-[#667085]">{slot.makeupNote}</p>
+                )}
               </div>
             </div>
           ))}

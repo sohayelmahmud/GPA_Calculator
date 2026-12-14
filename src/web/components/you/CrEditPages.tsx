@@ -185,6 +185,8 @@ interface MakeupDraft {
   end: string;
   room: string;
   teacher: string;
+  type: 'Lecture' | 'Lab' | 'Hybrid';
+  note: string;
 }
 
 export function CrTimetablePage(props: PageProps) {
@@ -455,6 +457,8 @@ export function CrMakeupPage(props: PageProps) {
       end: makeupDraft.end,
       room: makeupDraft.room.trim(),
       teacher: makeupDraft.teacher.trim(),
+      type: makeupDraft.type,
+      note: makeupDraft.note.trim(),
     };
     try {
       if (makeupDraft.id) await updateCrMakeup(makeupDraft.id, input);
@@ -492,10 +496,19 @@ export function CrMakeupPage(props: PageProps) {
               valueName={makeupDraft.courseName}
               onChange={(courseCode, courseName) => setMakeupDraft({ ...makeupDraft, courseCode, courseName })}
             />
-            <label className={labelClass}>
-              Date
-              <input type="date" value={makeupDraft.date} onChange={(event) => setMakeupDraft({ ...makeupDraft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
-            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                Date
+                <input type="date" value={makeupDraft.date} onChange={(event) => setMakeupDraft({ ...makeupDraft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <OverlayPicker
+                label="Type"
+                placeholder="Select type"
+                value={makeupDraft.type}
+                options={['Lecture', 'Lab', 'Hybrid'].map((type) => ({ value: type, label: type }))}
+                onChange={(type) => setMakeupDraft({ ...makeupDraft, type: type as MakeupDraft['type'] })}
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <label className={labelClass}>
                 Start
@@ -514,6 +527,10 @@ export function CrMakeupPage(props: PageProps) {
               Teacher
               <input value={makeupDraft.teacher} onChange={(event) => setMakeupDraft({ ...makeupDraft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
             </label>
+            <label className={labelClass}>
+              Note (optional)
+              <textarea value={makeupDraft.note} onChange={(event) => setMakeupDraft({ ...makeupDraft, note: event.target.value })} placeholder="Anything students should know" rows={2} maxLength={300} className={`${inputClass} mt-1.5 resize-none`} />
+            </label>
             {clashWarning && (
               <p role="alert" className="rounded-md bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">{clashWarning}</p>
             )}
@@ -528,7 +545,7 @@ export function CrMakeupPage(props: PageProps) {
       {target && (
         <button
           type="button"
-          onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '' })}
+          onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture', note: '' })}
           className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
         >
           Add makeup class
@@ -551,8 +568,11 @@ export function CrMakeupPage(props: PageProps) {
                   {past && <span className="ml-1.5 rounded bg-[#eef0ec] px-1.5 py-0.5 text-[9px] font-bold text-[#667085]">PAST</span>}
                 </p>
                 <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                  {[makeup.room, makeup.teacher].filter(Boolean).join(' · ') || 'Makeup class'}
+                  {[makeup.type, makeup.room, makeup.teacher].filter(Boolean).join(' · ')}
                 </p>
+                {makeup.note && (
+                  <p className="mt-0.5 text-[11px] text-[#667085]">{makeup.note}</p>
+                )}
               </div>
               <PencilButton
                 label={`Edit ${makeup.courseCode} makeup class`}
@@ -560,6 +580,7 @@ export function CrMakeupPage(props: PageProps) {
                   id: makeup.id, courseCode: makeup.courseCode, courseName: makeup.courseName,
                   date: makeup.date, start: makeup.start, end: makeup.end,
                   room: makeup.room, teacher: makeup.teacher,
+                  type: makeup.type, note: makeup.note,
                 })}
               />
               <button

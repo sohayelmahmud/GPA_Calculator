@@ -35,6 +35,8 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                     end_time TEXT NOT NULL,
                     room TEXT,
                     teacher TEXT,
+                    type TEXT DEFAULT 'Lecture',
+                    note TEXT,
                     created_by TEXT,
                     created_at TEXT
                 )`,
@@ -59,6 +61,14 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
         const cols = await db.prepare('PRAGMA table_info(cr_applications)').all<any>();
         if (!cols.results.some((r: any) => r.name === 'screenshots')) {
             await db.prepare('ALTER TABLE cr_applications ADD COLUMN screenshots TEXT').run();
+        }
+        // Makeup type/note, added later.
+        const makeupCols = await db.prepare('PRAGMA table_info(makeup_classes)').all<any>();
+        if (!makeupCols.results.some((r: any) => r.name === 'type')) {
+            await db.prepare("ALTER TABLE makeup_classes ADD COLUMN type TEXT DEFAULT 'Lecture'").run();
+        }
+        if (!makeupCols.results.some((r: any) => r.name === 'note')) {
+            await db.prepare('ALTER TABLE makeup_classes ADD COLUMN note TEXT').run();
         }
         ensured = true;
     } catch (error) {

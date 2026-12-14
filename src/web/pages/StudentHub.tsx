@@ -828,10 +828,11 @@ export default function StudentHub({
       end_time: makeup.end,
       room: makeup.room,
       teacher_name: makeup.teacher,
-      slot_type: '',
+      slot_type: makeup.type,
       course: { code: makeup.courseCode, name: makeup.courseName, credits: 0, has_lab: false },
       makeup: true,
       makeupDate: makeup.date,
+      makeupNote: makeup.note,
     }));
   const todaySlots = [
     ...timetableSchedule.slots.filter((slot) => slot.day_of_week === todayDay),

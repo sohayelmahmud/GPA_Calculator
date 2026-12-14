@@ -75,6 +75,7 @@ export interface RoutineSlot {
   // One-time makeup class merged into today's list (tagged in UI).
   makeup?: boolean;
   makeupDate?: string;
+  makeupNote?: string;
 }
 
 export interface MakeupClass {
@@ -89,6 +90,8 @@ export interface MakeupClass {
   end: string;
   room: string;
   teacher: string;
+  type: 'Lecture' | 'Lab' | 'Hybrid';
+  note: string;
 }
 
 export interface StudentHubSchedule {

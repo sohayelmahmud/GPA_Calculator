@@ -42,7 +42,7 @@ test('crSectionLabel formats programme-section', () => {
     assert.equal(crSectionLabel({ program: 'BAI', semester: 1, section: null }), 'BAI-1');
 });
 
-import { makeupStatus, sortMakeupForCr, timesOverlap, weekdayOfDate } from '../src/shared/makeup.ts';
+import { makeupStatus, normalizeMakeupType, sortMakeupForCr, timesOverlap, weekdayOfDate } from '../src/shared/makeup.ts';
 
 test('makeupStatus splits past/today/upcoming by local date', () => {
     assert.equal(makeupStatus('2026-12-13', '2026-12-14'), 'past');
@@ -75,4 +75,13 @@ test('sortMakeupForCr: upcoming soonest first, past greyed at bottom', () => {
         sortMakeupForCr(list, '2026-12-14').map((m) => m.date),
         ['2026-12-14', '2026-12-20', '2026-12-12', '2026-12-10'],
     );
+});
+
+test('normalizeMakeupType keeps Lecture/Lab/Hybrid, defaults Lecture', () => {
+    assert.equal(normalizeMakeupType('Lab'), 'Lab');
+    assert.equal(normalizeMakeupType('hybrid'), 'Hybrid');
+    assert.equal(normalizeMakeupType('Lecture'), 'Lecture');
+    assert.equal(normalizeMakeupType(''), 'Lecture');
+    assert.equal(normalizeMakeupType(undefined), 'Lecture');
+    assert.equal(normalizeMakeupType('Seminar'), 'Lecture');
 });

@@ -761,6 +761,7 @@ crRoutes.delete('/api/studenthub/cr/exams', async (c) => {
 // their local date, so a past makeup disappears from Home/Timetable
 // by itself.
 function parseMakeupBody(body: any) {
+    const typeRaw = norm(body?.type ?? body?.slot_type)?.toLowerCase();
     const target = parseTarget(body);
     const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
     const date = norm(body?.date);
@@ -777,6 +778,10 @@ function parseMakeupBody(body: any) {
         end: end as string,
         room: norm(body?.room)?.slice(0, 60) ?? '',
         teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
+        // Lecture/Lab/Hybrid like regular slots; unknown/missing
+        // falls back to Lecture instead of failing the save.
+        type: typeRaw?.includes('lab') ? 'Lab' : typeRaw?.includes('hybrid') ? 'Hybrid' : 'Lecture',
+        note: norm(body?.note)?.slice(0, 300) ?? '',
     };
 }
 
@@ -793,6 +798,9 @@ function makeupRow(row: any) {
         end: String(row.end_time ?? ''),
         room: row.room ?? '',
         teacher: row.teacher ?? '',
+        type: String(row.type ?? '').toLowerCase().includes('lab') ? 'Lab'
+            : String(row.type ?? '').toLowerCase().includes('hybrid') ? 'Hybrid' : 'Lecture',
+        note: row.note ?? '',
     };
 }
 
@@ -862,14 +870,14 @@ crRoutes.post('/api/studenthub/cr/makeup', async (c) => {
     await c.env.gpa_db
         .prepare(
             `INSERT INTO makeup_classes
-             (id, program, semester, section, course_code, date, start_time, end_time, room, teacher, created_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             (id, program, semester, section, course_code, date, start_time, end_time, room, teacher, type, note, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
             id, makeup.target.program, makeup.target.semester,
             canonSection(makeup.target.section, makeup.target.semester),
             makeup.courseCode, makeup.date, makeup.start, makeup.end,
-            makeup.room, makeup.teacher, user.id, new Date().toISOString(),
+            makeup.room, makeup.teacher, makeup.type, makeup.note, user.id, new Date().toISOString(),
         )
         .run();
     return c.json({ ok: true, id }, 201);
@@ -883,20 +891,24 @@ crRoutes.put('/api/studenthub/cr/makeup/:id', async (c) => {
     if (!existing) return c.json({ error: 'Not found' }, 404);
     if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
     const body = await c.req.json().catch(() => ({}));
-    const makeup = parseMakeupBody({ ...existing.target, ...body });
+    const makeup = parseMakeupBody({
+        ...existing.target, ...body,
+        type: body?.type ?? body?.slot_type ?? existing.row.type,
+        note: body?.note ?? existing.row.note,
+    });
     if (!makeup) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
     if (!(await authorize(c, makeup.target))) return c.json({ error: 'Forbidden' }, 403);
     await c.env.gpa_db
         .prepare(
             `UPDATE makeup_classes SET program = ?, semester = ?, section = ?,
-               course_code = ?, date = ?, start_time = ?, end_time = ?, room = ?, teacher = ?
+               course_code = ?, date = ?, start_time = ?, end_time = ?, room = ?, teacher = ?, type = ?, note = ?
              WHERE id = ?`,
         )
         .bind(
             makeup.target.program, makeup.target.semester,
             canonSection(makeup.target.section, makeup.target.semester),
             makeup.courseCode, makeup.date, makeup.start, makeup.end,
-            makeup.room, makeup.teacher, id,
+            makeup.room, makeup.teacher, makeup.type, makeup.note, id,
         )
         .run();
     return c.json({ ok: true });

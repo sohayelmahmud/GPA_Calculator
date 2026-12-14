@@ -752,6 +752,9 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                 end: String(row.end_time ?? ''),
                 room: row.room ?? '',
                 teacher: row.teacher ?? '',
+                type: String(row.type ?? '').toLowerCase().includes('lab') ? 'Lab'
+                    : String(row.type ?? '').toLowerCase().includes('hybrid') ? 'Hybrid' : 'Lecture',
+                note: row.note ?? '',
             }));
     }
 
