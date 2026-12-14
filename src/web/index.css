@@ -375,3 +375,18 @@ html[data-mode="dark"] .exam-divider { border-color: rgba(227,185,111,.22) !impo
 .exam-rooms { background-color: #eef2fa; border-color: #dce4f2; color: #16336d; max-width: 100%; }
 html[data-mode="dark"] .exam-rooms { background-color: rgba(147,178,255,.14); border-color: rgba(147,178,255,.28); color: #a9c2f5; }
 html[data-mode="dark"] [class*="text-[#7f5d22]"] { color: #e3b96f !important; }
+
+/* Past papers sub-button (Home exam card + Papers doorway card):
+   bg-[#f2f6fd] only had a Glass-dark override, so Classic-dark kept the
+   pale surface while text recoloured light = washed out. Dedicated class;
+   Glass-dark/light keep their previous look. */
+.papers-subcard { background-color: #f2f6fd !important; border-color: #d7e0f2 !important; }
+html[data-theme="glass"] .papers-subcard { background-color: rgba(255,255,255,.42) !important; border-color: rgba(255,255,255,.65) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
+html[data-mode="dark"] .papers-subcard { background-color: #1c2739 !important; border-color: rgba(147,178,255,.28) !important; }
+html[data-theme="glass"][data-mode="dark"] .papers-subcard { background-color: rgba(26,33,48,.42) !important; border-color: rgba(255,255,255,.14) !important; }
+.papers-subcard-tile { background-color: #ffffff; color: #16336d; }
+html[data-mode="dark"] .papers-subcard-tile { background-color: rgba(147,178,255,.16); color: #a9c2f5; }
+html[data-theme="glass"][data-mode="dark"] .papers-subcard-tile { background-color: rgba(26,33,48,.55); }
+/* Same pale-blue surface elsewhere (Papers page messages) in Classic-dark */
+html[data-mode="dark"]:not([data-theme="glass"]) [class*="bg-[#f2f6fd]"] { background-color: #1c2739 !important; }
+html[data-mode="dark"] [class*="border-[#d7e0f2]"] { border-color: rgba(147,178,255,.28) !important; }

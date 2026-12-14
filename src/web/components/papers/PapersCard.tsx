@@ -11,9 +11,9 @@ export default function PapersCard({
 }) {
   if (count === 0) return null;
   return (
-    <Card compact dense className="mt-2 border-[#d7e0f2] bg-[#f2f6fd]">
+    <Card compact dense className="papers-subcard mt-2">
       <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 text-left">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white text-[#16336d]">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center papers-subcard-tile rounded-[10px]">
           <Icon name="book" className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
