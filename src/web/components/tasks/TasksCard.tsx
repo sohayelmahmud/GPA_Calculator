@@ -17,10 +17,24 @@ export function formatTaskWhen(task: StudentHubTask) {
   const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow' : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return [date, time, task.place].filter(Boolean).join(' · ');
 }
-export function TaskEntry({ task, courses, onToggle, onEdit, onDelete }: {
+export type TaskGroupPosition = 'single' | 'first' | 'middle' | 'last';
+export function taskGroupPosition(index: number, length: number): TaskGroupPosition {
+  if (length <= 1) return 'single';
+  if (index === 0) return 'first';
+  if (index === length - 1) return 'last';
+  return 'middle';
+}
+const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
+  single: '18px',
+  first: '18px 18px 6px 6px',
+  middle: '6px',
+  last: '6px 6px 18px 18px',
+};
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single' }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
+  position?: TaskGroupPosition;
 }) {
   const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
   const priority = tags.find((tag) => tag.group === 'Priority' || /^(high|mid|low)$/i.test(tag.title));
@@ -28,10 +42,11 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete }: {
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
   const courseName = course?.title ?? course?.name;
   return (
-    <div className="my-1.5 flex items-start gap-2 rounded-2xl px-3 py-2.5"
+    <div className="flex items-start gap-2 overflow-hidden px-3 py-2.5"
       style={{
         backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
+        borderRadius: GROUP_RADIUS[position],
       }}>
       <span className="min-w-0 flex-1">
         {courseName && <span className="block truncate text-xs font-bold" style={{ color: '#d97706' }}>{courseName}</span>}
@@ -57,11 +72,11 @@ function Portion({ title, tasks, courses, onToggle }: { title: string; tasks: St
       <h3 className="text-sm font-bold text-[#172235]">{title}</h3>
       {today.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
-        {today.map((t, i) => <div key={t.id}>{i > 0 && <div className="mx-3 border-t border-[#d7e0f2]/70" />}<TaskEntry task={t} courses={courses} onToggle={onToggle} /></div>)}
+        <div className="mt-1.5 flex flex-col gap-[3px]">{today.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, today.length)} />)}</div>
       </>}
       {upcoming.length > 0 && <>
         <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
-        {upcoming.slice(0, 3).map((t, i) => <div key={t.id}>{i > 0 && <div className="mx-3 border-t border-[#d7e0f2]/70" />}<TaskEntry task={t} courses={courses} onToggle={onToggle} /></div>)}
+        <div className="mt-1.5 flex flex-col gap-[3px]">{upcoming.slice(0, 3).map((t, i, shown) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, shown.length)} />)}</div>
       </>}
     </div>
   );

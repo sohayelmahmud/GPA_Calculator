@@ -9,7 +9,7 @@ import {
 import { Card, Icon } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import OverlayPicker from '../shared/OverlayPicker';
-import { TaskEntry, taskGroups } from './TasksCard';
+import { TaskEntry, taskGroupPosition, taskGroups } from './TasksCard';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
 export type TaskTarget = { program: string; semester: number; section: string | null };
@@ -170,8 +170,8 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
             <div key={g.key} className="relative pb-2 last:pb-0">
               <span aria-hidden className="absolute -left-5 top-1 h-[10px] w-[10px] rounded-full ring-2 ring-white/40" style={{ backgroundColor: lineColor }} />
               <p className="text-xs font-extrabold" style={{ color: lineColor }}>{g.label}</p>
-              <div>
-                {g.tasks.map((t) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={(task) => void onToggle(task)}
+              <div className="mt-1.5 flex flex-col gap-[3px]">
+                {g.tasks.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} position={taskGroupPosition(i, g.tasks.length)} onToggle={(task) => void onToggle(task)}
                   onEdit={canEditTask(t) ? startEdit : undefined}
                   onDelete={canEditTask(t) ? (task) => void onDelete(task) : undefined} />)}
               </div>
