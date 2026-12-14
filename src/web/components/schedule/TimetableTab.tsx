@@ -583,7 +583,7 @@ export default function TimetableTab({
                   <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
                     {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
                     {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
-                    {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                    {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
                   </span>
                 </button>
               );
@@ -592,7 +592,7 @@ export default function TimetableTab({
           <p className="mt-2 flex flex-wrap gap-3 text-[10px] font-semibold text-[#667085]">
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />Exam</span>
             <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-red-500" />Deadline</span>
-            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" />Makeup</span>
+            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />Makeup</span>
           </p>
         </div>
       ) : (
@@ -617,7 +617,7 @@ export default function TimetableTab({
                   {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
                   {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
                   {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
-                  {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
                 </span>
               </button>
             );
@@ -690,7 +690,7 @@ export default function TimetableTab({
                 <p className="truncate text-xs font-semibold text-[#172235]">
                   {slot.course_code} - {getCourseName(slot, schedule)}
                   {slot.makeup && (
-                    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">MAKEUP</span>
+                    <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">MAKEUP</span>
                   )}
                 </p>
                 <p className="mt-0.5 truncate text-[11px] text-[#667085]">
@@ -704,7 +704,7 @@ export default function TimetableTab({
                   {slot.room && slot.teacher_name ? ' · ' : ''}
                   {slot.teacher_name || ''}
                   {slot.makeup && slot.makeupDate ? (
-                    <span className="font-semibold text-amber-700">
+                    <span className="font-semibold text-violet-700">
                       {(slot.room || slot.teacher_name) ? ' · ' : ''}
                       {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${slot.makeupDate}T12:00:00`))} only
                     </span>

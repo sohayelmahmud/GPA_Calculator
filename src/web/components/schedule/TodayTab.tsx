@@ -50,7 +50,7 @@ function formatHeroTimeRange(start: string, end: string): string {
 
 function MakeupTag() {
   return (
-    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">
+    <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">
       MAKEUP
     </span>
   );
