@@ -585,7 +585,7 @@ export default function YouTab({
       </Card>
 
       {user && canManageCr && (
-        <Card primary flush className="mt-2.5 divide-y divide-[#eef0ec] overflow-hidden">
+        <Card primary flush className="mt-2.5 divide-y divide-[#eef0ec] overflow-hidden [border-radius:12px_!important]">
           <div className="px-3.5 py-3">
             <p className="text-sm font-bold text-[#172235]">
               {isOwner
