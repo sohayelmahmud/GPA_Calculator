@@ -481,9 +481,24 @@ export default function YouTab({
             {displayName.slice(0, 1).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[17px] font-bold leading-snug text-[#172235]">
-              {displayName}
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h2 className="min-w-0 truncate text-[17px] font-bold leading-snug text-[#172235]">
+                {displayName}
+              </h2>
+              {user && isOwner && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#16336d] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f5c542]">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3">
+                    <path d="M3 18h18l-1.2-9.2-4.8 3.6L12 5l-3 7.4-4.8-3.6L3 18zm0 2h18v1.5H3V20z" />
+                  </svg>
+                  Global CR
+                </span>
+              )}
+              {user && !isOwner && crSections.length > 0 && (
+                <span className="inline-flex shrink-0 items-center rounded-full bg-[#e8edf7] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#16336d]">
+                  CR · {crSections.map((entry) => crSectionLabel(entry)).join(', ')}
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 truncate text-xs text-[#667085]">
               {user ? user.email || 'Email not provided' : 'Student account'}
             </p>
