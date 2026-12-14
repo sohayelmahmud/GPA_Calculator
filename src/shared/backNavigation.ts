@@ -21,3 +21,19 @@ export function tabHistoryMode(currentTab: string, nextTab: string): 'push' | 'r
   if (currentTab === 'Today') return 'push';
   return 'replace';
 }
+
+// The bottom history entry may carry no tab state at all (the very
+// first load). That entry is Home, so a pop landing on it must show
+// Today — treating "no state" as "keep current tab" is what made the
+// navbar Home button look dead.
+export function tabForHistoryEntry(stateTab: unknown): string {
+  return typeof stateTab === 'string' && stateTab ? stateTab : 'Today';
+}
+
+// Tapping Home pops straight to the bottom (Today) entry, however
+// many entries sit above it (navbar page, or subpage on top of one).
+// Returns 0 when already at the bottom (caller replaces instead).
+export function homeTapDelta(currentIdx: number, bottomIdx: number | null): number {
+  if (bottomIdx === null) return -1;
+  return Math.min(0, bottomIdx - currentIdx);
+}

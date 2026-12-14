@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { tabHistoryMode } from '@shared/backNavigation';
+import { homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
@@ -132,14 +132,30 @@ export default function StudentHub({
   // parent, back from a navbar page returns Home, back from Home
   // exits the app. See src/shared/backNavigation.ts.
   const seededRef = useRef(false);
+  // History index of the bottom (Today) entry, so a navbar Home tap
+  // can pop straight to it from a navbar page or a subpage.
+  const bottomIdxRef = useRef<number | null>(null);
+  const pendingTabRef = useRef<StudentHubTab | null>(null);
   useEffect(() => {
     if (seededRef.current) return;
     seededRef.current = true;
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0 || routeState.seeded) return;
-    const initialTab = isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today';
     const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
-    if (initialTab === 'Today' && !hasSubpage) return;
+    const initialTab = hasSubpage
+      ? 'You'
+      : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today';
+    if (routeState.seeded) {
+      // Reload mid-stack: the stack is already shaped
+      // [Today, navbar?, subpage?], so the bottom is below us.
+      bottomIdxRef.current = initialTab === 'Today' && !hasSubpage
+        ? idx
+        : Math.max(0, idx - (hasSubpage ? 2 : 1));
+      return;
+    }
+    // Shape the stack even when arriving from another route (idx > 0)
+    // or landing on Today: the bottom entry must carry its tab, or
+    // popping back to it leaves the previous tab on screen.
+    bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
     if (initialTab !== 'Today') {
       navigate('/', { state: { activeTab: initialTab, seeded: true } });
@@ -152,8 +168,18 @@ export default function StudentHub({
   }, []);
   // Back/forward: the history entry carries the tab to show.
   useEffect(() => {
-    if (isStudentHubTab(requestedTab) && requestedTab !== activeTab) {
-      setActiveTab(requestedTab);
+    const pendingTab = pendingTabRef.current;
+    if (pendingTab) {
+      // Navbar tap from a subpage popped to the bottom first; now
+      // push the tapped tab above Today so back still goes Home.
+      pendingTabRef.current = null;
+      navigate('/', { state: { activeTab: pendingTab, seeded: true } });
+      setActiveTab(pendingTab);
+      return;
+    }
+    const entryTab = tabForHistoryEntry(requestedTab);
+    if (isStudentHubTab(entryTab) && entryTab !== activeTab) {
+      setActiveTab(entryTab);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
@@ -163,10 +189,29 @@ export default function StudentHub({
       if (subpageOpen) navigate(-1);
       return;
     }
-    const mode = tabHistoryMode(activeTab, tab);
-    if (mode === 'back') { navigate(-1); return; }
-    navigate('/', { replace: mode === 'replace', state: { activeTab: tab, seeded: true } });
+    // A navbar tap always switches, Home included — never rely on
+    // the history entry below to tell us which tab to show.
     setActiveTab(tab);
+    const idx = (window.history.state as { idx?: number } | null)?.idx
+      ?? bottomIdxRef.current ?? 0;
+    const mode = tabHistoryMode(activeTab, tab);
+    if (mode === 'back') {
+      const delta = homeTapDelta(idx, bottomIdxRef.current);
+      if (delta < 0) navigate(delta);
+      else navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
+      return;
+    }
+    if (subpageOpen) {
+      // Pop the subpage and its parent first, then push the tapped
+      // tab above Today (see pendingTabRef in the pop effect).
+      const delta = homeTapDelta(idx, bottomIdxRef.current);
+      if (delta < 0) {
+        pendingTabRef.current = tab;
+        navigate(delta);
+        return;
+      }
+    }
+    navigate('/', { replace: mode === 'replace', state: { activeTab: tab, seeded: true } });
   };
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
