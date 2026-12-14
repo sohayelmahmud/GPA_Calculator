@@ -371,9 +371,11 @@ html[data-mode="dark"] .confirm-pop button[class*="border-[#dce4f2]"] { border-c
    out-specify the Glass section[class*="bg-white"] frost rule, which was
    painting the Home ExamCard (a <section class="bg-white">) plain frosted
    navy/white and hiding the amber entirely. */
-html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(252,238,205,.66) !important; border-color: rgba(214,178,106,.55) !important; backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%); }
+html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(244,222,172,.74) !important; border-color: rgba(196,154,82,.6) !important; backdrop-filter: blur(24px) saturate(145%); -webkit-backdrop-filter: blur(24px) saturate(145%); }
 html[data-mode="dark"] .exam-surface { background-color: #2a2114 !important; border-color: rgba(227,185,111,.35) !important; }
-html[data-theme="glass"][data-mode="dark"] .exam-surface.exam-surface { background-color: rgba(96,70,30,.64) !important; border-color: rgba(227,185,111,.45) !important; backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%); }
+/* Glass dark follows Classic's deep, mature golden (#2a2114): darker and
+   less saturated than a bright amber, translucency/blur kept for glass. */
+html[data-theme="glass"][data-mode="dark"] .exam-surface.exam-surface { background-color: rgba(52,38,18,.78) !important; border-color: rgba(227,185,111,.38) !important; backdrop-filter: blur(24px) saturate(135%); -webkit-backdrop-filter: blur(24px) saturate(135%); }
 .exam-divider { border-color: #f0e3c8 !important; }
 html[data-mode="dark"] .exam-divider { border-color: rgba(227,185,111,.22) !important; }
 .exam-rooms { background-color: #eef2fa; border-color: #dce4f2; color: #16336d; max-width: 100%; }
