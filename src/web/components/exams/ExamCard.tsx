@@ -23,7 +23,7 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
   const nextExam = exams.find((exam) => exam.date >= todayIso);
   if (!nextExam) return null;
   return (
-    <Card compact dense className="mt-2 border-[#ecd9b8] bg-[#fdf8ee]">
+    <Card compact dense className="exam-surface mt-2 border">
     <div className="flex items-center justify-between gap-2">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#7f5d22]">
         <Icon name="calendar" className="h-4 w-4" />
@@ -43,7 +43,7 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
       {(showAllExams ? exams : [nextExam]).map((exam) => {
         const past = exam.date < todayIso;
         return (
-          <div key={exam.courseCode} className={`flex items-stretch gap-2 border-t border-[#f0e3c8] pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
+          <div key={exam.courseCode} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>
             <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
               {formatExamDate(exam.date)}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
@@ -52,16 +52,16 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
             </div>
             <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#b8864b]" />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-[#172235]">
+              <p className="break-words text-xs font-semibold text-[#172235]">
                 {exam.courseCode} · {exam.courseTitle}
               </p>
-              <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+              <p className="mt-0.5 break-words text-[11px] text-[#667085]">
                 {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}
                 {exam.teacher ? ` · ${exam.teacher}` : ''}
               </p>
               {exam.rooms.length > 0 && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
-                  <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
+                <span className="mt-1 inline-flex items-center gap-1 exam-rooms rounded-full border px-2 py-0.5 text-[11px] font-semibold">
+                  <Icon name="pin" className="h-3 w-3 shrink-0" />
                   {exam.rooms.join(' / ')}
                 </span>
               )}

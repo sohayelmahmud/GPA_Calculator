@@ -646,23 +646,22 @@ export default function TimetableTab({
               <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#7f5d22]">Exam</h2>
               <div className="space-y-2">
                 {selectedExams.map((exam) => (
-                  <div key={`${exam.courseCode}-${exam.date}`} className={`flex items-stretch gap-2 rounded-xl border border-[#ecd9b8] bg-[#fdf8ee] px-3 py-2.5 ${selectedDate < todayKey ? 'opacity-55' : ''}`}>
+                  <div key={`${exam.courseCode}-${exam.date}`} className={`flex items-stretch gap-2 exam-surface rounded-xl border px-3 py-2.5 ${selectedDate < todayKey ? 'opacity-55' : ''}`}>
                     <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
                       {formatStudentHubTime(exam.startTime)}
                       <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">{formatStudentHubTime(exam.endTime)}</span>
                     </div>
                     <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#b8864b]" />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-[#172235]">
+                      <p className="break-words text-xs font-semibold text-[#172235]">
                         {exam.courseCode} · {exam.courseTitle}
-                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">EXAM</span>
                       </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                      <p className="mt-0.5 break-words text-[11px] text-[#667085]">
                         {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}{exam.teacher ? ` · ${exam.teacher}` : ''}
                       </p>
                       {exam.rooms.length > 0 && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
-                          <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
+                        <span className="mt-1 inline-flex items-center gap-1 exam-rooms rounded-full border px-2 py-0.5 text-[11px] font-semibold">
+                          <Icon name="pin" className="h-3 w-3 shrink-0" />
                           {exam.rooms.join(' / ')}
                         </span>
                       )}
