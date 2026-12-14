@@ -37,7 +37,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
-  /** Chip text (the CR's tag) top-right on the course line; omit for no chip. */
+  /** Chip text (the CR's tag) on the course/title line, immediately before the tick circle; omit for no chip. */
   tagChip?: string;
 }) {
   const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
@@ -46,37 +46,36 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
   const courseName = course?.title ?? course?.name ?? task.courseCode ?? undefined;
   return (
-    <div className="relative flex items-start gap-2 overflow-hidden px-3 py-2.5"
+    <div className="relative overflow-hidden px-3 py-2.5"
       style={{
         backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
         borderRadius: GROUP_RADIUS[position],
       }}>
-      <span className="min-w-0 flex-1">
-        {courseName && <span className="block break-words text-xs font-bold" style={{ color: '#d97706' }}>{courseName}</span>}
-        <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
-        <span className="block break-words text-xs text-[#667085]">{formatTaskWhen(task)}</span>
-      </span>
-      {/* Right column: chip at the far-right edge on the course line,
-          mark circle (and edit/delete) below it — chip is most right. */}
-      <span className="flex shrink-0 flex-col items-end gap-1.5">
+      {/* Top line: course (or title when no course) left, then chip
+          immediately before the tick circle — circle stays top-right,
+          never pushed down. Edit/delete sit beside them on this line. */}
+      <span className="flex items-center gap-2">
+        {courseName
+          ? <span className="min-w-0 flex-1 break-words text-xs font-bold" style={{ color: '#d97706' }}>{courseName}</span>
+          : <span className={`min-w-0 flex-1 break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>}
+        {onEdit && <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="shrink-0 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>}
+        {onDelete && <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="shrink-0 rounded-full px-1 text-red-600" style={{ minHeight: 0 }}><Icon name="close" className="h-4 w-4" /></button>}
         {tagChip && (
           <span className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider"
             style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: mainTag?.color ?? '#9c3b2e' }}>
             {tagChip}
           </span>
         )}
-        <span className="flex items-center gap-1">
-          {onEdit && <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="shrink-0 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>}
-          {onDelete && <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="shrink-0 rounded-full px-1 text-red-600" style={{ minHeight: 0 }}><Icon name="close" className="h-4 w-4" /></button>}
-          {onToggle && (
-            <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
-              <Icon name="check" className="h-4 w-4" />
-            </button>
-          )}
-        </span>
+        {onToggle && (
+          <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+            <Icon name="check" className="h-4 w-4" />
+          </button>
+        )}
       </span>
+      {courseName && <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>}
+      <span className="block break-words text-xs text-[#667085]">{formatTaskWhen(task)}</span>
     </div>
   );
 }
