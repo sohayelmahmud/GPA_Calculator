@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { normalizeRoll } from '../../shared/rollValidation';
+import { normalizeRoll } from '../../shared/rollValidation.ts';
 import type { AppContext, UserRow } from '../types';
 import {
     extractRollFromEmail,
@@ -11,7 +11,7 @@ import {
     verifyPassword,
     sendBrevoOtpEmail,
     verifyTurnstile,
-} from '../utils/crypto';
+} from '../utils/crypto.ts';
 
 export const authRoutes = new Hono<AppContext>();
 

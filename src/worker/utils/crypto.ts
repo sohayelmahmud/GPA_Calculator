@@ -1,4 +1,4 @@
-import { isValidRoll, normalizeRoll } from '../../shared/rollValidation';
+import { isValidRoll, normalizeRoll } from '../../shared/rollValidation.ts';
 import type { Env } from '../types';
 
 export const STUDENT_EMAIL_DOMAIN = '@isbstudent.comsats.edu.pk';
