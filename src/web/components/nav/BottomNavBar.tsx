@@ -22,13 +22,8 @@ export default function BottomNavBar({
   onTabSelect: (tab: StudentHubTab) => void;
 }) {
   const tabsToShow = visibleTabs ?? tabs.map(({ name }) => name);
-  const activeIndex = activeTab ? tabsToShow.indexOf(activeTab) : -1;
   return (
     <nav aria-label="Main navigation" className="app-bottom-nav fixed bottom-[calc(env(safe-area-inset-bottom)+10px)] left-1/2 z-20 flex w-[min(calc(100%-40px),448px)] -translate-x-1/2 items-center justify-around rounded-xl border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
-      {activeIndex >= 0 && (
-        <span aria-hidden className="nav-slider pointer-events-none absolute top-1.5 bottom-1.5 rounded-[10px] bg-[#e7ebf2]"
-          style={{ left: '6px', width: `calc((100% - 12px) / ${tabsToShow.length})`, transform: `translateX(${activeIndex * 100}%)`, transition: 'transform 300ms ease-out' }} />
-      )}
       {tabsToShow.map((name) => tabs.find((tab) => tab.name === name)!).filter(Boolean).map(({ name, label, icon }) => {
         const selected = activeTab === name;
         return (
@@ -37,16 +32,20 @@ export default function BottomNavBar({
             type="button"
             onClick={() => onTabSelect(name)}
             aria-current={selected ? 'page' : undefined}
-            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-2 py-1 text-[10px] font-medium transition-colors duration-300 ${selected ? 'text-[#16336d]' : 'text-[#667085] hover:text-[#344054]'}`}
+            className={`relative z-10 flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-2 py-1 text-[10px] transition-colors duration-300 ${selected ? 'font-extrabold text-[#16336d]' : 'font-medium text-[#667085] hover:text-[#344054]'}`}
           >
             {name === 'You' && userName?.trim() ? (
               <span className="flex h-[24px] w-[24px] items-center justify-center rounded-full bg-[#16336d] text-[12px] font-extrabold text-white">
                 {userName.trim().slice(0, 1).toUpperCase()}
               </span>
             ) : (
-              <Icon name={icon} className="h-[17px] w-[17px]" />
+              <Icon name={icon} className="h-[17px] w-[17px]" strokeWidth={selected ? 2.6 : 1.8} />
             )}
-            {label}
+            <span>{label}</span>
+            <span
+              aria-hidden
+              className={`nav-active-line h-[3px] rounded-full transition-[width] duration-[320ms] ease-[cubic-bezier(0.4,0,0.2,1)] ${selected ? 'w-[34px]' : 'w-0'}`}
+            />
           </button>
         );
       })}

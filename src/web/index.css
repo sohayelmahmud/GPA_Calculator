@@ -182,15 +182,8 @@ html[data-theme="glass"] .app-bottom-nav {
   border-color: rgba(255, 255, 255, 0.65) !important;
   box-shadow: 0 8px 32px rgba(31, 41, 55, 0.12) !important;
 }
-html[data-theme="glass"] .app-bottom-nav button[aria-current="page"] {
-  background: rgba(22, 51, 109, 0.10) !important;
-  border-radius: 10px;
-}
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
   background: rgba(26, 33, 48, 0.42) !important;
-}
-html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
-  background: rgba(255, 255, 255, 0.10) !important;
 }
 /* Glass: everything a little frosted, not much */
 html[data-theme="glass"] [class*="bg-white"],
@@ -205,7 +198,7 @@ html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f7f8f5]"],
 html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f2f6fd]"] {
   background-color: rgba(26, 33, 48, 0.68) !important;
 }
-/* Dark nav: readable labels, selected pill distinct */
+/* Dark nav: readable labels, selected tab distinct */
 html[data-mode="dark"] .app-bottom-nav {
   background: rgba(26, 33, 48, 0.92) !important;
   border-color: rgba(255, 255, 255, 0.12) !important;
@@ -213,9 +206,7 @@ html[data-mode="dark"] .app-bottom-nav {
 }
 html[data-mode="dark"] .app-bottom-nav button { color: #9aa6b8 !important; }
 html[data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
-  background: rgba(147, 178, 255, 0.18) !important;
-  color: #ffffff !important;
-  border-radius: 10px;
+  color: #a9c2f5 !important;
 }
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
   background: rgba(26, 33, 48, 0.55) !important;
@@ -284,9 +275,10 @@ html[data-theme="glass"] .dark-toggle-knob, html[data-mode="dark"] .dark-toggle-
   background-color: #ffffff !important; backdrop-filter: none !important;
 }
 
-html[data-mode="dark"] .nav-slider { background-color: rgba(147,178,255,.20) !important; }
-html[data-theme="glass"] .nav-slider { background-color: rgba(22,51,109,.10) !important; }
-html[data-theme="glass"][data-mode="dark"] .nav-slider { background-color: rgba(255,255,255,.12) !important; }
+/* Bottom nav active tab: bold icon + expanding underline */
+.app-bottom-nav .nav-active-line { background-color: #16336d; }
+.app-bottom-nav button svg { transition: stroke-width .25s ease; }
+html[data-mode="dark"] .app-bottom-nav .nav-active-line { background-color: #a9c2f5; }
 
 @keyframes dark-icon-in { from { transform: rotate(-90deg) scale(.6); opacity: 0; } to { transform: rotate(0) scale(1); opacity: 1; } }
 .dark-icon-anim { animation: dark-icon-in .35s ease-out; }
@@ -298,7 +290,6 @@ html[data-mode="dark"] [class*="bg-[#eef0ec]"] { background-color: rgba(255,255,
 html[data-mode="dark"] [class*="bg-emerald-100"] { background-color: rgba(16,185,129,.22) !important; color: #6ee7b7 !important; }
 html[data-mode="dark"] [class*="bg-blue-100"] { background-color: rgba(59,130,246,.25) !important; color: #93c5fd !important; }
 html[data-mode="dark"] [class*="bg-purple-100"] { background-color: rgba(168,85,247,.25) !important; color: #d8b4fe !important; }
-.app-bottom-nav button[aria-current="page"] { background: transparent !important; }
 html[data-mode="dark"] .course-actions-pill button { border-color: transparent !important; box-shadow: none !important; }
 html[data-theme="glass"] .sheet-dialog { background-color: rgba(248,249,247,.62) !important; }
 html[data-theme="glass"][data-mode="dark"] .sheet-dialog { background-color: rgba(20,27,40,.68) !important; }

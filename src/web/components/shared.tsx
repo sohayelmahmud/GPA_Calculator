@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?: string }) {
+export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name: string; className?: string; strokeWidth?: number }) {
   const common = {
     className,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.8,
+    strokeWidth,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,
@@ -67,7 +67,7 @@ export function Icon({ name, className = 'h-5 w-5' }: { name: string; className?
     case 'grip':
       return <svg {...common} strokeWidth={2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
     case 'check':
-      return <svg {...common} strokeWidth={3}><path d="M20 6 9 17l-5-5" /></svg>;
+      return <svg {...common} strokeWidth={Math.max(3, strokeWidth + 0.8)}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     default:
