@@ -398,3 +398,41 @@ html[data-mode="dark"] [class*="border-[#d7e0f2]"] { border-color: rgba(147,178,
 html[data-theme="glass"] .empty-state { background-color: rgba(255,255,255,.42) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
 html[data-mode="dark"] .empty-state { background-color: #232d40 !important; }
 html[data-theme="glass"][data-mode="dark"] .empty-state { background-color: rgba(26,33,48,.42) !important; }
+
+/* Dark sweep for remaining pale surfaces (same bug class as exam/papers/
+   empty-state cards): pale bg had no dark override while dark mode lightens
+   the text on it, so it washed out / showed as a white block in Classic-dark
+   (and Glass-dark). Light mode untouched. */
+html[data-mode="dark"] [class*="bg-[#f7f9fd]"],
+html[data-mode="dark"] [class*="bg-[#f2f4f7]"],
+html[data-mode="dark"] [class*="bg-[#eaedf3]"],
+html[data-mode="dark"] [class*="bg-[#e7ebf2]"],
+html[data-mode="dark"] [class*="bg-[#f2f4f1]"] { background-color: rgba(255,255,255,.08) !important; }
+html[data-mode="dark"] [class*="bg-emerald-50"],
+html[data-mode="dark"] [class*="bg-green-50"] { background-color: rgba(16,185,129,.14) !important; border-color: rgba(16,185,129,.35) !important; }
+html[data-mode="dark"] [class*="bg-indigo-50"] { background-color: rgba(99,102,241,.16) !important; border-color: rgba(99,102,241,.38) !important; }
+html[data-mode="dark"] [class*="bg-amber-50"] { background-color: rgba(245,158,11,.14) !important; border-color: rgba(245,158,11,.35) !important; }
+html[data-mode="dark"] [class*="bg-red-50"] { background-color: rgba(228,67,50,.14) !important; border-color: rgba(228,67,50,.35) !important; }
+html[data-mode="dark"] [class*="bg-slate-50"] { background-color: rgba(255,255,255,.07) !important; border-color: rgba(255,255,255,.14) !important; }
+html[data-mode="dark"] [class*="text-emerald-700"],
+html[data-mode="dark"] [class*="text-emerald-800"] { color: #6ee7b7 !important; }
+html[data-mode="dark"] [class*="text-amber-700"],
+html[data-mode="dark"] [class*="text-amber-800"],
+html[data-mode="dark"] [class*="text-amber-900"] { color: #fcd34d !important; }
+html[data-mode="dark"] [class*="text-red-700"],
+html[data-mode="dark"] [class*="text-red-800"] { color: #fca5a5 !important; }
+html[data-mode="dark"] [class*="text-slate-500"],
+html[data-mode="dark"] [class*="text-slate-600"],
+html[data-mode="dark"] [class*="text-slate-800"] { color: #c3ccd9 !important; }
+html[data-mode="dark"] [class*="hover:bg-[#f7f8f5]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#fafbf9]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#f8f9f6]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#f9fafb]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#eaecf0]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#dce4f2]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#e6ecf7]"]:hover,
+html[data-mode="dark"] [class*="hover:bg-indigo-50"]:hover,
+html[data-mode="dark"] [class*="hover:bg-emerald-50"]:hover,
+html[data-mode="dark"] [class*="hover:bg-green-50"]:hover,
+html[data-mode="dark"] [class*="hover:bg-red-50"]:hover,
+html[data-mode="dark"] [class*="hover:bg-[#fef3f2]"]:hover { background-color: rgba(255,255,255,.08) !important; }
