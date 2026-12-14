@@ -375,7 +375,7 @@ html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(244
 html[data-mode="dark"] .exam-surface { background-color: #2a2114 !important; border-color: rgba(227,185,111,.35) !important; }
 /* Glass dark follows Classic's deep, mature golden (#2a2114): darker and
    less saturated than a bright amber, translucency/blur kept for glass. */
-html[data-theme="glass"][data-mode="dark"] .exam-surface.exam-surface { background-color: rgba(52,38,18,.78) !important; border-color: rgba(227,185,111,.38) !important; backdrop-filter: blur(24px) saturate(135%); -webkit-backdrop-filter: blur(24px) saturate(135%); }
+html[data-theme="glass"][data-mode="dark"] .exam-surface.exam-surface { background-color: rgba(42,31,15,.86) !important; border-color: rgba(227,185,111,.38) !important; backdrop-filter: blur(24px) saturate(125%); -webkit-backdrop-filter: blur(24px) saturate(125%); }
 .exam-divider { border-color: #f0e3c8 !important; }
 html[data-mode="dark"] .exam-divider { border-color: rgba(227,185,111,.22) !important; }
 .exam-rooms { background-color: #eef2fa; border-color: #dce4f2; color: #16336d; max-width: 100%; }
