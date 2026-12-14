@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { formatStudentHubTime } from '@/lib/studentHubApi';
+import { formatStudentHubTime, type StudentHubExam, type StudentHubTask } from '@/lib/studentHubApi';
 import type {
   ActiveRoutineGroup,
   MakeupClass,
@@ -12,6 +12,8 @@ import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
+import { isPastDeadlineDate } from '@shared/deadlines';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -19,22 +21,16 @@ function isValidWeekDay(day: string): boolean {
   return studentHubWeekDays.some((item) => item === day);
 }
 
-function getCurrentWeekDates(referenceDate: Date, weekDays: readonly string[]) {
-  const mondayIndex = (referenceDate.getDay() + 6) % 7;
-  const monday = new Date(referenceDate);
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(referenceDate.getDate() - mondayIndex);
-
-  return weekDays.map((day, index) => {
-    const date = new Date(monday);
-    date.setDate(monday.getDate() + index);
-    return { day, dayNumber: date.getDate(), isToday: index === mondayIndex, date: localDateString(date) };
-  });
-}
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const dateKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const parseKey = (key: string) => new Date(`${key}T12:00:00`);
+const addDays = (d: Date, days: number) => { const next = new Date(d); next.setDate(next.getDate() + days); return next; };
+const mondayOf = (d: Date) => addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -((d.getDay() + 6) % 7));
+const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function timeInMinutes(value: string): number {
   const [hours, minutes] = value.split(':').map(Number);
-  return hours * 60 + minutes;
+  return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : Number.POSITIVE_INFINITY;
 }
 
 interface ClashDetail { courseName: string; day: string; from: string; to: string }
@@ -173,11 +169,7 @@ function OptionCard({
 }
 
 export default function TimetableTab({
-  today,
-  todayDay,
   profileLine,
-  program,
-  semester,
   schedule,
   scheduleLoading,
   scheduleError,
@@ -188,14 +180,18 @@ export default function TimetableTab({
   onResetRoutine,
   openAddSignal,
   makeupClasses = [],
+  deadlines = [],
+  exams = [],
+  courses = [],
+  onToggleDeadline,
   needsSectionGuide = false,
   onSetSection,
 }: {
-  today: string;
-  todayDay: string;
+  today?: string;
+  todayDay?: string;
   profileLine: string;
-  program: string | undefined;
-  semester: number | undefined;
+  program?: string;
+  semester?: number;
   schedule: StudentHubSchedule;
   scheduleLoading: boolean;
   scheduleError: string;
@@ -206,12 +202,16 @@ export default function TimetableTab({
   onResetRoutine: () => Promise<void>;
   openAddSignal?: number;
   makeupClasses?: MakeupClass[];
+  deadlines?: StudentHubTask[];
+  exams?: StudentHubExam[];
+  courses?: Array<{ code: string; name: string }>;
+  onToggleDeadline?: (task: StudentHubTask) => void;
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
-  const [selectedDay, setSelectedDay] = useState<string>(() =>
-    isValidWeekDay(todayDay) ? todayDay : studentHubWeekDays[0],
-  );
+  const [selectedDate, setSelectedDate] = useState<string>(() => localDateString(new Date()));
+  const [calendarExpanded, setCalendarExpanded] = useState(false);
+  const [viewMonth, setViewMonth] = useState<Date>(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
   const [search, setSearch] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('');
@@ -219,26 +219,28 @@ export default function TimetableTab({
   const [busyAction, setBusyAction] = useState(false);
 
   useEffect(() => {
-    if (isValidWeekDay(todayDay)) setSelectedDay(todayDay);
-  }, [todayDay]);
-
-  useEffect(() => {
     if (openAddSignal) setEditorMode('add');
   }, [openAddSignal]);
 
-  const [weekReference, setWeekReference] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setWeekReference(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const weekDays = useMemo(
-    () => getCurrentWeekDates(weekReference, studentHubWeekDays),
-    [weekReference],
-  );
-  // Makeup sits inside its weekday, sorted by time, but only in the
-  // week its exact date falls in — this page shows the current week,
-  // so a makeup three weeks away must not look like this Saturday.
-  const selectedDate = weekDays.find((item) => item.day === selectedDay)?.date;
+  const selected = parseKey(selectedDate);
+  const selectedDay = WEEKDAY_SHORT[(selected.getDay() + 6) % 7];
+  const todayKey = localDateString(new Date());
+  const stripDays = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(selected), i));
+  const monthGridStart = mondayOf(viewMonth);
+  const monthDays = Array.from({ length: 42 }, (_, i) => addDays(monthGridStart, i));
+  const deadlineDates = new Set(deadlines.filter((d) => !isPastDeadlineDate(d.dueAt)).map((d) => dateKey(new Date(d.dueAt))));
+  const examDates = new Set(exams.map((exam) => exam.date));
+  const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
+  const selectDate = (date: Date) => {
+    setSelectedDate(dateKey(date));
+    setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+  };
+  const selectedExams = exams.filter((exam) => exam.date === selectedDate)
+    .sort((a, b) => a.startTime.localeCompare(b.startTime));
+  // Past deadlines leave student views; CR list keeps them greyed.
+  const selectedDeadlines = deadlines
+    .filter((deadline) => dateKey(new Date(deadline.dueAt)) === selectedDate && !isPastDeadlineDate(deadline.dueAt))
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
     .map((makeup) => ({
@@ -257,7 +259,7 @@ export default function TimetableTab({
       makeupNote: makeup.note,
     }));
   const selectedSlots = [
-    ...schedule.slots.filter((slot) => slot.day_of_week === selectedDay),
+    ...(isValidWeekDay(selectedDay) ? schedule.slots.filter((slot) => slot.day_of_week === selectedDay) : []),
     ...selectedMakeup,
   ].sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
@@ -306,27 +308,40 @@ export default function TimetableTab({
   return (
     <>
       <header className="mb-4">
-        <p className="text-xs font-medium text-[#667085]">{today}</p>
-        <div className="mt-0.5 flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Timetable</h1>
-            <p className="mt-0.5 truncate text-xs font-medium text-[#667085]">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-baseline gap-2">
+            <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Calendar</h1>
+            <span className="truncate text-xs font-semibold text-[#667085]">
               {profileLine}
               {!canEdit && (
                 <span className="ml-1.5 rounded bg-[#eef2fa] px-1.5 py-0.5 text-[10px] font-semibold text-[#16336d]">Guest view</span>
               )}
-            </p>
+            </span>
           </div>
-          <div className="flex shrink-0 gap-1.5 pt-1">
+          <button
+            type="button"
+            aria-expanded={calendarExpanded}
+            aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
+            onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
+            className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
+            style={{ minHeight: 0 }}
+          >
+            {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
+              <path d="M12 16.5 4.5 8h15L12 16.5Z" />
+            </svg>
+          </button>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="text-xs font-medium text-[#667085]">
+            {selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            {selectedDate === todayKey ? ' · Today' : ''}
+          </p>
+          <div className="flex shrink-0 gap-1.5">
             <button
               type="button"
               disabled={!canEdit || schedule.needsSection === true}
-              onClick={() => {
-                setEditorMode('add');
-                setSelectedCourse('');
-                setSearch('');
-                setActionError('');
-              }}
+              onClick={() => { setEditorMode('add'); setSelectedCourse(''); setSearch(''); setActionError(''); }}
               className="rounded-full border border-[#dce4f2] bg-white px-4 py-1.5 text-xs font-semibold text-[#16336d] transition hover:bg-[#eef2fa] disabled:opacity-50"
             >
               Add
@@ -334,12 +349,7 @@ export default function TimetableTab({
             <button
               type="button"
               disabled={!canEdit || schedule.needsSection === true}
-              onClick={() => {
-                setEditorMode('edit');
-                setSelectedCourse('');
-                setSearch('');
-                setActionError('');
-              }}
+              onClick={() => { setEditorMode('edit'); setSelectedCourse(''); setSearch(''); setActionError(''); }}
               className="rounded-full border border-[#e4e6e1] bg-white px-4 py-1.5 text-xs font-semibold text-[#344054] transition hover:bg-[#f7f8f5] disabled:opacity-50"
             >
               Edit
@@ -526,59 +536,128 @@ export default function TimetableTab({
         </Card>
       )}
 
-      <div className="mb-4 grid grid-cols-6 gap-1.5">
-        {weekDays.map((item) => {
-          const isSelected = item.day === selectedDay;
-          return (
-            <button
-              key={item.day}
-              type="button"
-              aria-pressed={isSelected}
-              onClick={() => setSelectedDay(item.day)}
-              className={`flex flex-col items-center justify-center rounded-lg border py-1.5 transition ${isSelected
-                ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
-                : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'
-                }`}
-            >
-              <span className={`text-[10px] font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}>
-                {item.day}
-              </span>
-              <span className="mt-0.5 text-sm font-bold leading-tight">{item.dayNumber}</span>
-              {item.isToday && (
-                <span className={`mt-1 h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {calendarExpanded ? (
+        <div className="mb-4 rounded-2xl border border-[#e6e8e3] bg-white p-3">
+          <div className="flex items-center justify-between">
+            <button type="button" aria-label="Previous month" onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>‹</button>
+            <p className="text-sm font-bold text-[#172235]">{viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
+            <button type="button" aria-label="Next month" onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>›</button>
+          </div>
+          <div className="mt-2 grid grid-cols-7 text-center text-[10px] font-extrabold uppercase text-[#98a2b3]">
+            {WEEKDAY_SHORT.map((day) => <span key={day}>{day}</span>)}
+          </div>
+          <div className="mt-1 grid grid-cols-7 gap-1">
+            {monthDays.map((date) => {
+              const key = dateKey(date);
+              const isSelected = key === selectedDate;
+              const inMonth = date.getMonth() === viewMonth.getMonth();
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                  onClick={() => selectDate(date)}
+                  className={`flex flex-col items-center rounded-xl py-1.5 text-sm font-semibold ${isSelected ? 'bg-[#16336d] text-white' : inMonth ? 'text-[#172235]' : 'text-[#c4cbd6]'} ${key === todayKey && !isSelected ? 'ring-1 ring-[#16336d]' : ''}`}
+                  style={{ minHeight: 0 }}
+                >
+                  {date.getDate()}
+                  <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
+                    {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
+                    {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
+                    {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 flex flex-wrap gap-3 text-[10px] font-semibold text-[#667085]">
+            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />Exam</span>
+            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-red-500" />Deadline</span>
+            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-400" />Makeup</span>
+          </p>
+        </div>
+      ) : (
+        <div className="mb-4 grid grid-cols-7 gap-1.5">
+          {stripDays.map((date, index) => {
+            const key = dateKey(date);
+            const isSelected = key === selectedDate;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={isSelected}
+                aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                onClick={() => selectDate(date)}
+                className={`flex flex-col items-center justify-center rounded-lg border py-1.5 transition ${isSelected
+                  ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
+                  : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
+              >
+                <span className={`text-[10px] font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}>{WEEKDAY_SHORT[index]}</span>
+                <span className="mt-0.5 text-sm font-bold leading-tight">{date.getDate()}</span>
+                <span className="mt-1 flex h-1.5 items-center gap-0.5">
+                  {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
+                  {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
+                  {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'bg-red-500'}`} />}
+                  {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {scheduleLoading ? (
         <Skeleton rows={4} />
       ) : scheduleError ? (
         <p role="alert" className="rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{scheduleError}</p>
-      ) : !schedule.slots.length && !selectedSlots.length ? (
+      ) : needsSectionGuide && !schedule.slots.length && !selectedExams.length && !selectedDeadlines.length ? (
         <Card compact dense>
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="calendar" className="h-5 w-5" />
           </div>
-          <EmptyState>
-            {needsSectionGuide
-              ? 'Set a section first from your profile to see your timetable, exams and deadlines.'
-              : program && semester
-                ? `No timetable configured for ${program} Semester ${semester}.`
-                : 'No timetable configured yet. Set your programme and semester to see your classes.'}
-          </EmptyState>
-          {needsSectionGuide && (
-            <button
-              type="button"
-              onClick={() => onSetSection?.()}
-              className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-            >
-              Set my section
-            </button>
-          )}
+          <EmptyState>Set a section first from your profile to see your timetable, exams and deadlines.</EmptyState>
+          <button type="button" onClick={() => onSetSection?.()} className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white">
+            Set my section
+          </button>
         </Card>
-      ) : selectedSlots.length ? (
+      ) : (
+        <>
+          {selectedExams.length > 0 && (
+            <section className="mb-4">
+              <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#7f5d22]">Exam</h2>
+              <div className="space-y-2">
+                {selectedExams.map((exam) => (
+                  <div key={`${exam.courseCode}-${exam.date}`} className={`flex items-stretch gap-2 rounded-xl border border-[#ecd9b8] bg-[#fdf8ee] px-3 py-2.5 ${selectedDate < todayKey ? 'opacity-55' : ''}`}>
+                    <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
+                      {formatStudentHubTime(exam.startTime)}
+                      <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">{formatStudentHubTime(exam.endTime)}</span>
+                    </div>
+                    <span aria-hidden="true" className="w-1 shrink-0 rounded-md bg-[#b8864b]" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-semibold text-[#172235]">
+                        {exam.courseCode} · {exam.courseTitle}
+                        <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-amber-800">EXAM</span>
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+                        {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}{exam.teacher ? ` · ${exam.teacher}` : ''}
+                      </p>
+                      {exam.rooms.length > 0 && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">
+                          <Icon name="pin" className="h-3 w-3 text-[#16336d]" />
+                          {exam.rooms.join(' / ')}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="mb-4">
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Classes</h2>
+            {selectedSlots.length ? (
         <div className="space-y-2">
           {selectedSlots.map((slot, index) => (
             <div
@@ -621,8 +700,31 @@ export default function TimetableTab({
             </div>
           ))}
         </div>
-      ) : (
-        <Card compact dense><EmptyState>No classes on {selectedDay}.</EmptyState></Card>
+            ) : (
+              <Card compact dense><EmptyState>No classes{selectedDate === todayKey ? ' today' : ` on ${selectedDay}`}.</EmptyState></Card>
+            )}
+          </section>
+
+          <section>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
+            {selectedDeadlines.length ? (
+              <div className="flex flex-col gap-[3px]">
+                {selectedDeadlines.map((deadline, index) => (
+                  <TaskEntry
+                    key={deadline.id}
+                    task={deadline}
+                    courses={courses}
+                    onToggle={onToggleDeadline}
+                    position={taskGroupPosition(index, selectedDeadlines.length)}
+                    sourceTag="Academic"
+                  />
+                ))}
+              </div>
+            ) : (
+              <Card compact dense><EmptyState>No deadlines{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
+            )}
+          </section>
+        </>
       )}
     </>
   );

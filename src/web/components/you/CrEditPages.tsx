@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   createCrExam,
+  createStudentHubTask,
+  createStudentHubTaskTag,
+  deleteStudentHubTask,
+  deleteStudentHubTaskTag,
+  fetchCrDeadlines,
+  updateStudentHubTask,
+  updateStudentHubTaskTag,
   createCrMakeup,
   createCrSlot,
   crSectionLabel,
@@ -19,12 +26,15 @@ import {
   type CrSlot,
   type MakeupClass,
   type StudentHubExam,
+  type StudentHubTask,
+  type StudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import OverlayPicker from '../shared/OverlayPicker';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import { TaskEntry } from '../tasks/TasksCard';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
 
 export interface CrProfileTarget {
@@ -770,6 +780,297 @@ export function CrExamsPage(props: PageProps) {
           </div>
         )) : (
           <Card compact dense><EmptyState>No exams for this section yet.</EmptyState></Card>
+        )}
+      </div>
+    </PageShell>
+  );
+}
+
+interface DeadlineDraft {
+  id: number | null;
+  title: string;
+  courseCode: string;
+  courseName: string;
+  tags: Array<{ title: string; color: string; group: string }>;
+  date: string;
+  time: string;
+  place: string;
+}
+
+const DEADLINE_BASE_TAGS = [
+  { title: 'Quiz', color: '#2563eb', group: 'Academic' },
+  { title: 'Assignment', color: '#dc2626', group: 'Academic' },
+  { title: 'Lab', color: '#d97706', group: 'Academic' },
+];
+const DEADLINE_PALETTE = ['#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
+
+export function CrDeadlinesPage(props: PageProps) {
+  const { options, target, setKey, setOwnerTarget } = useTarget(props);
+  const [deadlines, setDeadlines] = useState<StudentHubTask[]>([]);
+  const [sectionTags, setSectionTags] = useState<StudentHubTaskTag[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [draft, setDraft] = useState<DeadlineDraft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [newTag, setNewTag] = useState('');
+  const [newColor, setNewColor] = useState(DEADLINE_PALETTE[0]);
+  const [manageTags, setManageTags] = useState(false);
+  const [editTag, setEditTag] = useState<{ id?: number; title: string; color: string; baseTitle?: string } | null>(null);
+  const targetKey = target ? crSectionLabel(target) : '';
+  const todayDate = localDateString(new Date());
+
+  const load = async () => {
+    if (!target) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      const data = await fetchCrDeadlines(target);
+      setDeadlines(data.tasks);
+      setSectionTags(data.tags);
+      setError('');
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load section deadlines');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void load(); setDraft(null); }, [targetKey]);
+
+  const tagOptions = [
+    ...DEADLINE_BASE_TAGS.flatMap((base) => {
+      const override = sectionTags.find((tag) => tag.baseTitle?.toLowerCase() === base.title.toLowerCase());
+      if (override?.deleted) return [];
+      return [{ id: override?.id, title: override?.title ?? base.title, color: override?.color ?? base.color, group: 'Academic', baseTitle: base.title }];
+    }),
+    ...sectionTags
+      .filter((tag) => !tag.deleted && !tag.baseTitle)
+      .map((tag) => ({ id: tag.id, title: tag.title, color: tag.color, group: 'Academic', baseTitle: undefined as string | undefined })),
+  ];
+
+  const toggleDraftTag = (tag: { title: string; color: string; group: string }) => {
+    if (!draft) return;
+    const has = draft.tags.some((item) => item.title.toLowerCase() === tag.title.toLowerCase());
+    setDraft({
+      ...draft,
+      tags: has
+        ? draft.tags.filter((item) => item.title.toLowerCase() !== tag.title.toLowerCase())
+        : [...draft.tags, { title: tag.title, color: tag.color, group: tag.group }],
+    });
+  };
+
+  const save = async () => {
+    if (!target || !draft) return;
+    if (!draft.title.trim() || !draft.date) {
+      setError('Title and date required. Course is optional.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const body = {
+      scope: 'section',
+      kind: 'deadline',
+      title: draft.title.trim(),
+      tags: draft.tags,
+      courseCode: draft.courseCode.trim().toUpperCase() || null,
+      dueAt: new Date(`${draft.date}T${draft.time || '23:59'}`).toISOString(),
+      place: draft.place.trim(),
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+    };
+    try {
+      if (draft.id) await updateStudentHubTask(draft.id, body);
+      else await createStudentHubTask(body);
+      setDraft(null);
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save deadline');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (deadline: StudentHubTask) => {
+    if (!(await confirmDialog(`Delete “${deadline.title}”? This removes the deadline for the whole section.`, { title: 'Delete deadline', confirmLabel: 'Delete', danger: true }))) return;
+    try {
+      await deleteStudentHubTask(deadline.id);
+      if (draft?.id === deadline.id) setDraft(null);
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete deadline');
+    }
+  };
+
+  const createTag = async () => {
+    if (!target || !newTag.trim()) return;
+    try {
+      await createStudentHubTaskTag({ scope: 'section', title: newTag.trim(), color: newColor, program: target.program, semester: target.semester, section: target.section });
+      setNewTag('');
+      await load();
+      if (draft) setDraft({ ...draft, tags: [...draft.tags, { title: newTag.trim(), color: newColor, group: 'Academic' }] });
+    } catch (tagError) {
+      setError(tagError instanceof Error ? tagError.message : 'Unable to create tag');
+    }
+  };
+
+  const saveTagEdit = async () => {
+    if (!target || !editTag || !editTag.title.trim()) return;
+    try {
+      await updateStudentHubTaskTag({ id: editTag.id, scope: 'section', title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle, program: target.program, semester: target.semester, section: target.section });
+      setEditTag(null);
+      await load();
+      props.onChanged();
+    } catch (tagError) {
+      setError(tagError instanceof Error ? tagError.message : 'Unable to edit tag');
+    }
+  };
+
+  const removeTag = async (tag: { id?: number; title: string; color: string; baseTitle?: string }) => {
+    if (!target) return;
+    try {
+      await deleteStudentHubTaskTag({ id: tag.id, scope: 'section', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, program: target.program, semester: target.semester, section: target.section });
+      if (editTag?.title === tag.title) setEditTag(null);
+      await load();
+      props.onChanged();
+    } catch (tagError) {
+      setError(tagError instanceof Error ? tagError.message : 'Unable to delete tag');
+    }
+  };
+
+  const sorted = [...deadlines].sort((a, b) => {
+    const aPast = localDateString(new Date(a.dueAt)) < todayDate;
+    const bPast = localDateString(new Date(b.dueAt)) < todayDate;
+    if (aPast !== bPast) return aPast ? 1 : -1;
+    return aPast ? b.dueAt.localeCompare(a.dueAt) : a.dueAt.localeCompare(b.dueAt);
+  });
+
+  return (
+    <PageShell title="Section deadlines" subtitle="Quizzes, assignments and labs for the whole section" onBack={props.onBack}>
+      <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
+      {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {draft && target && (
+        <FormPopup title={draft.id ? 'Edit deadline' : 'Add deadline'} error={error} onClose={() => setDraft(null)}>
+          <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Title, e.g. EW Assignment 4" className={inputClass} />
+          <CourseSearchPicker
+            label="Course (optional)"
+            value={draft.courseCode}
+            valueName={draft.courseName}
+            onChange={(courseCode, courseName) => setDraft({ ...draft, courseCode, courseName })}
+          />
+          {draft.courseCode && (
+            <button type="button" onClick={() => setDraft({ ...draft, courseCode: '', courseName: '' })} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>
+              Clear course
+            </button>
+          )}
+          <div>
+            <div className="flex items-center justify-between">
+              <p className={labelClass}>Tag</p>
+              <button type="button" onClick={() => setManageTags((v) => !v)} className="text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {manageTags ? 'Hide tags' : 'Manage tags'}
+              </button>
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {tagOptions.map((tag) => {
+                const selected = draft.tags.some((item) => item.title.toLowerCase() === tag.title.toLowerCase());
+                return (
+                  <button key={`${tag.baseTitle ?? ''}-${tag.id ?? tag.title}`} type="button" onClick={() => toggleDraftTag(tag)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                    style={{ backgroundColor: tag.color, minHeight: 0 }}>
+                    {selected ? '✓ ' : ''}{tag.title}
+                  </button>
+                );
+              })}
+            </div>
+            {manageTags && (
+              <div className="mt-3 rounded-xl border border-[#e1e4df] p-3">
+                <div className="space-y-1.5">
+                  {tagOptions.map((tag) => (
+                    <div key={`manage-${tag.baseTitle ?? ''}-${tag.id ?? tag.title}`} className="flex items-center gap-2">
+                      <span className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color }}>{tag.title}</span>
+                      <button type="button" onClick={() => setEditTag({ id: tag.id, title: tag.title, color: tag.color, baseTitle: tag.baseTitle })} className="ml-auto text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
+                      <button type="button" onClick={() => void removeTag(tag)} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
+                    </div>
+                  ))}
+                </div>
+                {editTag && (
+                  <div className="mt-3">
+                    <input value={editTag.title} onChange={(event) => setEditTag({ ...editTag, title: event.target.value })} placeholder="Tag title" className={inputClass} />
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      {DEADLINE_PALETTE.map((color) => (
+                        <button key={color} type="button" aria-label={`Color ${color}`} onClick={() => setEditTag({ ...editTag, color })}
+                          className={`h-8 w-8 rounded-full ${editTag.color === color ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: color, minHeight: 0, minWidth: 0 }} />
+                      ))}
+                      <button type="button" onClick={() => setEditTag(null)} className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                      <button type="button" onClick={() => void saveTagEdit()} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Save</button>
+                    </div>
+                  </div>
+                )}
+                <p className="mt-4 text-xs font-bold text-[#172235]">New tag</p>
+                <input value={newTag} onChange={(event) => setNewTag(event.target.value)} placeholder="Tag title" className={`${inputClass} mt-1.5`} />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  {DEADLINE_PALETTE.map((color) => (
+                    <button key={color} type="button" aria-label={`Color ${color}`} onClick={() => setNewColor(color)}
+                      className={`h-8 w-8 rounded-full ${newColor === color ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: color, minHeight: 0, minWidth: 0 }} />
+                  ))}
+                  <button type="button" onClick={() => void createTag()} className="ml-auto text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Add tag</button>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className={labelClass}>
+              Date
+              <input type="date" value={draft.date} onChange={(event) => setDraft({ ...draft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
+            </label>
+            <label className={labelClass}>
+              Time
+              <input type="time" value={draft.time} onChange={(event) => setDraft({ ...draft, time: event.target.value })} className={`${inputClass} mt-1.5`} />
+            </label>
+          </div>
+          <label className={labelClass}>
+            Note / place
+            <input value={draft.place} onChange={(event) => setDraft({ ...draft, place: event.target.value })} placeholder="Portal / Class / MS Teams / Print" className={`${inputClass} mt-1.5`} />
+          </label>
+          <div className="flex gap-4">
+            <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+          </div>
+        </FormPopup>
+      )}
+      {target && !draft && (
+        <AddFab label="Add deadline" onClick={() => setDraft({ id: null, title: '', courseCode: '', courseName: '', tags: [], date: todayDate, time: '23:59', place: '' })} />
+      )}
+      <div className="mt-3 flex flex-col gap-[3px]">
+        {loading ? <Skeleton rows={4} /> : sorted.length ? sorted.map((deadline) => {
+          const past = localDateString(new Date(deadline.dueAt)) < todayDate;
+          const due = new Date(deadline.dueAt);
+          return (
+            <div key={deadline.id} className={past ? 'opacity-50' : ''}>
+              <TaskEntry
+                task={deadline}
+                position="single"
+                sourceTag="Academic"
+                onEdit={() => setDraft({
+                  id: deadline.id,
+                  title: deadline.title,
+                  courseCode: deadline.courseCode ?? '',
+                  courseName: '',
+                  tags: (deadline.tags?.length ? deadline.tags : deadline.tag ? [{ title: deadline.tag, color: deadline.tagColor, group: 'Academic' }] : [])
+                    .map((tag) => ({ title: tag.title, color: tag.color, group: tag.group ?? 'Academic' })),
+                  date: localDateString(due),
+                  time: `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
+                  place: deadline.place ?? '',
+                })}
+                onDelete={() => void remove(deadline)}
+              />
+              {past && <p className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wide text-[#667085]">Past</p>}
+            </div>
+          );
+        }) : (
+          <Card compact dense><EmptyState>No deadlines for this section yet.</EmptyState></Card>
         )}
       </div>
     </PageShell>

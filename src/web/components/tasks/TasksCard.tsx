@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
+import { homeEntries, homeEntrySource, type HomeEntrySource } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 
 export function isTodayTask(task: StudentHubTask) {
@@ -35,13 +37,13 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
-  sourceTag?: 'Academic' | 'Personal';
+  sourceTag?: HomeEntrySource;
 }) {
   const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
   const priority = tags.find((tag) => tag.group === 'Priority' || /^(high|mid|low)$/i.test(tag.title));
   const mainTag = tags.find((tag) => tag !== priority);
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
-  const courseName = course?.title ?? course?.name;
+  const courseName = course?.title ?? course?.name ?? task.courseCode ?? undefined;
   return (
     <div className={`relative flex items-start gap-2 overflow-hidden px-3 pt-2.5 ${sourceTag ? 'pb-6' : 'pb-2.5'}`}
       style={{
@@ -57,14 +59,14 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
       {onEdit && <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="shrink-0 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>}
       {onDelete && <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="shrink-0 rounded-full px-1 text-red-600" style={{ minHeight: 0 }}><Icon name="close" className="h-4 w-4" /></button>}
       {onToggle && (
-        <button type="button" aria-label={task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
+        <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="check" className="h-4 w-4" />
         </button>
       )}
       {sourceTag && (
         <span className="absolute bottom-1.5 right-2.5 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider"
-          style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: sourceTag === 'Academic' ? '#9c3b2e' : '#8a5a12' }}>
+          style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: sourceTag === 'Academic' ? '#9c3b2e' : sourceTag === 'Study' ? '#16336d' : '#8a5a12' }}>
           {sourceTag}
         </span>
       )}
@@ -74,34 +76,49 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
 export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
   tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onToggle?: (t: StudentHubTask) => void;
 }) {
-  const academic = taskGroups(tasks.filter((t) => t.scope === 'section'));
-  const personal = taskGroups(tasks.filter((t) => t.scope === 'personal'));
-  // Today: Academic first, then Personal. Upcoming: fixed quotas
-  // (3 Academic + 2 Personal, no backfill), merged and sorted by date only.
-  const today = [...academic.today, ...personal.today];
-  const upcoming = [
-    ...academic.upcoming.slice(0, 3).map((task) => ({ task, sourceTag: 'Academic' as const })),
-    ...personal.upcoming.slice(0, 2).map((task) => ({ task, sourceTag: 'Personal' as const })),
-  ].sort((a, b) => a.task.dueAt.localeCompare(b.task.dueAt));
-  const hasOpen = tasks.some((t) => !t.done);
+  const [expanded, setExpanded] = useState(false);
+  // Deadlines are not tasks: a marked deadline stays strikethrough
+  // in place until its date passes. Own done tasks leave.
+  const { next24, upcoming } = homeEntries(tasks);
+  // Collapsed Upcoming keeps the old quotas (3 Academic + 2 own, no
+  // backfill), merged by date. See all expands on Home (exam-card
+  // behaviour) to every upcoming entry.
+  const academicUpcoming = upcoming.filter((t) => t.scope === 'section').slice(0, 3);
+  const ownUpcoming = upcoming.filter((t) => t.scope === 'personal').slice(0, 2);
+  const collapsedUpcoming = [...academicUpcoming, ...ownUpcoming]
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const shownUpcoming = expanded ? upcoming : collapsedUpcoming;
+  const hasMore = upcoming.length > collapsedUpcoming.length;
+  const hasAny = next24.length > 0 || upcoming.length > 0;
+  const group = (label: string, list: StudentHubTask[], tone: string) => list.length > 0 && (
+    <>
+      <p className={`mt-3 text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
+      <div className="mt-1.5 flex flex-col gap-[3px]">
+        {list.map((t, i) => (
+          <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle}
+            position={taskGroupPosition(i, list.length)} sourceTag={homeEntrySource(t)} />
+        ))}
+      </div>
+    </>
+  );
   return (
     <Card compact dense className="mt-2">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-bold text-[#172235]">Deadlines</h2>
-        <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-          See all <Icon name="chevron" className="h-3.5 w-3.5" />
-        </button>
+        {hasMore ? (
+          <button type="button" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+            {expanded ? 'Show less' : 'See all'} <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform ${expanded ? '-rotate-90' : 'rotate-90'}`} />
+          </button>
+        ) : (
+          <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+            Tasks <Icon name="chevron" className="h-3.5 w-3.5" />
+          </button>
+        )}
       </div>
-      {hasOpen ? <>
-        {today.length > 0 && <>
-          <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
-          <div className="mt-1.5 flex flex-col gap-[3px]">{today.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, today.length)} />)}</div>
-        </>}
-        {upcoming.length > 0 && <>
-          <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
-          <div className="mt-1.5 flex flex-col gap-[3px]">{upcoming.map(({ task: t, sourceTag }, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, upcoming.length)} sourceTag={sourceTag} />)}</div>
-        </>}
-      </> : <p className="mt-2 text-xs text-[#667085]">No deadlines yet. Tap See all to add personal tasks.</p>}
+      {hasAny ? <>
+        {group('Next 24 hours', next24, 'text-red-700')}
+        {group('Upcoming', shownUpcoming, 'text-[#667085]')}
+      </> : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
     </Card>
   );
 }

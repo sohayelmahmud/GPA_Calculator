@@ -5,7 +5,7 @@ import { Icon } from '../shared';
 const SEEN_KEY = 'studenthub_onboarding_seen_v1';
 
 const steps = [
-  { icon: 'calendar', title: 'Timetable & exams', text: 'Your classes, rooms and final exam datesheet in one place.' },
+  { icon: 'calendar', title: 'Calendar, exams & deadlines', text: 'Your classes, exams and deadlines for any date in one place.' },
   { icon: 'book', title: 'Past papers', text: 'Previous papers with solutions for your courses.' },
   { icon: 'check', title: 'Deadlines & tasks', text: 'Sign in and set your section to see quiz and assignment deadlines, plus your personal tasks.' },
   { icon: 'star', title: 'GPA calculator', text: 'SGPA, CGPA and marks, calculated for you.' },

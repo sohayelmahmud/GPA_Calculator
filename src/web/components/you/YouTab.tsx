@@ -12,7 +12,7 @@ import { Card, Icon, titleCaseName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
-import { CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
+import { CrDeadlinesPage, CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
 import OverlayPicker from '../shared/OverlayPicker';
@@ -83,6 +83,7 @@ export default function YouTab({
   profileTarget = { program: null, semester: null, section: null },
   onCrTimetableChanged,
   onCrExamsChanged,
+  onCrDeadlinesChanged,
   openProgramPickerSignal = 0,
   needsSectionGuide = false,
   onSetSection,
@@ -137,6 +138,7 @@ export default function YouTab({
   profileTarget?: CrProfileTarget;
   onCrTimetableChanged?: () => void;
   onCrExamsChanged?: () => void;
+  onCrDeadlinesChanged?: () => void;
   openProgramPickerSignal?: number;
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
@@ -160,10 +162,10 @@ export default function YouTab({
       : null;
   // CR pages are history subpages: phone back returns to profile.
   const requestedCrPage = routeState.studentHubCrPage;
-  const crPage = requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'makeup' || requestedCrPage === 'apply'
+  const crPage = requestedCrPage === 'deadlines' || requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'makeup' || requestedCrPage === 'apply'
     ? requestedCrPage
     : null;
-  const openCrPage = (page: 'timetable' | 'exams' | 'makeup' | 'apply') => {
+  const openCrPage = (page: 'deadlines' | 'timetable' | 'exams' | 'makeup' | 'apply') => {
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       state: { ...routeState, activeTab: 'You', studentHubCrPage: page },
     });
@@ -259,6 +261,19 @@ export default function YouTab({
     );
   }
 
+  if (crPage === 'deadlines') {
+    return (
+      <ErrorBoundary onBack={closeCrPage} resetKey="cr-deadlines">
+      <CrDeadlinesPage
+        crSections={crSections}
+        isOwner={isOwner}
+        profileTarget={profileTarget}
+        onBack={closeCrPage}
+        onChanged={() => onCrDeadlinesChanged?.()}
+      />
+      </ErrorBoundary>
+    );
+  }
   if (crPage === 'timetable') {
     return (
       <ErrorBoundary onBack={closeCrPage} resetKey="cr-timetable">
@@ -375,6 +390,7 @@ export default function YouTab({
           <ul className="mt-2 grid gap-2">
             {[
               "Post deadlines for your section",
+              "Add makeup classes for your section",
               "Edit your section's timetable",
               "Edit your section's exams",
             ].map((item) => (
@@ -604,14 +620,15 @@ export default function YouTab({
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
               {isOwner
-                ? 'You can manage deadlines in Tasks, and any section timetable, exams and makeup classes here.'
-                : 'You can manage deadlines in Tasks, and your section timetable, exams and makeup classes here.'}
+                ? 'You can manage any section deadlines, makeup classes, exams and timetable here.'
+                : 'You can manage your section deadlines, makeup classes, exams and timetable here.'}
             </p>
           </div>
           {([
-            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'bg-[#e8edf7] text-[#16336d]' },
-            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'bg-[#f5f1e7] text-[#795916]' },
+            { page: 'deadlines' as const, title: 'Section deadlines', subtitle: 'Quizzes, assignments and labs', icon: 'flag', tone: 'bg-[#fdecec] text-[#b42318]' },
             { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup', tone: 'bg-[#fdf0e2] text-[#9a5a00]' },
+            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'bg-[#f5f1e7] text-[#795916]' },
+            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'bg-[#e8edf7] text-[#16336d]' },
           ]).map((row) => (
             <button
               key={row.page}

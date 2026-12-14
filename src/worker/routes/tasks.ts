@@ -25,7 +25,7 @@ async function ensureTables(c: any) {
     `CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`,
     `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`,
   ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
-  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -93,6 +93,9 @@ function parseSlotIds(raw: unknown): string[] | null {
 }
 function clean(body: any) {
   const scope = body.scope === 'section' ? 'section' : 'personal';
+  // Own tasks split Study | Personal; section rows are deadlines.
+  // Legacy personal rows have no kind and read as Personal.
+  const kind = scope === 'section' ? 'deadline' : body.kind === 'study' ? 'study' : 'personal';
   const title = norm(body.title)?.slice(0, 160);
   const rawTags = Array.isArray(body.tags) ? body.tags : (body.tag ? [{ title: body.tag, color: body.tag_color ?? body.tagColor }] : []);
   const seen = new Set<string>(); const tags: Array<{title:string;color:string;group:string}> = [];
@@ -107,11 +110,11 @@ function clean(body: any) {
   const dueAt = norm(body.due_at ?? body.dueAt);
   const place = norm(body.place)?.slice(0, 120);
   if (!title || !dueAt || Number.isNaN(Date.parse(dueAt))) return null;
-  return { scope, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
+  return { scope, kind, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
 }
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : r.kind === 'study' ? 'study' : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -165,6 +168,39 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   return c.json({ tasks: visibleRows.map(mapTask), tags: visibleTags, isAdmin: isAdmin(c), isOwner: isOwner(c), crSections });
 });
 
+
+// CR Section deadlines page: every deadline of one section,
+// past included (greyed in CR list until CR deletes). Owner any
+// section, CR appointed only. Students never use this — their
+// deadlines ride the normal tasks response + offline cache.
+taskRoutes.get('/api/studenthub/cr/deadlines', async (c) => {
+  const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
+  await ensure(c);
+  const program = norm(c.req.query('program'))?.toUpperCase();
+  const semester = Number(c.req.query('semester'));
+  const section = norm(c.req.query('section'))?.toUpperCase() ?? null;
+  if (!program || !Number.isInteger(semester) || semester <= 0) return c.json({ error: 'Section target required' }, 400);
+  if (!(await canManageSection(c, program, semester, section))) return c.json({ error: 'Forbidden' }, 403);
+  const variants = sectionVariants({ program, semester, section });
+  const marks = variants.map(() => '?').join(',');
+  const single = canonSection(section, semester) === String(semester);
+  const sectionSql = variants.length
+    ? `(UPPER(section) IN (${marks})${single ? ' OR section IS NULL' : ''})`
+    : 'section IS NULL';
+  const [rows, tags] = await Promise.all([
+    c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
+       LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE t.scope='section' AND UPPER(t.program)=? AND t.semester=? AND ${sectionSql.replace(/section/g, 't.section')}
+       ORDER BY t.due_at ASC`).bind(user.id, program, semester, ...variants).all(),
+    c.env.gpa_db.prepare(
+      `SELECT id,scope,program,semester,section,title,color,base_title AS baseTitle,deleted FROM task_tags
+       WHERE scope='section' AND UPPER(program)=? AND semester=? AND (${sectionSql} OR section IS NULL) ORDER BY title`)
+      .bind(program, semester, ...variants).all(),
+  ]);
+  return c.json({ tasks: (rows.results as any[]).map(mapTask), tags: tags.results });
+});
+
 taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
@@ -176,9 +212,9 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   if (v.scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tasks for that section' }, 403);
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
   const r = await c.env.gpa_db.prepare(
-    `INSERT INTO tasks (scope,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
-  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place, createdBy: user.id, done: false } }, 201);
+    `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
+  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place, createdBy: user.id, done: false } }, 201);
 });
 
 async function visible(c: any, id: number) {
@@ -219,11 +255,11 @@ taskRoutes.put('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
   }
   const slotIds = t.scope === 'section' && v.courseCode
     ? await slotIdsForCourse(c, dest, v.courseCode) : null;
-  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=?,program=?,semester=?,section=? WHERE id=?')
+  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=?,program=?,semester=?,section=?,kind=? WHERE id=?')
     .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
       t.scope === 'section' ? dest.program : t.program,
       t.scope === 'section' ? dest.semester : t.semester,
-      t.scope === 'section' ? dest.section : t.section, t.id).run();
+      t.scope === 'section' ? dest.section : t.section, v.kind, t.id).run();
   return c.json({ ok: true });
 });
 

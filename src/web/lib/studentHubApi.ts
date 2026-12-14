@@ -740,7 +740,7 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHub
 }
 
 export type StudentHubTask = {
-  id: number; scope: 'section' | 'personal'; program: string | null; semester: number | null;
+  id: number; scope: 'section' | 'personal'; kind?: 'deadline' | 'study' | 'personal'; program: string | null; semester: number | null;
   section: string | null; title: string; tag: string; tagColor: string;
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
   place: string | null; createdBy: string; done: boolean;
@@ -852,6 +852,15 @@ export function replayTaskQueue(userId: string): Promise<number> {
     return applied;
   })().finally(() => { replayInFlight = null; });
   return replayInFlight;
+}
+// CR Section deadlines page list (past included). No cache: CR
+// management is an online action; students read deadlines from the
+// cached tasks response.
+export async function fetchCrDeadlines(target: { program: string; semester: number; section: string }): Promise<{ tasks: StudentHubTask[]; tags: StudentHubTaskTag[] }> {
+  const query = new URLSearchParams({ program: target.program, semester: String(target.semester), section: target.section });
+  const response = await fetch(`/api/studenthub/cr/deadlines?${query.toString()}`, { credentials: 'include' });
+  const data = await parseJsonResponse<{ tasks?: StudentHubTask[]; tags?: StudentHubTaskTag[] }>(response, 'Unable to load section deadlines');
+  return { tasks: data.tasks ?? [], tags: data.tags ?? [] };
 }
 export const createStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'POST', body: JSON.stringify(body) });
 

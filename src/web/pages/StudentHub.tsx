@@ -539,6 +539,7 @@ export default function StudentHub({
       return {
         id: op.tempId,
         scope: body.scope === 'section' ? 'section' : 'personal',
+        kind: body.scope === 'section' ? 'deadline' : body.kind === 'study' ? 'study' : 'personal',
         program: typeof body.program === 'string' ? body.program : null,
         semester: typeof body.semester === 'number' ? body.semester : null,
         section: typeof body.section === 'string' ? body.section : null,
@@ -1129,9 +1130,6 @@ export default function StudentHub({
   // sections exist and none is chosen. Single-section programmes
   // (section legitimately null) are not nagged.
   const needsSectionGuide = !currentProgram || !currentSemester || schedule.needsSection === true;
-  const profileTarget = currentProgram && currentSemester
-    ? { program: currentProgram, semester: currentSemester, section: currentSection ?? null }
-    : null;
   const openSectionSetup = () => {
     selectTab('You');
     setEditingAcademicProfile(true);
@@ -1218,6 +1216,10 @@ export default function StudentHub({
           onResetRoutine={resetRoutine}
           openAddSignal={openAddSignal}
           makeupClasses={visibleMakeup}
+          deadlines={tasks.filter((task) => task.scope === 'section')}
+          exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
+          courses={visibleSchedule.courses}
+          onToggleDeadline={(task) => void toggleTask(task)}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
         />
@@ -1248,12 +1250,6 @@ export default function StudentHub({
           tasks={tasks}
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
-          isAdmin={isAdmin}
-          crSections={crSections}
-          isOwner={isOwner}
-          profileTarget={profileTarget}
-          needsSectionGuide={needsSectionGuide}
-          onSetSection={openSectionSetup}
           canUse={Boolean(user)}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
@@ -1261,13 +1257,10 @@ export default function StudentHub({
             // the request runs in the background (no refetch — the
             // create response carries the real task). On failure the
             // refresh below reverts to server truth.
-            const target = draft.scope === 'section' ? (draft.target ?? profileTarget) : null;
-            const body = { scope: draft.scope, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place, program: target?.program, semester: target?.semester, section: target?.section ?? null };
+            const body = { scope: draft.scope, kind: draft.kind, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place };
             const optimistic: StudentHubTask = {
-              id: editing?.id ?? -Date.now(), scope: draft.scope,
-              program: target?.program ?? null,
-              semester: target?.semester ?? null,
-              section: target?.section ?? null,
+              id: editing?.id ?? -Date.now(), scope: draft.scope, kind: draft.kind,
+              program: null, semester: null, section: null,
               title: draft.title, tag: draft.tags[0]?.title ?? '', tagColor: draft.tags[0]?.color ?? '#16336d',
               tags: draft.tags, courseCode: draft.courseCode || null, slotIds: editing?.slotIds ?? [],
               dueAt: draft.dueAt, place: draft.place || null, createdBy: user?.id ?? '', done: editing?.done ?? false,
@@ -1406,6 +1399,7 @@ export default function StudentHub({
             }
           }}
           onCrExamsChanged={() => void refreshExams()}
+          onCrDeadlinesChanged={() => void refreshTasks().catch(() => {})}
           openProgramPickerSignal={openProgramPickerSignal}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
