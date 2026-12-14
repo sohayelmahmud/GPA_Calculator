@@ -338,19 +338,37 @@ export default function TimetableTab({
           </div>
         </div>
         <div className="mt-2 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            aria-expanded={calendarExpanded}
-            aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
-            onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
-            className="-ml-2 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
-            style={{ minHeight: 0 }}
-          >
-            {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
-              <path d="M12 16.5 4.5 8h15L12 16.5Z" />
-            </svg>
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-expanded={calendarExpanded}
+              aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
+              onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
+              className="-ml-2 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
+              style={{ minHeight: 0 }}
+            >
+              {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
+                <path d="M12 16.5 4.5 8h15L12 16.5Z" />
+              </svg>
+            </button>
+            {selectedDate !== todayKey && (
+              <button
+                type="button"
+                aria-label="Back to today"
+                title="Back to today"
+                onClick={() => selectDate(new Date())}
+                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#d92d20] transition hover:bg-[#fef3f2] active:scale-95"
+                style={{ minHeight: 0 }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="absolute inset-0 h-full w-full">
+                  <rect x="3" y="5" width="18" height="16" rx="2.5" />
+                  <path d="M3 10h18M8 3v4M16 3v4" />
+                </svg>
+                <span className="mt-2 text-[10px] font-extrabold leading-none">{new Date().getDate()}</span>
+              </button>
+            )}
+          </div>
           <p className="truncate text-right text-xs font-medium text-[#667085]">
             {selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
             {selectedDate === todayKey ? ' · Today' : ''}
