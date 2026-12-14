@@ -241,6 +241,17 @@ taskRoutes.post('/api/studenthub/tasks/:id/done', async (c) => {
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
   const existing = await c.env.gpa_db.prepare('SELECT task_id FROM task_done WHERE task_id=? AND user_id=?').bind(t.id, user.id).first();
+  // Offline queue replay sends the desired state ({ done }) so a
+  // retried request can never flip the task back; no body = toggle.
+  const body = await c.req.json().catch(() => null) as { done?: unknown } | null;
+  if (typeof body?.done === 'boolean') {
+    if (body.done && !existing) {
+      await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_done (task_id,user_id,done_at) VALUES (?,?,?)').bind(t.id, user.id, new Date().toISOString()).run();
+    } else if (!body.done && existing) {
+      await c.env.gpa_db.prepare('DELETE FROM task_done WHERE task_id=? AND user_id=?').bind(t.id, user.id).run();
+    }
+    return c.json({ done: body.done });
+  }
   if (existing) {
     await c.env.gpa_db.prepare('DELETE FROM task_done WHERE task_id=? AND user_id=?').bind(t.id, user.id).run();
     return c.json({ done: false });

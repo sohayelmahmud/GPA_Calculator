@@ -10,6 +10,8 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
+import { enqueueTaskOp, isValidTaskQueue, type TaskQueueOp } from '@shared/offlineQueue';
+export type { TaskQueueOp } from '@shared/offlineQueue';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
@@ -83,7 +85,9 @@ async function parseJsonResponse<T>(response: Response, fallbackMessage: string)
       typeof parsed === 'object' && parsed !== null && 'error' in parsed
         ? String((parsed as { error: unknown }).error)
         : '';
-    throw new Error(serverError || `${fallbackMessage} (HTTP ${response.status})`);
+    const error = new Error(serverError || `${fallbackMessage} (HTTP ${response.status})`) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
 
   if (!parsed || typeof parsed !== 'object') {
@@ -91,6 +95,31 @@ async function parseJsonResponse<T>(response: Response, fallbackMessage: string)
   }
 
   return parsed as T;
+}
+
+// True when the request never reached the server (offline / DNS /
+// connection dropped) as opposed to the server answering with an
+// error. Only network failures are queued for offline replay.
+export function isNetworkError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  return error instanceof TypeError;
+}
+
+function readCache<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Storage full/blocked: app still works online.
+  }
 }
 
 export function getDroppedCoursesStorageKey(
@@ -370,6 +399,23 @@ function normalizeSectionChoices(value: unknown): RoutineSectionChoice[] {
   });
 }
 
+function availabilityCacheKey(program?: string, semester?: number): string {
+  return `studenthub_availability_v1:${program ?? ''}:${semester ?? ''}`;
+}
+
+export function loadCachedAvailability(
+  program?: string,
+  semester?: number,
+): StudentHubAvailability | null {
+  const cached = readCache<StudentHubAvailability>(availabilityCacheKey(program, semester));
+  if (!cached || !Array.isArray(cached.programs)) return null;
+  return {
+    programs: cached.programs ?? [],
+    semesters: cached.semesters ?? [],
+    sectionChoices: normalizeSectionChoices(cached.sectionChoices),
+  };
+}
+
 export async function fetchStudentHubAvailability(
   program?: string,
   semester?: number,
@@ -378,25 +424,33 @@ export async function fetchStudentHubAvailability(
   if (program) query.set('program', program);
   if (semester) query.set('semester', String(semester));
   const suffix = query.size ? `?${query.toString()}` : '';
-  // The availability endpoint can 500 transiently (D1 contention on a
-  // cold isolate); one quiet retry keeps the profile form from
-  // blaming the user's connection for a server hiccup.
-  let response = await fetch(`/api/studenthub/availability${suffix}`);
-  if (response.status >= 500) {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    response = await fetch(`/api/studenthub/availability${suffix}`);
+  try {
+    // The availability endpoint can 500 transiently (D1 contention on a
+    // cold isolate); one quiet retry keeps the profile form from
+    // blaming the user's connection for a server hiccup.
+    let response = await fetch(`/api/studenthub/availability${suffix}`);
+    if (response.status >= 500) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await fetch(`/api/studenthub/availability${suffix}`);
+    }
+    const result = await parseJsonResponse<
+      Partial<Omit<StudentHubAvailability, 'sectionChoices'>> & { sectionChoices?: unknown }
+    >(
+      response,
+      'Unable to load program and section options',
+    );
+    const availability = {
+      programs: result.programs ?? [],
+      semesters: result.semesters ?? [],
+      sectionChoices: normalizeSectionChoices(result.sectionChoices),
+    };
+    writeCache(availabilityCacheKey(program, semester), availability);
+    return availability;
+  } catch (error) {
+    const cached = loadCachedAvailability(program, semester);
+    if (cached) return cached;
+    throw error;
   }
-  const result = await parseJsonResponse<
-    Partial<Omit<StudentHubAvailability, 'sectionChoices'>> & { sectionChoices?: unknown }
-  >(
-    response,
-    'Unable to load program and section options',
-  );
-  return {
-    programs: result.programs ?? [],
-    semesters: result.semesters ?? [],
-    sectionChoices: normalizeSectionChoices(result.sectionChoices),
-  };
 }
 
 export async function fetchStudentHubSchedule(
@@ -572,6 +626,21 @@ export interface StudentHubExam {
   rooms: string[];
 }
 
+function examsCacheKey(program: string, semester: number, section: string | null): string {
+  const query = new URLSearchParams({ program, semester: String(semester) });
+  if (section) query.set('section', section);
+  return `studenthub_exams_${query.toString()}`;
+}
+
+export function loadCachedExams(
+  program: string,
+  semester: number,
+  section: string | null,
+): StudentHubExam[] | null {
+  const cached = readCache<StudentHubExam[]>(examsCacheKey(program, semester, section));
+  return Array.isArray(cached) ? cached : null;
+}
+
 export async function fetchStudentHubExams(
   program: string,
   semester: number,
@@ -579,21 +648,23 @@ export async function fetchStudentHubExams(
 ): Promise<StudentHubExam[]> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
-  const cacheKey = `studenthub_exams_${query.toString()}`;
   try {
-  let response = await fetch(`/api/studenthub/exams?${query.toString()}`);
-  if (response.status >= 500) {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    response = await fetch(`/api/studenthub/exams?${query.toString()}`);
-  }
-  const result = await parseJsonResponse<{ exams?: StudentHubExam[] }>(
-    response,
-    'Unable to load exam datesheet',
-  );
-  try { localStorage.setItem(cacheKey, JSON.stringify(result.exams ?? [])); } catch { /* ignore */ }
-  return result.exams ?? [];
+    let response = await fetch(`/api/studenthub/exams?${query.toString()}`);
+    if (response.status >= 500) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await fetch(`/api/studenthub/exams?${query.toString()}`);
+    }
+    const result = await parseJsonResponse<{ exams?: StudentHubExam[] }>(
+      response,
+      'Unable to load exam datesheet',
+    );
+    writeCache(examsCacheKey(program, semester, section), result.exams ?? []);
+    return result.exams ?? [];
   } catch (error) {
-    try { for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_exams_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v) as StudentHubExam[];}} } catch { /* ignore */ }
+    // Exact-section cache only: another section's datesheet offline
+    // would be worse than an honest error.
+    const cached = loadCachedExams(program, semester, section);
+    if (cached) return cached;
     throw error;
   }
 }
@@ -609,27 +680,39 @@ export type StudentHubPaper = {
 
 export type StudentHubPaperCourse = { courseCode: string; count: number };
 
-export async function fetchStudentHubPapers(codes: string[]): Promise<{
+export interface StudentHubPapersData {
   papers: StudentHubPaper[];
   allCourses: StudentHubPaperCourse[];
-}> {
+}
+
+function papersCacheKey(codes: string[]): string {
+  return `studenthub_papers_${codes.slice().sort().join(',')}`;
+}
+
+export function loadCachedPapers(codes: string[]): StudentHubPapersData | null {
+  const cached = readCache<StudentHubPapersData>(papersCacheKey(codes));
+  if (!cached || !Array.isArray(cached.papers)) return null;
+  return { papers: cached.papers, allCourses: cached.allCourses ?? [] };
+}
+
+export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHubPapersData> {
   const query = new URLSearchParams({ codes: codes.join(',') });
-  const cacheKey = `studenthub_papers_${codes.slice().sort().join(',')}`;
   try {
-  let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
-  if (response.status >= 500) {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    response = await fetch(`/api/studenthub/papers?${query.toString()}`);
-  }
-  const result = await parseJsonResponse<{
-    papers?: StudentHubPaper[];
-    allCourses?: StudentHubPaperCourse[];
-  }>(response, 'Unable to load past papers');
-  const data = { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
-  try { localStorage.setItem(cacheKey, JSON.stringify(data)); } catch { /* ignore */ }
-  return data;
+    let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+    if (response.status >= 500) {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      response = await fetch(`/api/studenthub/papers?${query.toString()}`);
+    }
+    const result = await parseJsonResponse<{
+      papers?: StudentHubPaper[];
+      allCourses?: StudentHubPaperCourse[];
+    }>(response, 'Unable to load past papers');
+    const data = { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
+    writeCache(papersCacheKey(codes), data);
+    return data;
   } catch (error) {
-    try { const exact=localStorage.getItem(cacheKey); if(exact) return JSON.parse(exact); for (let i=0;i<localStorage.length;i++){const k=localStorage.key(i); if(k?.startsWith('studenthub_papers_')){const v=localStorage.getItem(k); if(v) return JSON.parse(v);}} } catch { /* ignore */ }
+    const cached = loadCachedPapers(codes);
+    if (cached) return cached;
     throw error;
   }
 }
@@ -643,19 +726,43 @@ export type StudentHubTask = {
 export type StudentHubTaskTag = { id: number; scope: string; program?: string | null; semester?: number | null; section?: string | null; title: string; color: string; baseTitle?: string | null; deleted?: number };
 export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean; isOwner?: boolean; crSections?: CrSection[] };
 
+// Cache key deliberately excludes slotIds: the slot list changes
+// whenever the timetable does, and a key miss offline would blank
+// the student's deadlines exactly when they need them.
+function tasksCacheKey(program: string, semester: number, section: string | null, cacheId: string): string {
+  return `studenthub_tasks_v2:${encodeURIComponent(cacheId || 'guest')}:${program}:${semester}:${section ?? ''}`;
+}
+
+export function loadCachedTasks(
+  program: string,
+  semester: number,
+  section: string | null,
+  cacheId = '',
+): StudentHubTasksData | null {
+  const cached = readCache<StudentHubTasksData>(tasksCacheKey(program, semester, section, cacheId));
+  if (!cached || !Array.isArray(cached.tasks)) return null;
+  return {
+    tasks: cached.tasks,
+    tags: cached.tags ?? [],
+    isAdmin: Boolean(cached.isAdmin),
+    isOwner: Boolean(cached.isOwner),
+    crSections: cached.crSections ?? [],
+  };
+}
+
 export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = '', slotIds: string[] = []): Promise<StudentHubTasksData> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
   if (slotIds.length) query.set('slotIds', slotIds.join(','));
-  const cacheKey = `studenthub_tasks_${cacheId}_${query.toString()}`;
   try {
     const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });
     const data = await parseJsonResponse<StudentHubTasksData>(response, 'Unable to load tasks');
     const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin), isOwner: Boolean(data.isOwner), crSections: data.crSections ?? [] };
-    try { localStorage.setItem(cacheKey, JSON.stringify(normalized)); } catch { /* ignore */ }
+    writeCache(tasksCacheKey(program, semester, section, cacheId), normalized);
     return normalized;
   } catch (error) {
-    try { const cached = localStorage.getItem(cacheKey); if (cached) return JSON.parse(cached) as StudentHubTasksData; } catch { /* ignore */ }
+    const cached = loadCachedTasks(program, semester, section, cacheId);
+    if (cached) return cached;
     throw error;
   }
 }
@@ -666,7 +773,64 @@ async function taskRequest(path: string, init: RequestInit) {
 export const createStudentHubTask = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) });
 export const updateStudentHubTask = (id: number, body: Record<string, unknown>) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) });
 export const deleteStudentHubTask = (id: number) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' });
-export const toggleStudentHubTaskDone = (id: number) => taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: '{}' });
+export const toggleStudentHubTaskDone = (id: number, done?: boolean) =>
+  taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: JSON.stringify(done === undefined ? {} : { done }) });
+
+// --- Offline task queue -------------------------------------------------
+// Mutations made with no internet wait here (per user) and replay on
+// reconnect / next app load. See src/shared/offlineQueue.ts for the
+// coalescing rules.
+
+function taskQueueKey(userId: string): string {
+  return `studenthub_task_queue_v1:${encodeURIComponent(userId)}`;
+}
+
+export function loadTaskQueue(userId: string): TaskQueueOp[] {
+  const cached = readCache<unknown>(taskQueueKey(userId));
+  return isValidTaskQueue(cached) ? cached : [];
+}
+
+export function enqueueTaskMutation(userId: string, op: TaskQueueOp): void {
+  writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), op));
+}
+
+let replayInFlight: Promise<number> | null = null;
+
+// Replays queued ops in order. Returns how many were applied.
+// Stops at the first network failure (rest stay queued); an op the
+// server actively rejects (4xx — task deleted, permission gone) is
+// dropped so it cannot block the queue forever.
+export function replayTaskQueue(userId: string): Promise<number> {
+  if (replayInFlight) return replayInFlight;
+  replayInFlight = (async () => {
+    let applied = 0;
+    let queue = loadTaskQueue(userId);
+    while (queue.length) {
+      const [op, ...rest] = queue;
+      try {
+        if (op.kind === 'create') {
+          const res = await createStudentHubTask(op.body) as { task?: StudentHubTask };
+          if (op.done && res.task) await toggleStudentHubTaskDone(res.task.id, true);
+        } else if (op.kind === 'update') {
+          await updateStudentHubTask(op.id, op.body);
+        } else if (op.kind === 'delete') {
+          await deleteStudentHubTask(op.id);
+        } else {
+          await toggleStudentHubTaskDone(op.id, op.done);
+        }
+        applied += 1;
+      } catch (error) {
+        const status = (error as { status?: number })?.status;
+        if (isNetworkError(error) || !status || status >= 500) break;
+        // Server said no for good: drop this op, keep replaying.
+      }
+      queue = rest;
+      writeCache(taskQueueKey(userId), queue);
+    }
+    return applied;
+  })().finally(() => { replayInFlight = null; });
+  return replayInFlight;
+}
 export const createStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'POST', body: JSON.stringify(body) });
 
 export const updateStudentHubTaskTag = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks/tags', { method: 'PUT', body: JSON.stringify(body) });
@@ -693,12 +857,22 @@ async function crRequest<T>(path: string, init: RequestInit, fallback: string): 
 }
 
 export async function fetchCrStatus(): Promise<CrStatus> {
-  const data = await crRequest<Partial<CrStatus>>('/api/studenthub/cr/status', {}, 'Unable to load CR status');
-  return {
-    crSections: data.crSections ?? [],
-    isOwner: Boolean(data.isOwner),
-    application: data.application ?? null,
-  };
+  try {
+    const data = await crRequest<Partial<CrStatus>>('/api/studenthub/cr/status', {}, 'Unable to load CR status');
+    const status = {
+      crSections: data.crSections ?? [],
+      isOwner: Boolean(data.isOwner),
+      application: data.application ?? null,
+    };
+    writeCache('studenthub_cr_status_v1', status);
+    return status;
+  } catch (error) {
+    // Offline: last known CR/owner state keeps the profile card and
+    // edit entries visible; server still enforces on every write.
+    const cached = readCache<CrStatus>('studenthub_cr_status_v1');
+    if (cached && Array.isArray(cached.crSections)) return cached;
+    throw error;
+  }
 }
 
 export const applyForCr = async (message: string | undefined, screenshots: Blob[]) => {

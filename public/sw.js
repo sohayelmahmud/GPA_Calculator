@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v5';
+const CACHE_NAME = 'studenthub-shell-v6';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 const APP_SHELL = [
   '/',
@@ -39,7 +39,9 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const response = await fetch(request);
-        if (response.ok) cache.put(request, response.clone());
+        // Await the put: a fire-and-forget write can be lost if the
+        // student closes the app right after opening the paper.
+        if (response.ok) await cache.put(request, response.clone());
         return response;
       }),
     );
