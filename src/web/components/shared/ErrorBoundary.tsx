@@ -4,12 +4,15 @@ import { Component, type ReactNode } from 'react';
 // fallback with a way back instead.
 export default class ErrorBoundary extends Component<
   { children: ReactNode; onBack?: () => void; resetKey?: string },
-  { failed: boolean }
+  { failed: boolean; message: string }
 > {
-  state = { failed: false };
+  state = { failed: false, message: '' };
 
-  static getDerivedStateFromError() {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown) {
+    return {
+      failed: true,
+      message: error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? ''),
+    };
   }
 
   componentDidCatch(error: unknown) {
@@ -18,7 +21,7 @@ export default class ErrorBoundary extends Component<
 
   componentDidUpdate(prev: { resetKey?: string }) {
     if (this.state.failed && prev.resetKey !== this.props.resetKey) {
-      this.setState({ failed: false });
+      this.setState({ failed: false, message: '' });
     }
   }
 
@@ -31,11 +34,14 @@ export default class ErrorBoundary extends Component<
           <p className="mt-1 text-xs text-[#667085]">
             Nothing is lost. Go back and try again, or reload the app.
           </p>
+          {this.state.message && (
+            <p className="mt-2 break-words font-mono text-[11px] text-[#98a2b3]">{this.state.message}</p>
+          )}
           <div className="mt-4 flex gap-4">
             {this.props.onBack && (
               <button
                 type="button"
-                onClick={() => { this.setState({ failed: false }); this.props.onBack?.(); }}
+                onClick={() => { this.setState({ failed: false, message: '' }); this.props.onBack?.(); }}
                 className="text-sm font-bold text-[#16336d]"
                 style={{ minHeight: 0 }}
               >

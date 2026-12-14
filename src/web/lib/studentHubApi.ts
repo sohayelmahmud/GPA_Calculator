@@ -547,8 +547,14 @@ export async function updateAcademicProfile(profile: AcademicProfile): Promise<A
 
 export function formatStudentHubTime(value: string): string {
   const text = typeof value === 'string' ? value : String(value ?? '');
-  const [hours, minutes] = text.split(':').map(Number);
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return text;
+  // Strict HH:MM only: an empty/null slot time must render as-is,
+  // never reach Intl with an Invalid Date (it throws RangeError and
+  // crashes the whole page — e.g. a hybrid slot with no end time).
+  const match = /^(\d{1,2}):(\d{2})/.exec(text.trim());
+  if (!match) return text;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return text;
   return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
     new Date(2000, 0, 1, hours, minutes),
   );
