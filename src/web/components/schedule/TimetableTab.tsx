@@ -308,7 +308,7 @@ export default function TimetableTab({
   return (
     <>
       <header className="mb-4">
-        <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-baseline gap-2">
             <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Calendar</h1>
             <span className="truncate text-xs font-semibold text-[#667085]">
@@ -318,25 +318,6 @@ export default function TimetableTab({
               )}
             </span>
           </div>
-          <button
-            type="button"
-            aria-expanded={calendarExpanded}
-            aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
-            onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
-            className="flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
-            style={{ minHeight: 0 }}
-          >
-            {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
-              <path d="M12 16.5 4.5 8h15L12 16.5Z" />
-            </svg>
-          </button>
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <p className="text-xs font-medium text-[#667085]">
-            {selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-            {selectedDate === todayKey ? ' · Today' : ''}
-          </p>
           <div className="flex shrink-0 gap-1.5">
             <button
               type="button"
@@ -355,6 +336,25 @@ export default function TimetableTab({
               Edit
             </button>
           </div>
+        </div>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={calendarExpanded}
+            aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
+            onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
+            className="-ml-2 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
+            style={{ minHeight: 0 }}
+          >
+            {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
+              <path d="M12 16.5 4.5 8h15L12 16.5Z" />
+            </svg>
+          </button>
+          <p className="truncate text-right text-xs font-medium text-[#667085]">
+            {selected.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+            {selectedDate === todayKey ? ' · Today' : ''}
+          </p>
         </div>
         {(!canEdit || schedule.needsSection) && (
           <p className="mt-2 text-[11px] text-[#667085]">
