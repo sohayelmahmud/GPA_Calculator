@@ -367,9 +367,13 @@ html[data-mode="dark"] .confirm-pop button[class*="border-[#dce4f2]"] { border-c
    follows theme/mode. Previously hardcoded cream bg-[#fdf8ee] had no dark
    override, so dark-mode light text washed out on cream. */
 .exam-surface { background-color: #fdf8ee !important; border-color: #ecd9b8 !important; }
-html[data-theme="glass"] .exam-surface { background-color: rgba(253,248,238,.78) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
+/* Glass: same golden idea as Classic, translucent. Double-class selectors
+   out-specify the Glass section[class*="bg-white"] frost rule, which was
+   painting the Home ExamCard (a <section class="bg-white">) plain frosted
+   navy/white and hiding the amber entirely. */
+html[data-theme="glass"] .exam-surface.exam-surface { background-color: rgba(252,238,205,.66) !important; border-color: rgba(214,178,106,.55) !important; backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%); }
 html[data-mode="dark"] .exam-surface { background-color: #2a2114 !important; border-color: rgba(227,185,111,.35) !important; }
-html[data-theme="glass"][data-mode="dark"] .exam-surface { background-color: rgba(66,50,26,.55) !important; border-color: rgba(227,185,111,.32) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
+html[data-theme="glass"][data-mode="dark"] .exam-surface.exam-surface { background-color: rgba(96,70,30,.64) !important; border-color: rgba(227,185,111,.45) !important; backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%); }
 .exam-divider { border-color: #f0e3c8 !important; }
 html[data-mode="dark"] .exam-divider { border-color: rgba(227,185,111,.22) !important; }
 .exam-rooms { background-color: #eef2fa; border-color: #dce4f2; color: #16336d; max-width: 100%; }
