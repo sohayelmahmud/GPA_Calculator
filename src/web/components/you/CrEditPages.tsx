@@ -117,6 +117,16 @@ function PencilButton({ label, onClick }: { label: string; onClick: () => void }
   );
 }
 
+function AddFab({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} onClick={onClick}
+      className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#16336d] text-white shadow-[0_10px_24px_rgba(22,51,109,0.4)] active:scale-95"
+      style={{ minHeight: 0, minWidth: 0 }}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="h-7 w-7"><path d="M12 5v14M5 12h14" /></svg>
+    </button>
+  );
+}
+
 function PageShell({ title, subtitle, onBack, children }: {
   title: string;
   subtitle: string;
@@ -124,7 +134,7 @@ function PageShell({ title, subtitle, onBack, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <main className="min-h-[calc(100vh-48px)] pb-24">
+    <main className="min-h-[calc(100vh-48px)] pb-40">
       <header className="mb-3 flex items-center gap-3">
         <BackButton onClick={onBack} aria-label="Back to You" />
         <div className="min-w-0">
@@ -335,14 +345,8 @@ export function CrTimetablePage(props: PageProps) {
         </FormPopup>
       )}
 
-      {target && (
-        <button
-          type="button"
-          onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })}
-          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          Add class
-        </button>
+      {target && !draft && (
+        <AddFab label="Add class" onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })} />
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => (
@@ -380,7 +384,7 @@ export function CrTimetablePage(props: PageProps) {
             </button>
           </div>
         )) : (
-          <Card compact dense><EmptyState>No classes for this section yet. Add the first one above.</EmptyState></Card>
+          <Card compact dense><EmptyState>No classes for this section yet.</EmptyState></Card>
         )}
       </div>
 
@@ -543,16 +547,10 @@ export function CrMakeupPage(props: PageProps) {
             </div>
         </FormPopup>
       )}
-      {target && (
-        <button
-          type="button"
-          onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture', note: '' })}
-          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          Add makeup class
-        </button>
+      {target && !makeupDraft && (
+        <AddFab label="Add makeup class" onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture', note: '' })} />
       )}
-      <div className="mt-2 space-y-2">
+      <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={3} /> : sortMakeupForCr(makeupClasses, todayDate).length ? sortMakeupForCr(makeupClasses, todayDate).map((makeup) => {
           const past = makeup.date < todayDate;
           return (
@@ -729,18 +727,12 @@ export function CrExamsPage(props: PageProps) {
             </div>
         </FormPopup>
       )}
-      {target && (
-        <button
-          type="button"
-          onClick={() => setDraft({
-            originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
-            date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
-            rooms: '', teacher: '',
-          })}
-          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-        >
-          Add exam
-        </button>
+      {target && !draft && (
+        <AddFab label="Add exam" onClick={() => setDraft({
+          originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
+          date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
+          rooms: '', teacher: '',
+        })} />
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : exams.length ? exams.map((exam) => (
@@ -777,7 +769,7 @@ export function CrExamsPage(props: PageProps) {
             </button>
           </div>
         )) : (
-          <Card compact dense><EmptyState>No exams for this section yet. Add the first one above.</EmptyState></Card>
+          <Card compact dense><EmptyState>No exams for this section yet.</EmptyState></Card>
         )}
       </div>
     </PageShell>
