@@ -345,6 +345,23 @@ html[data-theme="glass"][data-mode="dark"] .app-popup { background-color: #18223
 html[data-mode="dark"] .app-popup [class*="text-[#172235]"] { color: #e6ebf2 !important; }
 html[data-mode="dark"] .app-popup [class*="text-[#667085]"] { color: #9aa6b8 !important; }
 
-/* Picker overlay: always solid, never frosted/translucent */
-.picker-overlay { background-color: #ffffff !important; }
-html[data-mode="dark"] .picker-overlay { background-color: #1a2130 !important; }
+/* Picker overlay: always solid opaque like the task form / app popups,
+   never frosted/translucent. High-specificity selectors so the Glass
+   [class*="bg-white"] frosted rules can never win; the container also
+   carries no bg-white class. Option rows are solid too. */
+html .picker-overlay, html[data-theme="glass"] .picker-overlay {
+  background-color: #f7f8f5 !important; color: #172235;
+  backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+}
+html[data-theme="glass"] .picker-overlay { background-color: #eef2f8 !important; }
+html[data-mode="dark"] .picker-overlay, html[data-theme="glass"][data-mode="dark"] .picker-overlay {
+  background-color: #141b28 !important; color: #e6ebf2; border-color: rgba(255,255,255,.12) !important;
+}
+html[data-theme="glass"][data-mode="dark"] .picker-overlay { background-color: #182233 !important; }
+html .picker-overlay .picker-option { background-color: #f7f8f5 !important; color: #172235 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-theme="glass"] .picker-overlay .picker-option { background-color: #eef2f8 !important; }
+html .picker-overlay .picker-option:hover { background-color: #eef2fa !important; }
+html[data-mode="dark"] .picker-overlay .picker-option { background-color: #141b28 !important; color: #e6ebf2 !important; }
+html[data-theme="glass"][data-mode="dark"] .picker-overlay .picker-option { background-color: #182233 !important; }
+html[data-mode="dark"] .picker-overlay .picker-option:hover { background-color: #232d40 !important; }
+html .picker-overlay .picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }

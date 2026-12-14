@@ -57,7 +57,7 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
           />
           <div
             role="listbox"
-            className={`picker-overlay absolute left-0 right-0 z-[60] max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white p-2 shadow-[0_16px_40px_rgba(16,24,40,0.22)] ${flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
+            className={`picker-overlay absolute left-0 right-0 z-[60] max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-[0_16px_40px_rgba(16,24,40,0.22)] ${flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
           >
             {options.map((option) => (
               <button
@@ -66,7 +66,7 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
                 role="option"
                 aria-selected={option.value === value}
                 onClick={() => { onChange(option.value); setOpen(false); }}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold ${option.value === value ? 'bg-[#16336d] text-white' : 'text-[#172235] hover:bg-[#eef2fa]'}`}
+                className="picker-option flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold"
               >
                 {option.label}
                 {option.value === value && (
