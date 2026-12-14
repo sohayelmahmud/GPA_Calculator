@@ -16,6 +16,7 @@ import {
   type StudentHubExam,
 } from '@/lib/studentHubApi';
 import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
+import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 
 export interface CrProfileTarget {
   program: string | null;
@@ -37,40 +38,46 @@ const inputClass =
   'w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] outline-none focus:border-[#16336d]';
 const labelClass = 'block text-xs font-medium text-[#5e6876]';
 
-function targetOptions(props: PageProps): CrSection[] {
-  const options = [...props.crSections];
-  const { program, semester, section } = props.profileTarget;
-  if (
-    props.isOwner && program && semester
-    && !isAppointed(options, program, semester, section)
-  ) {
-    options.push({ program, semester, section: section ?? String(semester) });
-  }
-  return options;
-}
-
 function useTarget(props: PageProps) {
-  const options = targetOptions(props);
-  const profileKey = props.profileTarget.program && props.profileTarget.semester
-    ? crSectionLabel({
-        program: props.profileTarget.program,
-        semester: props.profileTarget.semester,
-        section: props.profileTarget.section,
-      })
-    : '';
+  const options = props.crSections;
+  const profile = props.profileTarget;
+  const profileTarget: CrSection | null = profile.program && profile.semester
+    ? { program: profile.program, semester: profile.semester, section: profile.section ?? String(profile.semester) }
+    : null;
   const [key, setKey] = useState('');
-  const target = options.find((option) => crSectionLabel(option) === key)
-    ?? options.find((option) => crSectionLabel(option) === profileKey)
+  // Owner (Global CR) may pick any section; default to profile section.
+  const [ownerTarget, setOwnerTarget] = useState<CrSection | null>(
+    () => profileTarget ?? options[0] ?? null,
+  );
+  const appointedTarget = options.find((option) => crSectionLabel(option) === key)
+    ?? (profileTarget && isAppointed(options, profileTarget.program, profileTarget.semester, profileTarget.section)
+      ? options.find((option) => crSectionLabel(option) === crSectionLabel(profileTarget))
+      : undefined)
     ?? options[0]
     ?? null;
-  return { options, target, setKey };
+  const target = props.isOwner ? ownerTarget : appointedTarget;
+  return { options, target, setKey, setOwnerTarget };
 }
 
-function SectionPicker({ options, target, onChange }: {
+function SectionPicker({ props, options, target, onChange, onOwnerChange }: {
+  props: PageProps;
   options: CrSection[];
   target: CrSection | null;
   onChange: (key: string) => void;
+  onOwnerChange: (target: CrSection) => void;
 }) {
+  if (props.isOwner) {
+    return (
+      <OwnerSectionPicker
+        value={target}
+        onChange={(next) => onOwnerChange({
+          program: next.program,
+          semester: next.semester,
+          section: next.section ?? String(next.semester),
+        })}
+      />
+    );
+  }
   if (!target) return null;
   if (options.length <= 1) {
     return <p className="text-xs font-semibold text-[#16336d]">{crSectionLabel(target)}</p>;
@@ -141,7 +148,7 @@ interface SlotDraft {
 }
 
 export function CrTimetablePage(props: PageProps) {
-  const { options, target, setKey } = useTarget(props);
+  const { options, target, setKey, setOwnerTarget } = useTarget(props);
   const [slots, setSlots] = useState<CrSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -210,7 +217,7 @@ export function CrTimetablePage(props: PageProps) {
 
   return (
     <PageShell title="Edit section timetable" subtitle="Changes apply to the whole section" onBack={props.onBack}>
-      <SectionPicker options={options} target={target} onChange={setKey} />
+      <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
       {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
         <Card compact dense className="mt-3">
@@ -332,7 +339,7 @@ interface ExamDraft {
 }
 
 export function CrExamsPage(props: PageProps) {
-  const { options, target, setKey } = useTarget(props);
+  const { options, target, setKey, setOwnerTarget } = useTarget(props);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -406,7 +413,7 @@ export function CrExamsPage(props: PageProps) {
 
   return (
     <PageShell title="Edit section exams" subtitle="Changes apply to the whole section" onBack={props.onBack}>
-      <SectionPicker options={options} target={target} onChange={setKey} />
+      <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
       {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
         <Card compact dense className="mt-3">

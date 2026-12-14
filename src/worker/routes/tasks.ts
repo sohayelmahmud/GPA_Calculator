@@ -202,10 +202,25 @@ taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
   if (!(await canEdit(c, t))) return c.json({ error: 'Forbidden' }, 403);
   const body = await c.req.json().catch(() => ({}));
   const v = clean({ ...body, scope: t.scope }); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
+  // Moving a section task needs permission for the destination too
+  // (owner: any section; CR: only appointed sections).
+  let dest = { program: t.program, semester: t.semester, section: t.section };
+  if (t.scope === 'section') {
+    const target = sectionTarget(c, body);
+    if (target && target.program && target.semester) {
+      if (!(await canManageSection(c, target.program, target.semester, target.section))) {
+        return c.json({ error: 'Only the section CR can move tasks to that section' }, 403);
+      }
+      dest = target;
+    }
+  }
   const slotIds = t.scope === 'section' && v.courseCode
-    ? await slotIdsForCourse(c, { program: t.program, semester: t.semester, section: t.section }, v.courseCode) : null;
-  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, t.id).run();
+    ? await slotIdsForCourse(c, dest, v.courseCode) : null;
+  await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=?,program=?,semester=?,section=? WHERE id=?')
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
+      t.scope === 'section' ? dest.program : t.program,
+      t.scope === 'section' ? dest.semester : t.semester,
+      t.scope === 'section' ? dest.section : t.section, t.id).run();
   return c.json({ ok: true });
 });
 

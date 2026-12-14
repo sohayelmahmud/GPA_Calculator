@@ -576,12 +576,12 @@ export default function YouTab({
         <div className="mt-2.5 space-y-2.5">
           <Card compact dense>
             <p className="text-sm font-bold text-[#172235]">
-              {crSections.length
-                ? `CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`
-                : 'Section tools'}
+              {isOwner
+                ? `Global CR${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
+                : `CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`}
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
-              You can manage deadlines in Tasks, and your section timetable and exams here.
+              {isOwner ? 'You can manage deadlines in Tasks, and any section timetable and exams here.' : 'You can manage deadlines in Tasks, and your section timetable and exams here.'}
             </p>
           </Card>
           {([

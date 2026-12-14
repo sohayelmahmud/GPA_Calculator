@@ -7,6 +7,7 @@ import {
   type StudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
+import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import { TaskEntry, taskGroups } from './TasksCard';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
@@ -259,7 +260,13 @@ export default function TasksPage({ tasks, tags, courses, isAdmin, canUse, onTog
           <div className="mt-3 space-y-3">
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. EW Assignment 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-            {draft.scope === 'section' && draft.target && (
+            {draft.scope === 'section' && ownerLike ? (
+              <OwnerSectionPicker
+                key={editing ? `edit-${editing.id}` : 'new'}
+                value={draft.target}
+                onChange={(target) => setDraft((current) => current ? { ...current, target } : current)}
+              />
+            ) : draft.scope === 'section' && draft.target && (
               crSections.length > 1 && !editing ? (
                 <label className="block text-xs font-medium text-[#5e6876]">
                   Section
