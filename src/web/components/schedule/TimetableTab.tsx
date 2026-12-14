@@ -11,6 +11,7 @@ import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 import { localDateString } from '@shared/makeup';
+import { confirmDialog } from '../shared/ConfirmDialog';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -426,8 +427,8 @@ export default function TimetableTab({
                 <button
                   type="button"
                   disabled={busyAction || !canEdit || schedule.needsSection === true}
-                  onClick={() => {
-                    if (!window.confirm('Reset your timetable to the default routine? Your added, edited and dropped courses will be cleared.')) return;
+                  onClick={async () => {
+                    if (!(await confirmDialog('Reset your timetable to the default routine? Your added, edited and dropped courses will be cleared.', { title: 'Reset timetable', confirmLabel: 'Reset', danger: true }))) return;
                     void performAction(
                       onResetRoutine,
                       'Your timetable was reset to its default routine.',

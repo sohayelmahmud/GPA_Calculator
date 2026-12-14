@@ -356,3 +356,9 @@ html[data-mode="dark"] .picker-overlay .picker-option { background-color: #141b2
 html[data-theme="glass"][data-mode="dark"] .picker-overlay .picker-option { background-color: #182233 !important; }
 html[data-mode="dark"] .picker-overlay .picker-option:hover { background-color: #232d40 !important; }
 html .picker-overlay .picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
+
+/* Themed confirm/alert/prompt dialog (ConfirmDialog.tsx) */
+@keyframes confirm-pop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.confirm-pop{animation:confirm-pop .2s cubic-bezier(.2,.9,.3,1.15)}
+html[data-mode="dark"] .app-popup input { background-color: #1a2130 !important; color: #e6ebf2 !important; border-color: #2a3345 !important; }
+html[data-mode="dark"] .confirm-pop button[class*="border-[#dce4f2]"] { border-color: #2a3345 !important; }

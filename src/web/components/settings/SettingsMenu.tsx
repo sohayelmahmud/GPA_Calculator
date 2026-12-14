@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
 import { BackButton, Card, Icon } from '../shared';
+import { alertDialog } from '../shared/ConfirmDialog';
 import AccountSecurityView from './AccountSecurityView';
 import ContactView from './ContactView';
 import GradeScaleView from './GradeScaleView';
@@ -134,7 +135,7 @@ export default function SettingsMenu({
       // Stay signed in: pretending to sign out while the session cookie
       // is still valid resurrects the account on a shared device.
       console.error('Unable to close the server session:', error);
-      alert('Sign out failed. You are still signed in — check your connection and try again.');
+      await alertDialog('Sign out failed. You are still signed in — check your connection and try again.');
       setLoggingOut(false);
       return;
     }

@@ -24,6 +24,7 @@ import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import OverlayPicker from '../shared/OverlayPicker';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
+import { confirmDialog } from '../shared/ConfirmDialog';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
 
 export interface CrProfileTarget {
@@ -256,7 +257,7 @@ export function CrTimetablePage(props: PageProps) {
   };
 
   const remove = async (slot: CrSlot) => {
-    if (!window.confirm(`Delete ${slot.courseCode}${slot.day ? ` on ${slot.day}` : ''}? This changes the timetable for the whole section.`)) return;
+    if (!(await confirmDialog(`Delete ${slot.courseCode}${slot.day ? ` on ${slot.day}` : ''}? This changes the timetable for the whole section.`, { title: 'Delete class', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await deleteCrSlot(slot.id);
       if (draft?.id === slot.id) setDraft(null);
@@ -474,7 +475,7 @@ export function CrMakeupPage(props: PageProps) {
   };
 
   const removeMakeup = async (makeup: MakeupClass) => {
-    if (!window.confirm(`Delete the ${makeup.courseCode} makeup class on ${makeup.date}?`)) return;
+    if (!(await confirmDialog(`Delete the ${makeup.courseCode} makeup class on ${makeup.date}?`, { title: 'Delete makeup class', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await deleteCrMakeup(makeup.id);
       if (makeupDraft?.id === makeup.id) setMakeupDraft(null);
@@ -674,7 +675,7 @@ export function CrExamsPage(props: PageProps) {
 
   const remove = async (exam: StudentHubExam) => {
     if (!target) return;
-    if (!window.confirm(`Delete the ${exam.courseCode} exam on ${exam.date}? This changes the datesheet for the whole section.`)) return;
+    if (!(await confirmDialog(`Delete the ${exam.courseCode} exam on ${exam.date}? This changes the datesheet for the whole section.`, { title: 'Delete exam', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await deleteCrExam({
         program: target.program, semester: target.semester, section: target.section,

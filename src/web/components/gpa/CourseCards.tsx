@@ -4,6 +4,7 @@ import { round2, calcSgpaGradeStepImpact } from '@shared/grade';
 import CourseForm from './CourseForm';
 import DecimalInput from './DecimalInput';
 import { parsePortalMarks, type ParsedPortalMark } from '@shared/portalMarksParser';
+import { confirmDialog } from '../shared/ConfirmDialog';
 
 interface DetailedCourseCardProps {
   course: Course;
@@ -141,16 +142,17 @@ export function DetailedCourseCard({
     setAddingMark(null);
   };
 
-  const importPortalMarks = () => {
+  const importPortalMarks = async () => {
     const parsed = parsePortalMarks(portalText, course.has_lab);
     setImportErrors(parsed.errors);
     setImportWarnings(parsed.warnings);
     if (parsed.errors.length > 0 || parsed.marks.length === 0) return;
     if (
       parsed.warnings.length > 0 &&
-      !confirm(
+      !(await confirmDialog(
         `Some rows could not be read:\n${parsed.warnings.join('\n')}\n\nImporting replaces existing marks in those sections. Import anyway?`,
-      )
+        { title: 'Import marks', confirmLabel: 'Import anyway' },
+      ))
     ) {
       return;
     }

@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { AppData } from '@shared/types';
 import type { AuthUser } from '@/pages/Auth';
+import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
 
 interface Props {
   data: AppData;
@@ -151,10 +152,10 @@ export default function Profile({
   };
 
   const handleDeleteAccount = async () => {
-    if (!confirm('Delete your account and all saved data? This cannot be undone.')) return;
+    if (!(await confirmDialog('Delete your account and all saved data? This cannot be undone.', { title: 'Delete account', confirmLabel: 'Delete', danger: true }))) return;
     let currentPassword = '';
     if (user?.hasPassword) {
-      currentPassword = window.prompt('Enter your current password to delete your account.') ?? '';
+      currentPassword = (await promptDialog('Enter your current password to delete your account.', { title: 'Confirm password', confirmLabel: 'Delete', danger: true, password: true })) ?? '';
       if (!currentPassword) return;
     }
     try {
@@ -175,8 +176,8 @@ export default function Profile({
     }
   };
 
-  const handleClearGuestData = () => {
-    if (!confirm('Clear all local guest data on this browser? This cannot be undone.')) return;
+  const handleClearGuestData = async () => {
+    if (!(await confirmDialog('Clear all local guest data on this browser? This cannot be undone.', { title: 'Clear guest data', confirmLabel: 'Clear', danger: true }))) return;
     resetData();
   };
 
