@@ -1191,7 +1191,6 @@ export default function StudentHub({
           showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => selectTab('Timetable')}
           tasks={tasks}
-          onOpenTasks={() => selectTab('Tasks')}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
           needsSectionGuide={needsSectionGuide}

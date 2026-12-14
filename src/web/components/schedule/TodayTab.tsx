@@ -75,7 +75,6 @@ export default function TodayTab({
   onOpenPapersPage,
   onOpenTimetable,
   tasks,
-  onOpenTasks,
   onToggleTask,
   isGuest,
   needsSectionGuide = false,
@@ -100,7 +99,6 @@ export default function TodayTab({
   onOpenPapersPage: () => void;
   onOpenTimetable: () => void;
   tasks: StudentHubTask[];
-  onOpenTasks: () => void;
   onToggleTask: (task: StudentHubTask) => void;
   isGuest?: boolean;
   needsSectionGuide?: boolean;
@@ -346,7 +344,7 @@ export default function TodayTab({
       ) : (
         <>
           <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTasks} onToggle={onToggleTask} />
+          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onToggle={onToggleTask} />
         </>
       )}
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}

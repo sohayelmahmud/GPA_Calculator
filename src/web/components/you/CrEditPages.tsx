@@ -35,6 +35,7 @@ import OverlayPicker from '../shared/OverlayPicker';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry } from '../tasks/TasksCard';
+import { deadlineTag } from '@shared/deadlines';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
 
 export interface CrProfileTarget {
@@ -1052,7 +1053,7 @@ export function CrDeadlinesPage(props: PageProps) {
               <TaskEntry
                 task={deadline}
                 position="single"
-                sourceTag="Academic"
+                tagChip={deadlineTag(deadline)}
                 onEdit={() => setDraft({
                   id: deadline.id,
                   title: deadline.title,

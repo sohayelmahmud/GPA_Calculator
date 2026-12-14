@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
-import { homeEntries, homeEntrySource, type HomeEntrySource } from '@shared/deadlines';
+import { deadlineTag, homeEntries } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 
 export function isTodayTask(task: StudentHubTask) {
@@ -32,12 +32,13 @@ const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
   middle: '6px',
   last: '6px 6px 18px 18px',
 };
-export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', sourceTag }: {
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
-  sourceTag?: HomeEntrySource;
+  /** Bottom-right chip text (the CR's tag); omit for no chip. */
+  tagChip?: string;
 }) {
   const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
   const priority = tags.find((tag) => tag.group === 'Priority' || /^(high|mid|low)$/i.test(tag.title));
@@ -45,7 +46,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
   const courseName = course?.title ?? course?.name ?? task.courseCode ?? undefined;
   return (
-    <div className={`relative flex items-start gap-2 overflow-hidden px-3 pt-2.5 ${sourceTag ? 'pb-6' : 'pb-2.5'}`}
+    <div className={`relative flex items-start gap-2 overflow-hidden px-3 pt-2.5 ${tagChip ? 'pb-6' : 'pb-2.5'}`}
       style={{
         backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
@@ -64,10 +65,10 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           <Icon name="check" className="h-4 w-4" />
         </button>
       )}
-      {sourceTag && (
+      {tagChip && (
         <span className="absolute bottom-1.5 right-2.5 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider"
-          style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: sourceTag === 'Academic' ? '#9c3b2e' : sourceTag === 'Study' ? '#16336d' : '#8a5a12' }}>
-          {sourceTag}
+          style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: mainTag?.color ?? '#9c3b2e' }}>
+          {tagChip}
         </span>
       )}
     </div>
@@ -80,13 +81,11 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
   // Deadlines are not tasks: a marked deadline stays strikethrough
   // in place until its date passes. Own done tasks leave.
   const { next24, upcoming } = homeEntries(tasks);
-  // Collapsed Upcoming keeps the old quotas (3 Academic + 2 own, no
-  // backfill), merged by date. See all expands on Home (exam-card
-  // behaviour) to every upcoming entry.
-  const academicUpcoming = upcoming.filter((t) => t.scope === 'section').slice(0, 3);
-  const ownUpcoming = upcoming.filter((t) => t.scope === 'personal').slice(0, 2);
-  const collapsedUpcoming = [...academicUpcoming, ...ownUpcoming]
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  // Home shows ONLY CR-added section deadlines (homeEntries filters);
+  // own Study/Personal tasks live in the Tasks tab. Collapsed
+  // Upcoming shows the first 5; See all expands on Home (exam-card
+  // behaviour) to every upcoming deadline.
+  const collapsedUpcoming = upcoming.slice(0, 5);
   const shownUpcoming = expanded ? upcoming : collapsedUpcoming;
   const hasMore = upcoming.length > collapsedUpcoming.length;
   const hasAny = next24.length > 0 || upcoming.length > 0;
@@ -96,7 +95,7 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
       <div className="mt-1.5 flex flex-col gap-[3px]">
         {list.map((t, i) => (
           <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle}
-            position={taskGroupPosition(i, list.length)} sourceTag={homeEntrySource(t)} />
+            position={taskGroupPosition(i, list.length)} tagChip={deadlineTag(t)} />
         ))}
       </div>
     </>
@@ -111,7 +110,7 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
           </button>
         ) : (
           <button type="button" onClick={onOpen} className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-            Tasks <Icon name="chevron" className="h-3.5 w-3.5" />
+            Calendar <Icon name="chevron" className="h-3.5 w-3.5" />
           </button>
         )}
       </div>

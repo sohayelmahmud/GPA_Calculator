@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
+import { deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -24,16 +24,25 @@ test('next 24 hours boundary', () => {
   assert.equal(isNext24Hours(at(13, 23, 59), now), false);
 });
 
-test('done own task leaves home, open study/personal stay', () => {
+test('home shows only CR section deadlines, never own tasks', () => {
   const tasks = [
     { scope: 'personal' as const, kind: 'study', dueAt: at(15, 10, 0), done: false },
-    { scope: 'personal' as const, kind: 'personal', dueAt: at(15, 10, 0), done: true },
-    { scope: 'personal' as const, dueAt: at(20), done: false },
+    { scope: 'personal' as const, kind: 'personal', dueAt: at(15, 10, 0), done: false },
+    { scope: 'section' as const, dueAt: at(20), done: false },
   ];
   const { next24, upcoming } = homeEntries(tasks, now);
-  assert.equal(next24.length, 1);
+  assert.equal(next24.length, 0);
   assert.equal(upcoming.length, 1);
-  assert.equal(ownTaskKind(tasks[2]), 'personal');
+  assert.equal(ownTaskKind(tasks[1]), 'personal');
+});
+
+test('chip tag is the CR tag, none when untagged', () => {
+  const base = { scope: 'section' as const, dueAt: at(15), done: false };
+  assert.equal(deadlineTag({ ...base, tags: [{ title: 'Quiz', color: '#f00', group: 'Academic' }] }), 'Quiz');
+  assert.equal(deadlineTag({ ...base, tag: 'Assignment' }), 'Assignment');
+  assert.equal(deadlineTag({ ...base, tags: [{ title: 'Viva', color: '#00f', group: 'Academic' }] }), 'Viva');
+  assert.equal(deadlineTag({ ...base, tags: [], tag: '' }), undefined);
+  assert.equal(deadlineTag({ ...base }), undefined);
 });
 
 import { Hono } from 'hono';

@@ -10,6 +10,8 @@ export interface DeadlineLike {
   kind?: string | null;
   dueAt: string;
   done: boolean;
+  tag?: string | null;
+  tags?: Array<{ title: string; color?: string; group?: string }>;
 }
 
 export function startOfLocalDay(date: Date): Date {
@@ -39,23 +41,26 @@ export function isNext24Hours(dueAt: string, now = new Date()): boolean {
   return due.getTime() <= now.getTime() + 24 * 60 * 60 * 1000;
 }
 
-export type HomeEntrySource = 'Academic' | 'Study' | 'Personal';
-
-export function homeEntrySource(task: DeadlineLike): HomeEntrySource {
-  if (task.scope === 'section') return 'Academic';
-  return task.kind === 'study' ? 'Study' : 'Personal';
+/**
+ * The tag the CR added to a deadline (Quiz/Assignment/Lab/custom),
+ * shown in the bottom-right chip. No tag -> no chip. Priority tags
+ * are own-task machinery, never the deadline chip.
+ */
+export function deadlineTag(task: DeadlineLike): string | undefined {
+  const main = task.tags?.find(
+    (tag) => tag.title && tag.group !== 'Priority' && !/^(high|mid|low)$/i.test(tag.title),
+  );
+  return main?.title ?? (task.tag?.trim() ? task.tag : undefined);
 }
 
 /**
- * Home card entries: section deadlines (marked or not, until date
- * passes) plus own open tasks. Done own tasks leave; marked
- * deadlines stay in place.
+ * Home card entries: ONLY CR-added section deadlines (Jim, 14 Dec
+ * 2026) — no personal/study tasks. Marked deadlines stay in place
+ * until their date passes.
  */
 export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()) {
   const visible = tasks
-    .filter((task) => (task.scope === 'section'
-      ? isVisibleDeadline(task, now)
-      : !task.done))
+    .filter((task) => isVisibleDeadline(task, now))
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   return {
     next24: visible.filter((task) => isNext24Hours(task.dueAt, now)),

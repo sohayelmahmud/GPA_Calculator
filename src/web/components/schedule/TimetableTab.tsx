@@ -13,7 +13,7 @@ import { searchCourses } from '@shared/courseSearch';
 import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
-import { isPastDeadlineDate } from '@shared/deadlines';
+import { deadlineTag, isPastDeadlineDate } from '@shared/deadlines';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -716,7 +716,7 @@ export default function TimetableTab({
                     courses={courses}
                     onToggle={onToggleDeadline}
                     position={taskGroupPosition(index, selectedDeadlines.length)}
-                    sourceTag="Academic"
+                    tagChip={deadlineTag(deadline)}
                   />
                 ))}
               </div>
