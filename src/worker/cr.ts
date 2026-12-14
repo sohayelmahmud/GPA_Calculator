@@ -1,4 +1,4 @@
-import { canonSection, isAppointed, type CrSection } from '../shared/crSections';
+import { canonSection, isAppointed, type CrSection } from '../shared/crSections.ts';
 
 export { canonSection, isAppointed, type CrSection };
 

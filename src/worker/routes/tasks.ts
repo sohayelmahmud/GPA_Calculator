@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../types';
-import { canonSection, canManageSection, getCrSections, isAppointed, isOwner } from '../cr';
+import { canonSection, canManageSection, getCrSections, isAppointed, isOwner } from '../cr.ts';
 
 export const taskRoutes = new Hono<AppContext>();
 
@@ -195,7 +195,10 @@ async function canEdit(c: any, t: any) {
     : canManageSection(c, t.program, t.semester, t.section);
 }
 
-taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
+// :id is digits-only so PUT/DELETE /tasks/tags (registered below)
+// can never be captured here as id="tags" — that silently 404'd
+// every tag edit/delete, personal and section alike.
+taskRoutes.put('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
@@ -224,7 +227,7 @@ taskRoutes.put('/api/studenthub/tasks/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-taskRoutes.delete('/api/studenthub/tasks/:id', async (c) => {
+taskRoutes.delete('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
@@ -236,7 +239,7 @@ taskRoutes.delete('/api/studenthub/tasks/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-taskRoutes.post('/api/studenthub/tasks/:id/done', async (c) => {
+taskRoutes.post('/api/studenthub/tasks/:id{[0-9]+}/done', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
   await ensure(c);
   const t = await visible(c, Number(c.req.param('id'))); if (!t) return c.json({ error: 'Not found' }, 404);
