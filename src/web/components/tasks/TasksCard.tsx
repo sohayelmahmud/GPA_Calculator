@@ -30,11 +30,12 @@ const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
   middle: '6px',
   last: '6px 6px 18px 18px',
 };
-export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single' }: {
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', sourceTag }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
+  sourceTag?: 'Academic' | 'Personal';
 }) {
   const tags = task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Academic' }] : [];
   const priority = tags.find((tag) => tag.group === 'Priority' || /^(high|mid|low)$/i.test(tag.title));
@@ -42,7 +43,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
   const courseName = course?.title ?? course?.name;
   return (
-    <div className="flex items-start gap-2 overflow-hidden px-3 py-2.5"
+    <div className={`relative flex items-start gap-2 overflow-hidden px-3 pt-2.5 ${sourceTag ? 'pb-6' : 'pb-2.5'}`}
       style={{
         backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
@@ -61,36 +62,27 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           <Icon name="check" className="h-4 w-4" />
         </button>
       )}
-    </div>
-  );
-}
-function Portion({ title, tasks, courses, onToggle }: { title: string; tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onToggle?: (t: StudentHubTask) => void }) {
-  const { today, upcoming } = taskGroups(tasks);
-  if (!today.length && !upcoming.length) return null;
-  return (
-    <div className="mt-3 border-t border-[#eef0ec] pt-3 first:mt-2 first:border-0 first:pt-0">
-      <h3 className="text-sm font-bold text-[#172235]">{title}</h3>
-      {today.length > 0 && <>
-        <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
-        <div className="mt-1.5 flex flex-col gap-[3px]">{today.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, today.length)} />)}</div>
-      </>}
-      {upcoming.length > 0 && <>
-        <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
-        <div className="mt-1.5 flex flex-col gap-[3px]">{upcoming.slice(0, 3).map((t, i, shown) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, shown.length)} />)}</div>
-      </>}
+      {sourceTag && (
+        <span className="absolute bottom-1.5 right-2.5 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider"
+          style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: sourceTag === 'Academic' ? '#9c3b2e' : '#8a5a12' }}>
+          {sourceTag}
+        </span>
+      )}
     </div>
   );
 }
 export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
   tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onToggle?: (t: StudentHubTask) => void;
 }) {
-  const section = tasks.filter((t) => t.scope === 'section');
-  const personal = tasks.filter((t) => t.scope === 'personal');
-  const sectionToday = taskGroups(section).today.length > 0;
-  const personalToday = taskGroups(personal).today.length > 0;
-  const portions = personalToday && !sectionToday
-    ? [{ title: 'Personal', tasks: personal }, { title: 'Quizzes & Assignments', tasks: section }]
-    : [{ title: 'Quizzes & Assignments', tasks: section }, { title: 'Personal', tasks: personal }];
+  const academic = taskGroups(tasks.filter((t) => t.scope === 'section'));
+  const personal = taskGroups(tasks.filter((t) => t.scope === 'personal'));
+  // Today: Academic first, then Personal. Upcoming: fixed quotas
+  // (3 Academic + 2 Personal, no backfill), merged and sorted by date only.
+  const today = [...academic.today, ...personal.today];
+  const upcoming = [
+    ...academic.upcoming.slice(0, 3).map((task) => ({ task, sourceTag: 'Academic' as const })),
+    ...personal.upcoming.slice(0, 2).map((task) => ({ task, sourceTag: 'Personal' as const })),
+  ].sort((a, b) => a.task.dueAt.localeCompare(b.task.dueAt));
   const hasOpen = tasks.some((t) => !t.done);
   return (
     <Card compact dense className="mt-2">
@@ -100,8 +92,16 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
           See all <Icon name="chevron" className="h-3.5 w-3.5" />
         </button>
       </div>
-      {hasOpen ? portions.map((p) => <Portion key={p.title} {...p} courses={courses} onToggle={onToggle} />)
-        : <p className="mt-2 text-xs text-[#667085]">No deadlines yet. Tap See all to add personal tasks.</p>}
+      {hasOpen ? <>
+        {today.length > 0 && <>
+          <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wide text-red-700">Today</p>
+          <div className="mt-1.5 flex flex-col gap-[3px]">{today.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, today.length)} />)}</div>
+        </>}
+        {upcoming.length > 0 && <>
+          <p className="mt-3 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Upcoming</p>
+          <div className="mt-1.5 flex flex-col gap-[3px]">{upcoming.map(({ task: t, sourceTag }, i) => <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle} position={taskGroupPosition(i, upcoming.length)} sourceTag={sourceTag} />)}</div>
+        </>}
+      </> : <p className="mt-2 text-xs text-[#667085]">No deadlines yet. Tap See all to add personal tasks.</p>}
     </Card>
   );
 }
