@@ -390,3 +390,11 @@ html[data-theme="glass"][data-mode="dark"] .papers-subcard-tile { background-col
 /* Same pale-blue surface elsewhere (Papers page messages) in Classic-dark */
 html[data-mode="dark"]:not([data-theme="glass"]) [class*="bg-[#f2f6fd]"] { background-color: #1c2739 !important; }
 html[data-mode="dark"] [class*="border-[#d7e0f2]"] { border-color: rgba(147,178,255,.28) !important; }
+
+/* Empty states / pale inset surfaces: bg-[#f7f8f5] only had Glass overrides,
+   so Classic-dark kept the white block with muted text. Dedicated class;
+   light + Glass keep previous look, Classic-dark gets a dark inset. */
+.empty-state { background-color: #f7f8f5 !important; }
+html[data-theme="glass"] .empty-state { background-color: rgba(255,255,255,.42) !important; backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
+html[data-mode="dark"] .empty-state { background-color: #232d40 !important; }
+html[data-theme="glass"][data-mode="dark"] .empty-state { background-color: rgba(26,33,48,.42) !important; }

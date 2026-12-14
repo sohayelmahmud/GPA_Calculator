@@ -122,7 +122,7 @@ export default function VisibleCoursesPage({
           <summary className="cursor-pointer text-sm font-medium text-[#5e6876]">Dropped courses ({removedCourses.length})</summary>
           <ul className="mt-2 space-y-2">
             {removedCourses.map((course) => (
-              <li key={course.code} className="flex items-center justify-between gap-2 rounded-md bg-[#f7f8f5] px-3 py-2.5 text-sm">
+              <li key={course.code} className="flex items-center justify-between gap-2 empty-state rounded-md bg-[#f7f8f5] px-3 py-2.5 text-sm">
                 <span className="min-w-0 truncate text-[#667085]">{course.code} - {course.name}</span>
                 <button type="button" onClick={() => {
                   onRestoreCourse(course.code);

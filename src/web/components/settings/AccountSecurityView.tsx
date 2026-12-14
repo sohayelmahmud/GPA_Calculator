@@ -416,7 +416,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
 
       <SettingsGroup label="PASSWORD">
         {!user.hasPassword && (
-          <p className="mb-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-xs leading-relaxed text-[#475467]">
+          <p className="empty-state mb-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-xs leading-relaxed text-[#475467]">
             Your account uses Google Sign-In. Set a password below so you can also sign in with your email and password.
           </p>
         )}

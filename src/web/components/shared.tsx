@@ -133,7 +133,7 @@ export function titleCaseName(name: string): string {
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
+  return <p className="empty-state mt-3 rounded-lg bg-[#f7f8f5] px-3 py-2.5 text-center text-sm text-[#667085]">{children}</p>;
 }
 
 export function Skeleton({ rows = 3, card = false }: { rows?: number; card?: boolean }) {
