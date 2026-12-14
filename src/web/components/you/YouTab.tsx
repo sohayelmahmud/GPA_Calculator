@@ -595,8 +595,8 @@ export default function YouTab({
             </p>
           </div>
           {([
-            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'calendar', tone: 'bg-[#e8edf7] text-[#16336d]' },
-            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'book', tone: 'bg-[#f5f1e7] text-[#795916]' },
+            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'bg-[#e8edf7] text-[#16336d]' },
+            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'bg-[#f5f1e7] text-[#795916]' },
           ]).map((row) => (
             <button
               key={row.page}
