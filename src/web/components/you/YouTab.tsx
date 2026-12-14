@@ -12,7 +12,7 @@ import { Card, Icon, titleCaseName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
-import { CrExamsPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
+import { CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
 import OverlayPicker from '../shared/OverlayPicker';
@@ -160,10 +160,10 @@ export default function YouTab({
       : null;
   // CR pages are history subpages: phone back returns to profile.
   const requestedCrPage = routeState.studentHubCrPage;
-  const crPage = requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'apply'
+  const crPage = requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'makeup' || requestedCrPage === 'apply'
     ? requestedCrPage
     : null;
-  const openCrPage = (page: 'timetable' | 'exams' | 'apply') => {
+  const openCrPage = (page: 'timetable' | 'exams' | 'makeup' | 'apply') => {
     navigate(`${location.pathname}${location.search}${location.hash}`, {
       state: { ...routeState, activeTab: 'You', studentHubCrPage: page },
     });
@@ -281,6 +281,20 @@ export default function YouTab({
         profileTarget={profileTarget}
         onBack={closeCrPage}
         onChanged={() => onCrExamsChanged?.()}
+      />
+      </ErrorBoundary>
+    );
+  }
+
+  if (crPage === 'makeup') {
+    return (
+      <ErrorBoundary onBack={closeCrPage} resetKey="cr-makeup">
+      <CrMakeupPage
+        crSections={crSections}
+        isOwner={isOwner}
+        profileTarget={profileTarget}
+        onBack={closeCrPage}
+        onChanged={() => onCrTimetableChanged?.()}
       />
       </ErrorBoundary>
     );
@@ -590,13 +604,14 @@ export default function YouTab({
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
               {isOwner
-                ? 'You can manage deadlines in Tasks, and any section timetable and exams here.'
-                : 'You can manage deadlines in Tasks, and your section timetable and exams here.'}
+                ? 'You can manage deadlines in Tasks, and any section timetable, exams and makeup classes here.'
+                : 'You can manage deadlines in Tasks, and your section timetable, exams and makeup classes here.'}
             </p>
           </div>
           {([
             { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'bg-[#e8edf7] text-[#16336d]' },
             { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'bg-[#f5f1e7] text-[#795916]' },
+            { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup', tone: 'bg-[#fdf0e2] text-[#9a5a00]' },
           ]).map((row) => (
             <button
               key={row.page}

@@ -36,6 +36,8 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       return <svg {...common}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5V3h6v1.5M9 9h6M9 12.5h4" /><path d="m9 17 2 2 4-4" /></svg>;
     case 'timetable':
       return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /><path d="M7 14h.01M12 14h.01M17 14h.01M7 17.5h.01M12 17.5h.01M17 17.5h.01" strokeWidth={2.6} /></svg>;
+    case 'makeup':
+      return <svg {...common}><rect x="3" y="5" width="15" height="16" rx="2" /><path d="M7 3v4M14 3v4M3 10h15" /><circle cx="18" cy="18" r="4.5" fill="white" /><path d="M18 15.8v4.4M15.8 18h4.4" /></svg>;
     case 'book':
       return <svg {...common}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" /><path d="M4 5.5v16M8 7h8m-8 4h8" /></svg>;
     case 'sliders':

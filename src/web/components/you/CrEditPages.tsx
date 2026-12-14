@@ -193,29 +193,15 @@ export function CrTimetablePage(props: PageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<SlotDraft | null>(null);
-  const [makeupClasses, setMakeupClasses] = useState<MakeupClass[]>([]);
-  const [makeupDraft, setMakeupDraftState] = useState<MakeupDraft | null>(null);
-  const [clashWarning, setClashWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
   const draftHybrid = draft?.type === 'Hybrid';
-  const todayDate = localDateString(new Date());
-  // Any field change re-arms the clash warning.
-  const setMakeupDraft = (next: MakeupDraft | null) => {
-    setMakeupDraftState(next);
-    setClashWarning('');
-  };
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
     setLoading(true);
     try {
-      const [slotList, makeupList] = await Promise.all([
-        fetchCrSlots(target),
-        fetchCrMakeup(target).catch(() => [] as MakeupClass[]),
-      ]);
-      setSlots(slotList);
-      setMakeupClasses(makeupList);
+      setSlots(await fetchCrSlots(target));
       setError('');
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
@@ -223,7 +209,7 @@ export function CrTimetablePage(props: PageProps) {
       setLoading(false);
     }
   };
-  useEffect(() => { void load(); setDraft(null); setMakeupDraft(null); }, [targetKey]);
+  useEffect(() => { void load(); setDraft(null); }, [targetKey]);
 
   const save = async () => {
     if (!target || !draft) return;
@@ -279,69 +265,10 @@ export function CrTimetablePage(props: PageProps) {
     }
   };
 
-  const makeupClashes = makeupDraft && makeupDraft.date && makeupDraft.start && makeupDraft.end
-    ? slots.filter((slot) => slot.day === weekdayOfDate(makeupDraft.date)
-        && slot.type !== 'Hybrid'
-        && timesOverlap(makeupDraft.start, makeupDraft.end, slot.start, slot.end))
-    : [];
-
-  const saveMakeup = async () => {
-    if (!target || !makeupDraft) return;
-    if (!makeupDraft.courseCode.trim() || !makeupDraft.date
-      || !makeupDraft.start || !makeupDraft.end || makeupDraft.end <= makeupDraft.start) {
-      setError('Pick a course from the search, a date and a valid start/end time.');
-      return;
-    }
-    // Clash warns, never blocks — the CR knows what is changing.
-    if (makeupClashes.length && !clashWarning) {
-      const names = makeupClashes
-        .map((slot) => `${slot.courseName} (${formatStudentHubTime(slot.start)} – ${formatStudentHubTime(slot.end)})`)
-        .join(', ');
-      setClashWarning(`This overlaps ${names}. Save anyway?`);
-      return;
-    }
-    setSaving(true);
-    setError('');
-    const input = {
-      program: target.program,
-      semester: target.semester,
-      section: target.section,
-      courseCode: makeupDraft.courseCode.trim().toUpperCase(),
-      date: makeupDraft.date,
-      start: makeupDraft.start,
-      end: makeupDraft.end,
-      room: makeupDraft.room.trim(),
-      teacher: makeupDraft.teacher.trim(),
-    };
-    try {
-      if (makeupDraft.id) await updateCrMakeup(makeupDraft.id, input);
-      else await createCrMakeup(input);
-      setMakeupDraft(null);
-      await load();
-      props.onChanged();
-    } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Unable to save makeup class');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const removeMakeup = async (makeup: MakeupClass) => {
-    if (!window.confirm(`Delete the ${makeup.courseCode} makeup class on ${makeup.date}?`)) return;
-    try {
-      await deleteCrMakeup(makeup.id);
-      if (makeupDraft?.id === makeup.id) setMakeupDraft(null);
-      await load();
-      props.onChanged();
-    } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete makeup class');
-    }
-  };
-
   return (
     <PageShell title="Edit section timetable" subtitle="Changes apply to the whole section" onBack={props.onBack}>
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
-      {error && !draft && !makeupDraft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
         <FormPopup title={draft.id ? 'Edit class' : 'Add class'} error={error} onClose={() => setDraft(null)}>
             <CourseSearchPicker
@@ -405,46 +332,6 @@ export function CrTimetablePage(props: PageProps) {
         </FormPopup>
       )}
 
-      {makeupDraft && target && (
-        <FormPopup title={makeupDraft.id ? 'Edit makeup class' : 'Add makeup class'} error={error} onClose={() => setMakeupDraft(null)}>
-            <CourseSearchPicker
-              value={makeupDraft.courseCode}
-              valueName={makeupDraft.courseName}
-              onChange={(courseCode, courseName) => setMakeupDraft({ ...makeupDraft, courseCode, courseName })}
-            />
-            <label className={labelClass}>
-              Date
-              <input type="date" value={makeupDraft.date} onChange={(event) => setMakeupDraft({ ...makeupDraft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className={labelClass}>
-                Start
-                <input type="time" value={makeupDraft.start} onChange={(event) => setMakeupDraft({ ...makeupDraft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
-              </label>
-              <label className={labelClass}>
-                End
-                <input type="time" value={makeupDraft.end} onChange={(event) => setMakeupDraft({ ...makeupDraft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
-              </label>
-            </div>
-            <label className={labelClass}>
-              Room
-              <input value={makeupDraft.room} onChange={(event) => setMakeupDraft({ ...makeupDraft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5`} />
-            </label>
-            <label className={labelClass}>
-              Teacher
-              <input value={makeupDraft.teacher} onChange={(event) => setMakeupDraft({ ...makeupDraft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
-            </label>
-            {clashWarning && (
-              <p role="alert" className="rounded-md bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">{clashWarning}</p>
-            )}
-            <div className="flex gap-4">
-              <button type="button" disabled={saving} onClick={() => void saveMakeup()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-                {saving ? 'Saving…' : clashWarning ? 'Save anyway' : 'Save'}
-              </button>
-              <button type="button" onClick={() => setMakeupDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-            </div>
-        </FormPopup>
-      )}
       {target && (
         <button
           type="button"
@@ -494,20 +381,161 @@ export function CrTimetablePage(props: PageProps) {
         )}
       </div>
 
-      <div className="mt-6 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-[#172235]">Makeup classes</h2>
-        {target && (
-          <button
-            type="button"
-            onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '' })}
-            className="rounded-full bg-[#16336d] px-4 py-2 text-xs font-semibold text-white"
-          >
-            Add makeup class
-          </button>
-        )}
-      </div>
+    </PageShell>
+  );
+}
+
+export function CrMakeupPage(props: PageProps) {
+  const { options, target, setKey, setOwnerTarget } = useTarget(props);
+  const [slots, setSlots] = useState<CrSlot[]>([]);
+  const [makeupClasses, setMakeupClasses] = useState<MakeupClass[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [makeupDraft, setMakeupDraftState] = useState<MakeupDraft | null>(null);
+  const [clashWarning, setClashWarning] = useState('');
+  const [saving, setSaving] = useState(false);
+  const targetKey = target ? crSectionLabel(target) : '';
+  const todayDate = localDateString(new Date());
+  // Any field change re-arms the clash warning.
+  const setMakeupDraft = (next: MakeupDraft | null) => {
+    setMakeupDraftState(next);
+    setClashWarning('');
+  };
+
+  const load = async () => {
+    if (!target) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      const [slotList, makeupList] = await Promise.all([
+        // Slots only for the clash warning; makeup list is the page.
+        fetchCrSlots(target).catch(() => [] as CrSlot[]),
+        fetchCrMakeup(target),
+      ]);
+      setSlots(slotList);
+      setMakeupClasses(makeupList);
+      setError('');
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load makeup classes');
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { void load(); setMakeupDraft(null); }, [targetKey]);
+
+  const makeupClashes = makeupDraft && makeupDraft.date && makeupDraft.start && makeupDraft.end
+    ? slots.filter((slot) => slot.day === weekdayOfDate(makeupDraft.date)
+        && slot.type !== 'Hybrid'
+        && timesOverlap(makeupDraft.start, makeupDraft.end, slot.start, slot.end))
+    : [];
+
+  const saveMakeup = async () => {
+    if (!target || !makeupDraft) return;
+    if (!makeupDraft.courseCode.trim() || !makeupDraft.date
+      || !makeupDraft.start || !makeupDraft.end || makeupDraft.end <= makeupDraft.start) {
+      setError('Pick a course from the search, a date and a valid start/end time.');
+      return;
+    }
+    // Clash warns, never blocks — the CR knows what is changing.
+    if (makeupClashes.length && !clashWarning) {
+      const names = makeupClashes
+        .map((slot) => `${slot.courseName} (${formatStudentHubTime(slot.start)} – ${formatStudentHubTime(slot.end)})`)
+        .join(', ');
+      setClashWarning(`This overlaps ${names}. Save anyway?`);
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const input = {
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      courseCode: makeupDraft.courseCode.trim().toUpperCase(),
+      date: makeupDraft.date,
+      start: makeupDraft.start,
+      end: makeupDraft.end,
+      room: makeupDraft.room.trim(),
+      teacher: makeupDraft.teacher.trim(),
+    };
+    try {
+      if (makeupDraft.id) await updateCrMakeup(makeupDraft.id, input);
+      else await createCrMakeup(input);
+      setMakeupDraft(null);
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save makeup class');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeMakeup = async (makeup: MakeupClass) => {
+    if (!window.confirm(`Delete the ${makeup.courseCode} makeup class on ${makeup.date}?`)) return;
+    try {
+      await deleteCrMakeup(makeup.id);
+      if (makeupDraft?.id === makeup.id) setMakeupDraft(null);
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete makeup class');
+    }
+  };
+
+  return (
+    <PageShell title="Makeup classes" subtitle="One-time classes for a specific date" onBack={props.onBack}>
+      <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
+      {error && !makeupDraft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      {makeupDraft && target && (
+        <FormPopup title={makeupDraft.id ? 'Edit makeup class' : 'Add makeup class'} error={error} onClose={() => setMakeupDraft(null)}>
+            <CourseSearchPicker
+              value={makeupDraft.courseCode}
+              valueName={makeupDraft.courseName}
+              onChange={(courseCode, courseName) => setMakeupDraft({ ...makeupDraft, courseCode, courseName })}
+            />
+            <label className={labelClass}>
+              Date
+              <input type="date" value={makeupDraft.date} onChange={(event) => setMakeupDraft({ ...makeupDraft, date: event.target.value })} className={`${inputClass} mt-1.5`} />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                Start
+                <input type="time" value={makeupDraft.start} onChange={(event) => setMakeupDraft({ ...makeupDraft, start: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <label className={labelClass}>
+                End
+                <input type="time" value={makeupDraft.end} onChange={(event) => setMakeupDraft({ ...makeupDraft, end: event.target.value })} className={`${inputClass} mt-1.5`} />
+              </label>
+            </div>
+            <label className={labelClass}>
+              Room
+              <input value={makeupDraft.room} onChange={(event) => setMakeupDraft({ ...makeupDraft, room: event.target.value })} placeholder="e.g. 107 (AB-2)" className={`${inputClass} mt-1.5`} />
+            </label>
+            <label className={labelClass}>
+              Teacher
+              <input value={makeupDraft.teacher} onChange={(event) => setMakeupDraft({ ...makeupDraft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
+            </label>
+            {clashWarning && (
+              <p role="alert" className="rounded-md bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">{clashWarning}</p>
+            )}
+            <div className="flex gap-4">
+              <button type="button" disabled={saving} onClick={() => void saveMakeup()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {saving ? 'Saving…' : clashWarning ? 'Save anyway' : 'Save'}
+              </button>
+              <button type="button" onClick={() => setMakeupDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            </div>
+        </FormPopup>
+      )}
+      {target && (
+        <button
+          type="button"
+          onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '' })}
+          className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+        >
+          Add makeup class
+        </button>
+      )}
       <div className="mt-2 space-y-2">
-        {sortMakeupForCr(makeupClasses, todayDate).length ? sortMakeupForCr(makeupClasses, todayDate).map((makeup) => {
+        {loading ? <Skeleton rows={3} /> : sortMakeupForCr(makeupClasses, todayDate).length ? sortMakeupForCr(makeupClasses, todayDate).map((makeup) => {
           const past = makeup.date < todayDate;
           return (
             <div key={makeup.id} className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 ${past ? 'opacity-50' : ''}`}>
@@ -546,7 +574,7 @@ export function CrTimetablePage(props: PageProps) {
             </div>
           );
         }) : (
-          <Card compact dense><EmptyState>No makeup classes. Add one when a missed class is rescheduled.</EmptyState></Card>
+          <Card compact dense><EmptyState>No makeup classes yet.</EmptyState></Card>
         )}
       </div>
     </PageShell>
