@@ -10,9 +10,10 @@ import GradeScaleView from './GradeScaleView';
 import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
 import AboutView, { WhatsNewView } from './AboutView';
+import AiAccessView from './AiAccessView';
 import { loadMode, loadTheme, spreadMode, spreadTheme, THEME_CHANGE_EVENT, type AppMode, type AppTheme } from '@/lib/theme';
 
-export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'about' | 'whatsNew';
+export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'about' | 'whatsNew' | 'aiAccess';
 
 type SettingsRowProps = {
   icon: string;
@@ -169,6 +170,9 @@ export default function SettingsMenu({
       />
     );
   }
+  if (page === 'aiAccess' && user) {
+    return <AiAccessView onBack={goBackToMenu} />;
+  }
   if (page === 'contact') {
     return <ContactView user={user} onBack={goBackToMenu} />;
   }
@@ -254,6 +258,12 @@ export default function SettingsMenu({
               title="Account & security"
               detail={`${user.email || 'Email not provided'} · Name, email & password`}
               onClick={() => openPage('accountSecurity')}
+            />
+            <SettingsRow
+              icon="key"
+              title="AI access"
+              detail="Tokens for an AI assistant, with your permissions"
+              onClick={() => openPage('aiAccess')}
             />
             <div className="flex items-center gap-3 px-3 py-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eef2fa] text-[#16336d]">

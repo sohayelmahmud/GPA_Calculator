@@ -1,0 +1,507 @@
+import { Hono } from 'hono';
+import type { AppContext } from '../types';
+import { parseMcpScopes, type McpScope } from '../../shared/mcpScopes.ts';
+import {
+    authenticateMcpToken, createMcpToken, ensureMcpTables, mintInternalNonce,
+    publicToken, type McpAuth, type McpTokenRow,
+} from '../mcpTokens.ts';
+
+export const mcpRoutes = new Hono<AppContext>();
+
+// ─── Token management (signed-in session only, via requireAuth) ───
+
+const MAX_ACTIVE_TOKENS = 10;
+
+function parseExpiry(body: any): { ok: boolean; expiresAt: number | null } {
+    if (body?.expiresAt === null || body?.expiryDays === null) return { ok: true, expiresAt: null };
+    if (body?.expiryDays !== undefined) {
+        const days = Number(body.expiryDays);
+        if (!Number.isInteger(days) || days < 1 || days > 730) return { ok: false, expiresAt: null };
+        return { ok: true, expiresAt: Date.now() + days * 86_400_000 };
+    }
+    if (body?.expiresAt !== undefined) {
+        const at = Number(body.expiresAt);
+        if (!Number.isFinite(at) || at <= Date.now() || at > Date.now() + 730 * 86_400_000) {
+            return { ok: false, expiresAt: null };
+        }
+        return { ok: true, expiresAt: at };
+    }
+    return { ok: true, expiresAt: null };
+}
+
+mcpRoutes.get('/api/user/mcp-tokens', async (c) => {
+    const user = c.get('user');
+    await ensureMcpTables(c.env.gpa_db);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id, name, token_hint, scopes_json, expires_at, last_used_at, revoked_at, created_at
+         FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
+    ).bind(user.id).all<McpTokenRow>();
+    return c.json({ tokens: rows.results.map(publicToken) });
+});
+
+mcpRoutes.post('/api/user/mcp-tokens', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => ({})) as any;
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+    const scopes = parseMcpScopes(body.scopes ?? []);
+    const expiry = parseExpiry(body);
+    if (!name) return c.json({ error: 'Give the token a name.' }, 400);
+    if (!scopes) return c.json({ error: 'Choose valid permissions.' }, 400);
+    if (!expiry.ok) return c.json({ error: 'Choose a valid expiry.' }, 400);
+    await ensureMcpTables(c.env.gpa_db);
+    const active = await c.env.gpa_db.prepare(
+        'SELECT COUNT(*) AS n FROM mcp_tokens WHERE user_id = ? AND revoked_at IS NULL',
+    ).bind(user.id).first<{ n: number }>();
+    if ((active?.n ?? 0) >= MAX_ACTIVE_TOKENS) {
+        return c.json({ error: `You already have ${MAX_ACTIVE_TOKENS} active tokens. Revoke one first.` }, 409);
+    }
+    const { token, row } = await createMcpToken(c.env.gpa_db, user.id, name, scopes, expiry.expiresAt);
+    // Plain token returned exactly once; only its hash is stored.
+    return c.json({ token, ...publicToken(row) }, 201);
+});
+
+mcpRoutes.put('/api/user/mcp-tokens/:id', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => ({})) as any;
+    await ensureMcpTables(c.env.gpa_db);
+    const existing = await c.env.gpa_db.prepare(
+        'SELECT * FROM mcp_tokens WHERE id = ? AND user_id = ?',
+    ).bind(c.req.param('id'), user.id).first<McpTokenRow & { user_id: string }>();
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (existing.revoked_at) return c.json({ error: 'This token is revoked.' }, 409);
+    const name = body.name === undefined ? existing.name
+        : typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 60) : null;
+    const scopes = body.scopes === undefined ? null : parseMcpScopes(body.scopes);
+    const expiry = (body.expiresAt === undefined && body.expiryDays === undefined)
+        ? { ok: true, expiresAt: existing.expires_at } : parseExpiry(body);
+    if (!name) return c.json({ error: 'Give the token a name.' }, 400);
+    if (body.scopes !== undefined && !scopes) return c.json({ error: 'Choose valid permissions.' }, 400);
+    if (!expiry.ok) return c.json({ error: 'Choose a valid expiry.' }, 400);
+    await c.env.gpa_db.prepare(
+        'UPDATE mcp_tokens SET name = ?, scopes_json = ?, expires_at = ? WHERE id = ? AND user_id = ?',
+    ).bind(name, JSON.stringify(scopes ?? JSON.parse(existing.scopes_json || '[]')), expiry.expiresAt, existing.id, user.id).run();
+    const row = await c.env.gpa_db.prepare(
+        `SELECT id, name, token_hint, scopes_json, expires_at, last_used_at, revoked_at, created_at
+         FROM mcp_tokens WHERE id = ?`,
+    ).bind(existing.id).first<McpTokenRow>();
+    return c.json(publicToken(row!));
+});
+
+mcpRoutes.delete('/api/user/mcp-tokens/:id', async (c) => {
+    const user = c.get('user');
+    await ensureMcpTables(c.env.gpa_db);
+    const result = await c.env.gpa_db.prepare(
+        'UPDATE mcp_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+    ).bind(Date.now(), c.req.param('id'), user.id).run();
+    if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
+    return c.json({ ok: true });
+});
+
+// ─── MCP endpoint ───
+
+// Tools dispatch through the existing /api routes in-process, so
+// validation and CR authorization are the app's own, not a copy.
+// index.ts injects the dispatcher to avoid a circular import.
+type Dispatcher = (request: Request, env: AppContext['Bindings']) => Promise<Response>;
+let dispatcher: Dispatcher | null = null;
+export function setMcpDispatcher(fn: Dispatcher): void {
+    dispatcher = fn;
+}
+
+type ToolContext = {
+    c: any;
+    auth: McpAuth;
+    rawToken: string;
+    call: (method: string, path: string, body?: unknown) => Promise<{ status: number; data: any }>;
+};
+
+type Tool = {
+    name: string;
+    description: string;
+    scope: McpScope;
+    inputSchema: Record<string, unknown>;
+    run: (ctx: ToolContext, args: any) => Promise<unknown>;
+};
+
+const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
+    type: 'object', properties, required, additionalProperties: false,
+});
+const str = (description: string) => ({ type: 'string', description });
+const num = (description: string) => ({ type: 'number', description });
+const targetProps = {
+    program: str('Program code, e.g. BCS. Defaults to your profile.'),
+    semester: num('Semester number. Defaults to your profile.'),
+    section: str('Section, e.g. 2B. Defaults to your profile.'),
+};
+const taskProps = {
+    title: str('Task title'),
+    dueAt: str('Due date/time as ISO 8601, e.g. 2026-12-20T23:59:00+05:00'),
+    place: str('Place or note (optional)'),
+    courseCode: str('Course code, e.g. CSC241 (optional)'),
+};
+
+function targetOf(ctx: ToolContext, args: any) {
+    const user = ctx.auth.user;
+    return {
+        program: String(args?.program ?? user.program ?? '').toUpperCase(),
+        semester: Number(args?.semester ?? user.semester),
+        section: args?.section ? String(args.section).toUpperCase() : user.section,
+    };
+}
+const targetQuery = (t: { program: string; semester: number; section: string | null }) =>
+    `program=${encodeURIComponent(t.program)}&semester=${t.semester}` +
+    (t.section ? `&section=${encodeURIComponent(t.section)}` : '');
+
+class ToolError extends Error {
+    status: number;
+    constructor(message: string, status = 400) { super(message); this.status = status; }
+}
+
+async function must(ctx: ToolContext, method: string, path: string, body?: unknown) {
+    const { status, data } = await ctx.call(method, path, body);
+    if (status >= 400) throw new ToolError(data?.error ?? `Request failed (${status})`, status);
+    return data;
+}
+
+const TOOLS: Tool[] = [
+    {
+        name: 'get_profile', scope: 'profile:read',
+        description: 'Your StudentHub profile: name, roll, program, semester, section.',
+        inputSchema: obj({}),
+        run: async (ctx) => {
+            const data = await must(ctx, 'GET', '/api/auth/me');
+            const { hasPassword, ...profile } = data.user ?? {};
+            return profile;
+        },
+    },
+    {
+        name: 'get_schedule', scope: 'schedule:read',
+        description: 'Weekly class schedule and upcoming makeup classes for your section.',
+        inputSchema: obj({ ...targetProps }),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'GET', `/api/studenthub/schedule?${targetQuery(targetOf(ctx, args))}`);
+            return {
+                courses: data.courses, slots: data.slots,
+                makeupClasses: data.makeupClasses, needsSection: data.needsSection,
+            };
+        },
+    },
+    {
+        name: 'list_deadlines', scope: 'deadlines:read',
+        description: 'Section deadlines (assignments, quizzes, labs) with your submitted state.',
+        inputSchema: obj({}),
+        run: async (ctx) => {
+            const data = await must(ctx, 'GET', '/api/studenthub/tasks');
+            return { deadlines: (data.tasks ?? []).filter((t: any) => t.scope === 'section') };
+        },
+    },
+    {
+        name: 'list_tasks', scope: 'tasks:read',
+        description: 'Your own Study and Personal tasks.',
+        inputSchema: obj({}),
+        run: async (ctx) => {
+            const data = await must(ctx, 'GET', '/api/studenthub/tasks');
+            return { tasks: (data.tasks ?? []).filter((t: any) => t.scope === 'personal') };
+        },
+    },
+    {
+        name: 'create_task', scope: 'tasks:write',
+        description: 'Create one of your own Study or Personal tasks.',
+        inputSchema: obj({ ...taskProps, kind: { type: 'string', enum: ['study', 'personal'], description: 'Default personal' } }, ['title', 'dueAt']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
+            scope: 'personal', kind: args.kind === 'study' ? 'study' : 'personal',
+            title: args.title, dueAt: args.dueAt, place: args.place, courseCode: args.courseCode, tags: [],
+        }),
+    },
+    {
+        name: 'update_task', scope: 'tasks:write',
+        description: 'Edit one of your own tasks by id. Omitted fields keep their value.',
+        inputSchema: obj({ id: num('Task id'), ...taskProps, kind: { type: 'string', enum: ['study', 'personal'] } }, ['id']),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'GET', '/api/studenthub/tasks');
+            const existing = (data.tasks ?? []).find((t: any) => t.id === Number(args.id) && t.scope === 'personal');
+            if (!existing) throw new ToolError('Task not found', 404);
+            return must(ctx, 'PUT', `/api/studenthub/tasks/${existing.id}`, {
+                kind: args.kind ?? existing.kind,
+                title: args.title ?? existing.title,
+                dueAt: args.dueAt ?? existing.dueAt,
+                place: args.place ?? existing.place,
+                courseCode: args.courseCode ?? existing.courseCode,
+                tags: existing.tags ?? [],
+            });
+        },
+    },
+    {
+        name: 'delete_task', scope: 'tasks:write',
+        description: 'Delete one of your own tasks by id.',
+        inputSchema: obj({ id: num('Task id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/studenthub/tasks/${Number(args.id)}`),
+    },
+    {
+        name: 'mark_task_done', scope: 'tasks:write',
+        description: 'Mark a task or deadline done/submitted (done=true) or undo it (done=false).',
+        inputSchema: obj({ id: num('Task or deadline id'), done: { type: 'boolean' } }, ['id', 'done']),
+        run: (ctx, args) => must(ctx, 'POST', `/api/studenthub/tasks/${Number(args.id)}/done`, { done: Boolean(args.done) }),
+    },
+    {
+        name: 'list_exams', scope: 'exams:read',
+        description: 'Exam datesheet for your section.',
+        inputSchema: obj({ ...targetProps }),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/exams?${targetQuery(targetOf(ctx, args))}`),
+    },
+    {
+        name: 'get_gpa', scope: 'gpa:read',
+        description: 'Your GPA data: semesters, courses, marks, grade scale, previous semesters.',
+        inputSchema: obj({}),
+        run: (ctx) => must(ctx, 'GET', '/api/data'),
+    },
+    {
+        name: 'list_papers', scope: 'papers:read',
+        description: 'Past papers, optionally for given course codes, plus your saved paper ids.',
+        inputSchema: obj({ courseCodes: { type: 'array', items: { type: 'string' }, description: 'e.g. ["CSC241","CSC102"]' } }),
+        run: async (ctx, args) => {
+            const codes = Array.isArray(args?.courseCodes) ? args.courseCodes.join(',') : '';
+            const [papers, saved] = await Promise.all([
+                must(ctx, 'GET', `/api/studenthub/papers${codes ? `?codes=${encodeURIComponent(codes)}` : ''}`),
+                must(ctx, 'GET', '/api/studenthub/papers/saved'),
+            ]);
+            return { ...papers, savedPaperIds: saved.saved ?? [] };
+        },
+    },
+    // ─── CR tools (scope + appointment both required) ───
+    {
+        name: 'cr_list_deadlines', scope: 'cr:deadlines:write',
+        description: 'CR: every deadline of a section you manage, past included.',
+        inputSchema: obj({ ...targetProps }),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/cr/deadlines?${targetQuery(targetOf(ctx, args))}`),
+    },
+    {
+        name: 'cr_create_deadline', scope: 'cr:deadlines:write',
+        description: 'CR: add a deadline for your section.',
+        inputSchema: obj({ ...targetProps, ...taskProps }, ['title', 'dueAt']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
+            scope: 'section', ...targetOf(ctx, args),
+            title: args.title, dueAt: args.dueAt, place: args.place, courseCode: args.courseCode, tags: [],
+        }),
+    },
+    {
+        name: 'cr_update_deadline', scope: 'cr:deadlines:write',
+        description: 'CR: edit a section deadline by id. Omitted fields keep their value.',
+        inputSchema: obj({ id: num('Deadline id'), ...targetProps, ...taskProps }, ['id']),
+        run: async (ctx, args) => {
+            const target = targetOf(ctx, args);
+            const data = await must(ctx, 'GET', `/api/studenthub/cr/deadlines?${targetQuery(target)}`);
+            const existing = (data.tasks ?? []).find((t: any) => t.id === Number(args.id));
+            if (!existing) throw new ToolError('Deadline not found', 404);
+            return must(ctx, 'PUT', `/api/studenthub/tasks/${existing.id}`, {
+                ...target,
+                title: args.title ?? existing.title,
+                dueAt: args.dueAt ?? existing.dueAt,
+                place: args.place ?? existing.place,
+                courseCode: args.courseCode ?? existing.courseCode,
+                tags: existing.tags ?? [],
+            });
+        },
+    },
+    {
+        name: 'cr_delete_deadline', scope: 'cr:deadlines:write',
+        description: 'CR: delete a section deadline by id.',
+        inputSchema: obj({ id: num('Deadline id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/studenthub/tasks/${Number(args.id)}`),
+    },
+    {
+        name: 'cr_list_makeup', scope: 'cr:makeup:write',
+        description: 'CR: makeup classes of a section you manage, past included.',
+        inputSchema: obj({ ...targetProps }),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/cr/makeup?${targetQuery(targetOf(ctx, args))}`),
+    },
+    {
+        name: 'cr_create_makeup', scope: 'cr:makeup:write',
+        description: 'CR: add a one-time makeup class.',
+        inputSchema: obj({
+            ...targetProps, courseCode: str('Course code'), date: str('YYYY-MM-DD'),
+            start: str('HH:MM'), end: str('HH:MM'), room: str('Room (optional)'),
+            teacher: str('Teacher (optional)'), type: { type: 'string', enum: ['Lecture', 'Lab', 'Hybrid'] },
+            note: str('Note (optional)'),
+        }, ['courseCode', 'date', 'start', 'end']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/cr/makeup', { ...targetOf(ctx, args), ...args }),
+    },
+    {
+        name: 'cr_update_makeup', scope: 'cr:makeup:write',
+        description: 'CR: edit a makeup class by id. Omitted fields keep their value.',
+        inputSchema: obj({
+            id: str('Makeup id'), ...targetProps, courseCode: str('Course code'), date: str('YYYY-MM-DD'),
+            start: str('HH:MM'), end: str('HH:MM'), room: str('Room'), teacher: str('Teacher'),
+            type: { type: 'string', enum: ['Lecture', 'Lab', 'Hybrid'] }, note: str('Note'),
+        }, ['id']),
+        run: async (ctx, args) => {
+            const target = targetOf(ctx, args);
+            const data = await must(ctx, 'GET', `/api/studenthub/cr/makeup?${targetQuery(target)}`);
+            const existing = (data.makeupClasses ?? []).find((m: any) => String(m.id) === String(args.id));
+            if (!existing) throw new ToolError('Makeup class not found', 404);
+            return must(ctx, 'PUT', `/api/studenthub/cr/makeup/${encodeURIComponent(String(args.id))}`, {
+                ...target, ...existing, ...args, id: undefined,
+            });
+        },
+    },
+    {
+        name: 'cr_delete_makeup', scope: 'cr:makeup:write',
+        description: 'CR: delete a makeup class by id.',
+        inputSchema: obj({ id: str('Makeup id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/studenthub/cr/makeup/${encodeURIComponent(String(args.id))}`),
+    },
+    {
+        name: 'cr_list_timetable', scope: 'cr:timetable:write',
+        description: 'CR: timetable slots of a section you manage.',
+        inputSchema: obj({ ...targetProps }),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/cr/slots?${targetQuery(targetOf(ctx, args))}`),
+    },
+    {
+        name: 'cr_create_timetable_slot', scope: 'cr:timetable:write',
+        description: 'CR: add a weekly timetable slot. Hybrid slots may omit day/time/room.',
+        inputSchema: obj({
+            ...targetProps, courseCode: str('Course code'),
+            day: { type: 'string', enum: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] },
+            start: str('HH:MM'), end: str('HH:MM'), room: str('Room (optional)'),
+            teacher: str('Teacher (optional)'), type: { type: 'string', enum: ['Lecture', 'Lab', 'Hybrid'] },
+        }, ['courseCode', 'type']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/cr/slots', { ...targetOf(ctx, args), ...args }),
+    },
+    {
+        name: 'cr_update_timetable_slot', scope: 'cr:timetable:write',
+        description: 'CR: edit a timetable slot by id. Omitted fields keep their value.',
+        inputSchema: obj({
+            id: str('Slot id'), ...targetProps, courseCode: str('Course code'),
+            day: { type: 'string', enum: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] },
+            start: str('HH:MM'), end: str('HH:MM'), room: str('Room'), teacher: str('Teacher'),
+            type: { type: 'string', enum: ['Lecture', 'Lab', 'Hybrid'] },
+        }, ['id']),
+        run: async (ctx, args) => {
+            const target = targetOf(ctx, args);
+            const data = await must(ctx, 'GET', `/api/studenthub/cr/slots?${targetQuery(target)}`);
+            const existing = (data.slots ?? []).find((s: any) => String(s.id) === String(args.id));
+            if (!existing) throw new ToolError('Slot not found', 404);
+            return must(ctx, 'PUT', `/api/studenthub/cr/slots/${encodeURIComponent(String(args.id))}`, {
+                ...target, ...existing, ...args, id: undefined,
+            });
+        },
+    },
+    {
+        name: 'cr_delete_timetable_slot', scope: 'cr:timetable:write',
+        description: 'CR: delete a timetable slot by id.',
+        inputSchema: obj({ id: str('Slot id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/studenthub/cr/slots/${encodeURIComponent(String(args.id))}`),
+    },
+    {
+        name: 'cr_list_exams', scope: 'cr:exams:write',
+        description: 'CR: exam datesheet of a section you manage.',
+        inputSchema: obj({ ...targetProps }),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/exams?${targetQuery(targetOf(ctx, args))}`),
+    },
+    {
+        name: 'cr_create_exam', scope: 'cr:exams:write',
+        description: 'CR: add an exam entry for your section.',
+        inputSchema: obj({
+            ...targetProps, courseCode: str('Course code'), date: str('YYYY-MM-DD'),
+            start: str('HH:MM'), end: str('HH:MM'),
+            rooms: { type: 'array', items: { type: 'string' } }, teacher: str('Teacher (optional)'),
+        }, ['courseCode', 'date', 'start', 'end']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/cr/exams', { ...targetOf(ctx, args), ...args }),
+    },
+    {
+        name: 'cr_update_exam', scope: 'cr:exams:write',
+        description: 'CR: edit an exam entry, identified by its current courseCode and date.',
+        inputSchema: obj({
+            ...targetProps, courseCode: str('New course code'), date: str('New date YYYY-MM-DD'),
+            start: str('HH:MM'), end: str('HH:MM'),
+            rooms: { type: 'array', items: { type: 'string' } }, teacher: str('Teacher (optional)'),
+            originalCourseCode: str('Current course code'), originalDate: str('Current date YYYY-MM-DD'),
+        }, ['courseCode', 'date', 'start', 'end', 'originalCourseCode', 'originalDate']),
+        run: (ctx, args) => must(ctx, 'PUT', '/api/studenthub/cr/exams', { ...targetOf(ctx, args), ...args }),
+    },
+    {
+        name: 'cr_delete_exam', scope: 'cr:exams:write',
+        description: 'CR: delete an exam entry by course code and date.',
+        inputSchema: obj({ ...targetProps, courseCode: str('Course code'), date: str('YYYY-MM-DD') }, ['courseCode', 'date']),
+        run: (ctx, args) => must(ctx, 'DELETE', '/api/studenthub/cr/exams', { ...targetOf(ctx, args), ...args }),
+    },
+];
+
+const PROTOCOL_VERSION = '2025-03-26';
+
+mcpRoutes.post('/mcp', async (c) => {
+    const authorization = c.req.header('Authorization') ?? '';
+    const rawToken = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+    const auth = rawToken ? await authenticateMcpToken(c.env.gpa_db, rawToken) : null;
+    if (!auth) {
+        c.header('WWW-Authenticate', 'Bearer');
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Unauthorized: valid AI access token required' } }, 401);
+    }
+    const body = await c.req.json().catch(() => null) as any;
+    if (!body || body.jsonrpc !== '2.0' || typeof body.method !== 'string') {
+        return c.json({ jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32600, message: 'Invalid Request' } }, 400);
+    }
+    const id = body.id ?? null;
+    const result = (value: unknown) => c.json({ jsonrpc: '2.0', id, result: value });
+    const rpcError = (code: number, message: string) => c.json({ jsonrpc: '2.0', id, error: { code, message } });
+
+    if (body.method.startsWith('notifications/')) return c.body(null, 202);
+    if (body.method === 'initialize') {
+        return result({
+            protocolVersion: body.params?.protocolVersion ?? PROTOCOL_VERSION,
+            capabilities: { tools: {} },
+            serverInfo: { name: 'studenthub', version: '1.0.0' },
+        });
+    }
+    if (body.method === 'ping') return result({});
+    if (body.method === 'tools/list') {
+        return result({
+            tools: TOOLS
+                .filter((tool) => auth.scopes.includes(tool.scope))
+                .map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+        });
+    }
+    if (body.method === 'tools/call') {
+        const tool = TOOLS.find((t) => t.name === body.params?.name);
+        if (!tool) return rpcError(-32602, `Unknown tool: ${String(body.params?.name ?? '')}`);
+        if (!auth.scopes.includes(tool.scope)) {
+            return result({
+                content: [{ type: 'text', text: `Forbidden: this token does not have the ${tool.scope} permission.` }],
+                isError: true,
+            });
+        }
+        if (!dispatcher) return rpcError(-32603, 'MCP dispatcher not configured');
+        const ctx: ToolContext = {
+            c, auth, rawToken,
+            call: async (method, path, payload) => {
+                const request = new Request(`https://studenthub.internal${path}`, {
+                    method,
+                    headers: {
+                        Authorization: `Bearer ${rawToken}`,
+                        'x-studenthub-mcp-internal': mintInternalNonce(),
+                        ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
+                    },
+                    body: payload === undefined ? undefined : JSON.stringify(payload),
+                });
+                const response = await dispatcher!(request, c.env);
+                const data = await response.json().catch(() => ({}));
+                return { status: response.status, data };
+            },
+        };
+        try {
+            const data = await tool.run(ctx, body.params?.arguments ?? {});
+            return result({
+                content: [{ type: 'text', text: JSON.stringify(data) }],
+                structuredContent: data as Record<string, unknown>,
+            });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Tool failed';
+            return result({ content: [{ type: 'text', text: message }], isError: true });
+        }
+    }
+    return rpcError(-32601, `Method not found: ${body.method}`);
+});
+
+mcpRoutes.get('/mcp', (c) => c.json(
+    { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Use POST for MCP requests' } }, 405,
+));

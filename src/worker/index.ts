@@ -10,6 +10,7 @@ import { examRoutes } from './routes/exams';
 import { paperRoutes } from './routes/papers';
 import { taskRoutes } from './routes/tasks';
 import { crRoutes } from './routes/cr';
+import { mcpRoutes, setMcpDispatcher } from './routes/mcp';
 
 const app = new Hono<AppContext>();
 
@@ -22,13 +23,15 @@ app.onError((error, c) => {
     return c.json({ error: 'Something went wrong. Please try again.' }, 500);
 });
 
-app.use('/api/*', async (c, next) => {
+const securityHeaders = async (c: any, next: any) => {
     await next();
     c.header('Cache-Control', 'no-store');
     c.header('X-Content-Type-Options', 'nosniff');
     c.header('X-Frame-Options', 'DENY');
     c.header('Referrer-Policy', 'same-origin');
-});
+};
+app.use('/api/*', securityHeaders);
+app.use('/mcp', securityHeaders);
 
 // Auth middleware for protected /api/* routes
 app.use('/api/admin/papers/upload', bodyLimit({ maxSize: 12 * 1024 * 1024 }));
@@ -36,6 +39,7 @@ app.use('/api/*', async (c, next) => {
     if (c.req.path === '/api/admin/papers/upload') return next();
     return bodyLimit({ maxSize: 256 * 1024 })(c, next);
 });
+app.use('/mcp', bodyLimit({ maxSize: 256 * 1024 }));
 app.use('/api/*', requireAuth);
 
 // Mount modular routes
@@ -47,6 +51,9 @@ app.route('/', examRoutes);
 app.route('/', paperRoutes);
 app.route('/', taskRoutes);
 app.route('/', crRoutes);
+app.route('/', mcpRoutes);
+// MCP tools dispatch through this same app (scope-gated in auth).
+setMcpDispatcher(async (request, env) => app.request(request, undefined, env));
 
 // Serve Vite SPA Static Assets for everything else
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));

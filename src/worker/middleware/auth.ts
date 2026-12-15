@@ -2,6 +2,8 @@ import { createMiddleware } from 'hono/factory';
 import { getCookie, deleteCookie } from 'hono/cookie';
 import type { Context } from 'hono';
 import type { AppContext, UserRow } from '../types.ts';
+import { authenticateMcpToken, consumeInternalNonce } from '../mcpTokens.ts';
+import type { McpScope } from '../../shared/mcpScopes.ts';
 
 const PUBLIC_API_PREFIXES = [
     '/api/auth/login',
@@ -62,7 +64,54 @@ export async function loadSessionUser(c: Context<AppContext>): Promise<SessionUs
     return user;
 }
 
+/**
+ * Which scopes may reach an internal API route. Anything not
+ * listed (account, password, preferences, token management…) is
+ * unreachable with an AI token, whatever scopes it holds.
+ */
+async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Promise<boolean> {
+    const has = (...ids: McpScope[]) => ids.some((id) => scopes.includes(id));
+    const { method, path } = { method: c.req.method, path: c.req.path };
+    if (method === 'GET' && path === '/api/auth/me') return has('profile:read');
+    if (method === 'GET' && path === '/api/studenthub/schedule') return has('schedule:read');
+    if (method === 'GET' && path === '/api/studenthub/tasks') return has('tasks:read', 'deadlines:read');
+    if (method === 'GET' && path === '/api/studenthub/cr/deadlines') return has('cr:deadlines:write');
+    if (method === 'GET' && path === '/api/studenthub/exams') return has('exams:read', 'cr:exams:write');
+    if (method === 'GET' && path === '/api/data') return has('gpa:read');
+    if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) return has('papers:read');
+    if (path === '/api/studenthub/cr/slots' || path.startsWith('/api/studenthub/cr/slots/')) return has('cr:timetable:write');
+    if (path === '/api/studenthub/cr/exams') return has('cr:exams:write');
+    if (path === '/api/studenthub/cr/makeup' || path.startsWith('/api/studenthub/cr/makeup/')) return has('cr:makeup:write');
+    if (method === 'POST' && path === '/api/studenthub/tasks') {
+        const body = await c.req.raw.clone().json().catch(() => ({})) as { scope?: string };
+        return body.scope === 'section' ? has('cr:deadlines:write') : has('tasks:write');
+    }
+    const taskMatch = path.match(/^\/api\/studenthub\/tasks\/(\d+)(\/done)?$/);
+    if (taskMatch) {
+        if (taskMatch[2]) return method === 'POST' && has('tasks:write');
+        if (method !== 'PUT' && method !== 'DELETE') return false;
+        const row = await c.env.gpa_db.prepare('SELECT scope FROM tasks WHERE id = ?')
+            .bind(Number(taskMatch[1])).first<{ scope: string }>().catch(() => null);
+        if (!row) return has('tasks:write', 'cr:deadlines:write'); // handler answers 404
+        return row.scope === 'section' ? has('cr:deadlines:write') : has('tasks:write');
+    }
+    return false;
+}
+
 export const requireAuth = createMiddleware<AppContext>(async (c, next) => {
+    // Internal MCP dispatch: Bearer token + one-time nonce minted
+    // in-process. A token presented from outside (no live nonce)
+    // never authenticates against the REST API.
+    const authorization = c.req.header('Authorization') ?? '';
+    if (authorization.startsWith('Bearer ') && consumeInternalNonce(c.req.header('x-studenthub-mcp-internal'))) {
+        const auth = await authenticateMcpToken(c.env.gpa_db, authorization.slice(7).trim());
+        if (!auth) return c.json({ error: 'Unauthorized' }, 401);
+        if (!(await mcpRouteAllowed(c, auth.scopes))) {
+            return c.json({ error: 'Forbidden: token scope does not allow this' }, 403);
+        }
+        c.set('user', auth.user);
+        return next();
+    }
     if (PUBLIC_API_PREFIXES.some((p) => c.req.path === p || c.req.path.startsWith(`${p}/`))) {
         // Public route: guests pass through, but a signed-in student's
         // session is still loaded so handlers under a public prefix that
