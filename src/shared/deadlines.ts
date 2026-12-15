@@ -134,7 +134,7 @@ export interface OwnTaskLike extends DeadlineLike { doneAt?: string | null }
  * today passes, today-done moves to Done and unfinished Today
  * tasks move to Overdue — both fall out of the date checks.
  */
-export function ownTaskGroups<T extends OwnTaskLike>(tasks: T[], now = new Date()) {
+export function ownTaskGroups<T extends OwnTaskLike & { id?: number }>(tasks: T[], now = new Date(), order: number[] = []) {
   const todayStart = startOfLocalDay(now).getTime();
   const tomorrowStart = todayStart + 86400000;
   const dueDay = (t: T) => { const d = new Date(t.dueAt); return Number.isNaN(d.getTime()) ? todayStart : startOfLocalDay(d).getTime(); };
@@ -145,7 +145,15 @@ export function ownTaskGroups<T extends OwnTaskLike>(tasks: T[], now = new Date(
     // Legacy/cache rows without doneAt: due today counts as today.
     return dueDay(t) === todayStart;
   };
-  const byDue = (a: T, b: T) => a.dueAt.localeCompare(b.dueAt);
+  const rank = new Map(order.map((id, i) => [id, i]));
+  const byDue = (a: T, b: T) => {
+    const ra = a.id !== undefined ? rank.get(a.id) : undefined;
+    const rb = b.id !== undefined ? rank.get(b.id) : undefined;
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return a.dueAt.localeCompare(b.dueAt);
+  };
   const open = tasks.filter((t) => !t.done);
   return {
     overdue: open.filter((t) => dueDay(t) < todayStart).sort(byDue),

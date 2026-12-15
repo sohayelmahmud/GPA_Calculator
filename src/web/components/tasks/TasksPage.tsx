@@ -21,40 +21,65 @@ const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, t
 
 const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
 
-/** Swipe right = tomorrow, swipe left = delete, long-press = menu.
- *  Vertical scroll stays native (touch-action pan-y). */
-function SwipeRow({ children, position, onSwipeLeft, onSwipeRight, onLongPress }: {
+/** Swipe right = tomorrow, swipe left = delete, hold = drag to
+ *  reorder (like the navbar reorder, no button). Vertical scroll
+ *  stays native until the hold lifts the row. */
+function SwipeRow({ children, position, lifted, shift, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: React.ReactNode; position: keyof typeof ROW_RADIUS;
-  onSwipeLeft: () => void; onSwipeRight: () => void; onLongPress: () => void;
+  lifted: boolean; shift: number;
+  onSwipeLeft: () => void; onSwipeRight: () => void;
+  onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
+  rowRef: (el: HTMLDivElement | null) => void;
 }) {
   const [dx, setDx] = useState(0);
-  const state = useRef<{ x: number; y: number; dx: number; long: boolean; timer: number } | null>(null);
+  const state = useRef<{ x: number; y: number; dx: number; held: boolean; timer: number } | null>(null);
   const suppress = useRef(false);
   const end = (fire: boolean) => {
     const st = state.current; state.current = null;
     if (st) window.clearTimeout(st.timer);
-    if (fire && st && !st.long) {
+    if (st?.held) onDragEnd();
+    else if (fire && st) {
       if (st.dx > 70) onSwipeRight();
       else if (st.dx < -70) onSwipeLeft();
     }
     setDx(0);
   };
+  // Reordering moves the row in the DOM, which drops pointer
+  // capture — listen on window so the drop still lands.
+  const endRef = useRef(end); endRef.current = end;
+  useEffect(() => {
+    const up = () => { if (state.current) endRef.current(true); };
+    const cancel = () => { if (state.current) endRef.current(false); };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
+  }, []);
   return (
-    <div className="relative overflow-hidden" style={{ borderRadius: ROW_RADIUS[position] }}>
+    <div ref={rowRef} className="relative overflow-hidden"
+      style={{
+        borderRadius: ROW_RADIUS[position],
+        transform: lifted ? `translate3d(0,${shift}px,0) scale(1.02)` : shift ? `translate3d(0,${shift}px,0)` : undefined,
+        willChange: lifted || shift ? 'transform' : undefined,
+        zIndex: lifted ? 10 : undefined,
+        boxShadow: lifted ? '0 12px 28px rgba(0,0,0,0.22)' : undefined,
+        transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
+      }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
         style={{ background: dx < 0 ? '#dc2626' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
         <span className="pl-4">Tomorrow</span><span className="pr-4">Delete</span>
       </div>
-      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
+      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: lifted ? 'none' : 'pan-y' }}
         onPointerDown={(e) => {
           suppress.current = false;
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
           const timer = window.setTimeout(() => {
-            if (state.current) { state.current.long = true; suppress.current = true; setDx(0); onLongPress(); }
-          }, 550);
-          state.current = { x: e.clientX, y: e.clientY, dx: 0, long: false, timer };
+            if (state.current) { state.current.held = true; suppress.current = true; setDx(0); onHoldStart(state.current.y); }
+          }, 400);
+          state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false, timer };
         }}
         onPointerMove={(e) => {
-          const st = state.current; if (!st || st.long) return;
+          const st = state.current; if (!st) return;
+          if (st.held) { onDragMove(e.clientY); return; }
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
           if (Math.abs(moveX) > 10 || Math.abs(moveY) > 10) window.clearTimeout(st.timer);
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
@@ -68,6 +93,88 @@ function SwipeRow({ children, position, onSwipeLeft, onSwipeRight, onLongPress }
         onContextMenu={(e) => e.preventDefault()}>
         {children}
       </div>
+    </div>
+  );
+}
+
+/** One reorderable list (a day group / Overdue / Done). Hold a row
+ *  to lift it, drag to reorder, release to persist. Transform-only
+ *  during the drag: DOM order stays put, neighbours slide aside
+ *  with a transition, the new order commits once on drop — no
+ *  layout thrash, no jank. */
+function ReorderList({ items, render, onReorder }: {
+  items: StudentHubTask[];
+  render: (t: StudentHubTask, i: number, length: number, drag: {
+    lifted: boolean; shift: number;
+    onHoldStart: (y: number) => void; onDragMove: (y: number) => void; onDragEnd: () => void;
+    rowRef: (el: HTMLDivElement | null) => void;
+  }) => React.ReactNode;
+  onReorder: (ids: number[]) => void;
+}) {
+  const [order, setOrder] = useState<number[]>(() => items.map((t) => t.id));
+  const [dragId, setDragId] = useState<number | null>(null);
+  const [dy, setDy] = useState(0);
+  const drag = useRef<{ id: number; startY: number } | null>(null);
+  const els = useRef(new Map<number, HTMLDivElement>());
+  const boxRef = useRef<HTMLDivElement>(null);
+  const raf = useRef(0);
+  const itemKey = items.map((t) => t.id).join(',');
+  useEffect(() => { if (!drag.current) setOrder(items.map((t) => t.id)); }, [itemKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While lifted, stop the page scrolling under the finger.
+  useEffect(() => {
+    const el = boxRef.current; if (!el) return;
+    const stop = (e: TouchEvent) => { if (drag.current) e.preventDefault(); };
+    el.addEventListener('touchmove', stop, { passive: false });
+    return () => el.removeEventListener('touchmove', stop);
+  }, []);
+  const byId = new Map(items.map((t) => [t.id, t]));
+  const ordered = order.map((id) => byId.get(id)).filter((t): t is StudentHubTask => !!t);
+  const height = (id: number) => els.current.get(id)?.offsetHeight ?? 64;
+  const GAP = 3;
+  // Where each row sits / slides while dragging, from transforms only.
+  const dragIndex = dragId === null ? -1 : ordered.findIndex((t) => t.id === dragId);
+  const tops: number[] = [];
+  ordered.reduce((acc, t, i) => { tops[i] = acc; return acc + height(t.id) + GAP; }, 0);
+  const dragH = dragIndex >= 0 ? height(ordered[dragIndex].id) : 0;
+  const centre = dragIndex >= 0 ? tops[dragIndex] + dy + dragH / 2 : 0;
+  let targetIndex = dragIndex;
+  const shiftFor = (i: number): number => {
+    if (dragIndex < 0 || i === dragIndex) return i === dragIndex ? dy : 0;
+    const mid = tops[i] + height(ordered[i].id) / 2;
+    if (i > dragIndex && centre > mid) { targetIndex = Math.max(targetIndex, i); return -(dragH + GAP); }
+    if (i < dragIndex && centre < mid) { targetIndex = Math.min(targetIndex, i); return dragH + GAP; }
+    return 0;
+  };
+  const shifts = ordered.map((_, i) => shiftFor(i));
+  const move = (clientY: number) => {
+    const d = drag.current; if (!d) return;
+    const delta = clientY - d.startY;
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => setDy(delta));
+  };
+  const finish = () => {
+    const d = drag.current; if (!d) return;
+    drag.current = null;
+    cancelAnimationFrame(raf.current);
+    if (targetIndex !== dragIndex && dragIndex >= 0) {
+      const next = [...order];
+      const [moved] = next.splice(dragIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      setOrder(next);
+      onReorder(next);
+    }
+    setDragId(null); setDy(0);
+  };
+  return (
+    <div ref={boxRef} className="flex flex-col gap-[3px]">
+      {ordered.map((t, i) => render(t, i, ordered.length, {
+        lifted: dragId === t.id,
+        shift: shifts[i],
+        onHoldStart: (y) => { drag.current = { id: t.id, startY: y }; setDragId(t.id); setDy(0); },
+        onDragMove: move,
+        onDragEnd: finish,
+        rowRef: (el) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); },
+      }))}
     </div>
   );
 }
@@ -91,10 +198,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     if (!canUse) return;
     let cancelled = false;
     fetchPreferences().then((prefs) => {
-      if (cancelled || !prefs?.taskGroups) return;
-      setCustomGroups(prefs.taskGroups);
-      try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
-    }).catch(() => { /* local groups stay */ });
+      if (cancelled || !prefs) return;
+      if (prefs.taskGroups) {
+        setCustomGroups(prefs.taskGroups);
+        try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
+      }
+      if (prefs.taskOrder) {
+        setTaskOrder(prefs.taskOrder);
+        try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(prefs.taskOrder)); } catch { /* cache only */ }
+      }
+    }).catch(() => { /* local groups/order stay */ });
     return () => { cancelled = true; };
   }, [canUse]);
   // Personal is the only built-in group. Custom groups come from
@@ -143,13 +256,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(()=>{ if(openPanel) panelRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}); },[openPanel]);
   const [saving, setSaving] = useState(false);
+  const [taskOrder, setTaskOrder] = useState<number[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
+    catch { return []; }
+  });
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
-  const [menuTask, setMenuTask] = useState<StudentHubTask | null>(null);
   // Own tasks only. Section deadlines live on Calendar/Home and are
   // managed from the CR profile card, never here.
   const visible = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === view);
-  const groups = ownTaskGroups(visible);
+  const groups = ownTaskGroups(visible, new Date(), taskOrder);
   const canAdd = canUse;
   const custom: TaskTagSel[] = tags.filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
     .filter((t) => !PRIORITY.some((d) => d.title.toLowerCase() === t.title.toLowerCase()))
@@ -222,17 +338,32 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const deleteWithConfirm = async (task: StudentHubTask) => {
     if (await confirmDialog(`Delete "${task.title}"?`, { danger: true, confirmLabel: 'Delete' })) void onDelete(task);
   };
-  const entry = (t: StudentHubTask, i: number, length: number) => (
-    <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
-      onSwipeRight={() => rescheduleTomorrow(t)}
-      onSwipeLeft={() => void deleteWithConfirm(t)}
-      onLongPress={() => setMenuTask(t)}>
-      <TaskEntry task={t} courses={courses} ownTask position={taskGroupPosition(i, length)}
-        onToggle={(task) => void onToggle(task)} onEdit={startEdit} />
-    </SwipeRow>
-  );
+  const persistOrder = (ids: number[]) => {
+    // Merge this list's new order into the saved order, keeping
+    // other lists' positions; unknown ids append in list order.
+    const idSet = new Set(ids);
+    const next: number[] = [];
+    let k = 0;
+    for (const id of taskOrder) next.push(idSet.has(id) ? ids[k++] : id);
+    while (k < ids.length) next.push(ids[k++]);
+    const clean = [...new Set(next)].slice(0, 500);
+    setTaskOrder(clean);
+    try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
+    if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
+  };
   const list = (items: StudentHubTask[]) => (
-    <div className="flex flex-col gap-[3px]">{items.map((t, i) => entry(t, i, items.length))}</div>
+    <ReorderList items={items} onReorder={persistOrder}
+      render={(t, i, length, drag) => (
+        <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
+          lifted={drag.lifted} shift={drag.shift}
+          onSwipeRight={() => rescheduleTomorrow(t)}
+          onSwipeLeft={() => void deleteWithConfirm(t)}
+          onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
+          rowRef={drag.rowRef}>
+          <TaskEntry task={t} courses={courses} ownTask position={taskGroupPosition(i, length)}
+            onToggle={(task) => void onToggle(task)} onEdit={startEdit} />
+        </SwipeRow>
+      )} />
   );
   const heading = (label: string, tone = 'text-[#667085]') => (
     <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
@@ -499,21 +630,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               {collapsed('Done', groups.done, doneOpen, setDoneOpen)}
             </>}
       </div>
-      {menuTask && (
-        <div className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center p-4" onClick={() => setMenuTask(null)}>
-          <div className="task-popup w-full max-w-md rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <p className="px-2 pb-2 pt-1 text-sm font-bold text-[#172235]">{menuTask.title}</p>
-            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}
-              onClick={() => { const t = menuTask; setMenuTask(null); startEdit(t); }}>Edit</button>
-            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}
-              onClick={() => { const t = menuTask; setMenuTask(null); rescheduleTomorrow(t); }}>Reschedule tomorrow</button>
-            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-red-600" style={{ minHeight: 0 }}
-              onClick={() => { const t = menuTask; setMenuTask(null); void deleteWithConfirm(t); }}>Delete</button>
-            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#667085]" style={{ minHeight: 0 }}
-              onClick={() => setMenuTask(null)}>Cancel</button>
-          </div>
-        </div>
-      )}
       {canAdd && !formOpen && (
         <button type="button" aria-label="Add task" onClick={startAdd}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"

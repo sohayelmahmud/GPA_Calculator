@@ -168,3 +168,18 @@ test('taskGroups preference validates and round-trips', async () => {
   assert.equal(validatePreferences({ taskGroups: 'Study' }), null);
   assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskGroups: ['Study'] })).taskGroups, ['Study']);
 });
+
+test('task order: manual order wins, unlisted fall back to due', async () => {
+  const { ownTaskGroups } = await import('../src/shared/deadlines.ts');
+  const t = (id: number, hour: number) => ({ id, scope: 'personal' as const, dueAt: at(14, hour), done: false, doneAt: null });
+  const g = ownTaskGroups([t(1, 9), t(2, 10), t(3, 11), t(4, 8)], now, [3, 1]);
+  assert.deepEqual(g.today.map((x) => x.id), [3, 1, 4, 2]);
+});
+
+test('taskOrder preference validates and round-trips', async () => {
+  const { validatePreferences, parseStoredPreferences } = await import('../src/shared/preferences.ts');
+  assert.deepEqual(validatePreferences({ taskOrder: [3, 1, 3] })?.taskOrder, [3, 1]);
+  assert.equal(validatePreferences({ taskOrder: [0] }), null);
+  assert.equal(validatePreferences({ taskOrder: 'x' }), null);
+  assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskOrder: [2] })).taskOrder, [2]);
+});

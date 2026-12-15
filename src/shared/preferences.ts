@@ -15,6 +15,8 @@ export interface UserPreferences {
   activeSemesterId?: string | null;
   /** Custom own-task group names (Personal is the built-in default). */
   taskGroups?: string[];
+  /** Own-task manual order (task ids, first = top). */
+  taskOrder?: number[];
 }
 
 export function validateTheme(value: unknown): AppThemePref | null {
@@ -50,6 +52,16 @@ export function validateTaskGroups(value: unknown): string[] | null {
     if (!seen.has(key)) { seen.add(key); groups.push(name); }
   }
   return groups;
+}
+
+export function validateTaskOrder(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const seen = new Set<number>(); const order: number[] = [];
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0) return null;
+    if (!seen.has(item)) { seen.add(item); order.push(item); }
+  }
+  return order;
 }
 
 /**
@@ -92,6 +104,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!groups) return null;
     prefs.taskGroups = groups;
   }
+  if ('taskOrder' in input) {
+    const order = validateTaskOrder(input.taskOrder);
+    if (!order) return null;
+    prefs.taskOrder = order;
+  }
   return prefs;
 }
 
@@ -116,5 +133,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (semesterId !== undefined) prefs.activeSemesterId = semesterId;
   const taskGroups = validateTaskGroups(input.taskGroups);
   if (taskGroups) prefs.taskGroups = taskGroups;
+  const taskOrder = validateTaskOrder(input.taskOrder);
+  if (taskOrder) prefs.taskOrder = taskOrder;
   return prefs;
 }
