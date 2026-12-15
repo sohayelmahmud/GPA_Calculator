@@ -265,11 +265,16 @@ export default function TimetableTab({
   const deadlineDates = calendarDeadlineDates(deadlines);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
-  // One week page = strip width minus the 10px peek on each side, + 6px gap.
-  const pageWidth = stripWidth ? stripWidth - 20 + 6 : 0;
-  const baseX = stripWidth ? -pageWidth + 10 : 0;
-  // Square cells: row height = one cell width inside the 10px peek.
-  const rowHeight = stripWidth ? (stripWidth - 20 - 36) / 7 : 0;
+  // Proportional cells: 7 x 1fr, square via aspect-ratio. Narrow
+  // phones shrink peek/gap so the full week fits; >=320px strip keeps
+  // the original 10px peek + 6px gap exactly.
+  const peek = stripWidth && stripWidth < 320 ? 6 : 10;
+  const cellGap = stripWidth && stripWidth < 320 ? 4 : 6;
+  // One week page = strip width minus the peek on each side, + gap.
+  const pageWidth = stripWidth ? stripWidth - peek * 2 + cellGap : 0;
+  const baseX = stripWidth ? -pageWidth + peek : 0;
+  // Square cells: row height = one cell width inside the peek.
+  const rowHeight = stripWidth ? (stripWidth - peek * 2 - cellGap * 6) / 7 : 0;
   const foldHeight = calendarFoldHeight(rowHeight, calendarExpanded);
   const pendingSnap = useRef<-1 | 0 | 1 | null>(null);
   // The drag mutates the track transform directly on the DOM node, so
@@ -282,7 +287,8 @@ export default function TimetableTab({
     const el = trackRef.current;
     if (!el) return;
     const w = stripRef.current?.clientWidth || stripWidth;
-    const base = w ? -(w - 20 + 6) + 10 : 0;
+    const p = w && w < 320 ? 6 : 10;
+    const base = w ? -(w - p * 2 + (w < 320 ? 4 : 6)) + p : 0;
     el.style.transition = 'none';
     el.style.transform = `translateX(${base}px)`;
   };
@@ -460,13 +466,13 @@ export default function TimetableTab({
         aria-pressed={isSelected}
         aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
         onClick={() => { if (!suppressClick.current) selectDate(date); }}
-        style={{ minHeight: 0 }}
-        className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] border transition ${isSelected
+        style={{ minHeight: 0, minWidth: 0 }}
+        className={`flex aspect-square w-full min-w-0 flex-col items-center justify-center rounded-[14px] border transition ${isSelected
           ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
           : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
       >
         <span className="h-[9px] text-[8px] font-extrabold leading-none text-[#d92d20]">{monthLabel ?? '\u00a0'}</span>
-        <span className="mt-0.5 text-[13px] font-bold leading-none">{date.getDate()}</span>
+        <span className="mt-0.5 font-bold leading-none" style={{ fontSize: 'clamp(11px, 3.6vw, 13px)' }}>{date.getDate()}</span>
         <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
           {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
           {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
@@ -728,7 +734,7 @@ export default function TimetableTab({
 
       <div ref={stripRef} className="mb-4">
         {/* Fixed weekday letters: never move, dates scroll under them. */}
-        <div aria-hidden="true" className="mb-1 grid grid-cols-7 gap-1.5 px-[10px] text-center text-[10px] font-extrabold text-[#98a2b3]">
+        <div aria-hidden="true" className="mb-1 grid grid-cols-[repeat(7,minmax(0,1fr))] text-center font-extrabold text-[#98a2b3]" style={{ gap: cellGap, paddingInline: peek, fontSize: 'clamp(9px, 2.8vw, 10px)' }}>
           {WEEKDAY_LETTERS.map((letter, i) => <span key={i}>{letter}</span>)}
         </div>
         {/* Folded card: height grows from the strip row, following
@@ -741,13 +747,13 @@ export default function TimetableTab({
           }}
         >
           {expandedMounted ? (
-            <div className={`px-[10px] ${calendarExpanded ? '' : 'pointer-events-none'}`}>
-              <div className="space-y-1.5">
+            <div className={calendarExpanded ? '' : 'pointer-events-none'} style={{ paddingInline: peek }}>
+              <div className="flex flex-col" style={{ rowGap: cellGap }}>
                 {expandedWeeks.map((days, row) => (
                   <div
                     key={dateKey(days[0])}
-                    className={`grid grid-cols-7 gap-1.5 transition duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
-                    style={{ transitionDelay: reducedMotion ? '0ms' : `${calendarExpanded ? row * 35 : (expandedWeeks.length - 1 - row) * 25}ms` }}
+                    className={`grid grid-cols-[repeat(7,minmax(0,1fr))] transition duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
+                    style={{ gap: cellGap, transitionDelay: reducedMotion ? '0ms' : `${calendarExpanded ? row * 35 : (expandedWeeks.length - 1 - row) * 25}ms` }}
                   >
                     {days.map((date) => renderDateCell(date, days[0]))}
                   </div>
@@ -837,14 +843,14 @@ export default function TimetableTab({
                 className="flex"
                 onTransitionEnd={(e) => { if (e.propertyName === 'transform') commitSnap(); }}
                 style={{
-                  gap: 6,
+                  gap: cellGap,
                   willChange: 'transform',
                   transform: `translateX(${baseX + snapOffset}px)`,
                   transition: snapMs ? `transform ${snapMs}ms cubic-bezier(0.22,1,0.36,1)` : 'none',
                 }}
               >
                 {stripWeeks.map((days, wi) => (
-                  <div key={dateKey(days[0])} className="grid shrink-0 grid-cols-7 gap-1.5" style={{ width: stripWidth ? stripWidth - 20 : '100%' }} aria-hidden={wi !== 1}>
+                  <div key={dateKey(days[0])} className="grid shrink-0 grid-cols-[repeat(7,minmax(0,1fr))]" style={{ gap: cellGap, width: stripWidth ? stripWidth - peek * 2 : '100%' }} aria-hidden={wi !== 1}>
                     {days.map((date) => renderDateCell(date, days[0], wi === 1 ? 0 : -1))}
                   </div>
                 ))}
