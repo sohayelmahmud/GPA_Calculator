@@ -52,7 +52,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         // so scrimming separates done from pending at a glance, in
         // every theme/mode. Pending keeps the full tag tint.
         backgroundColor: task.done
-          ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 5%, rgba(128,128,128,0.16))`
+          ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
           : mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${task.done ? `color-mix(in srgb, ${priority.color} 35%, transparent)` : priority.color}` : '4px solid transparent',
         borderRadius: GROUP_RADIUS[position],

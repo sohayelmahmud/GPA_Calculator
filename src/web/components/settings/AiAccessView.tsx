@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MCP_SCOPES, type McpScope } from '@shared/mcpScopes';
+import { type McpScope } from '@shared/mcpScopes';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
 import OverlayPicker from '../shared/OverlayPicker';
+
+// MCP Server page: standard clean layout, not the stylish cards.
+// Active tokens first, tap an entry to manage it (permissions,
+// activity, revoke inside), revoked/expired collapse into History.
 
 type Token = {
   id: string;
@@ -16,6 +20,8 @@ type Token = {
   createdAt: number;
 };
 
+type Activity = { id: string; tool: string; ok: boolean; detail: string | null; createdAt: number };
+
 const EXPIRY_OPTIONS = [
   { label: '30 days', days: 30 },
   { label: '90 days', days: 90 },
@@ -27,6 +33,15 @@ function formatDate(ms: number | null): string {
   if (!ms) return 'never';
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
+function formatWhen(ms: number): string {
+  const d = new Date(ms);
+  const today = new Date().toDateString() === d.toDateString();
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  return today ? `Today ${time}` : `${formatDate(ms)} ${time}`;
+}
+const isExpired = (t: Token) => t.expiresAt !== null && t.expiresAt <= Date.now();
+const isDead = (t: Token) => Boolean(t.revokedAt) || isExpired(t);
+const statusOf = (t: Token) => (t.revokedAt ? 'Revoked' : isExpired(t) ? 'Expired' : 'Active');
 
 type Area = { label: string; detail: string; read?: McpScope; write?: McpScope; cr?: boolean };
 const AREAS: Area[] = [
@@ -43,6 +58,13 @@ const AREAS: Area[] = [
   { label: 'CR: exams', detail: 'Create, edit and delete exam entries', write: 'cr:exams:write', cr: true },
 ];
 
+function levelOf(area: Area, scopes: McpScope[]): 'none' | 'read' | 'write' {
+  if (area.write && scopes.includes(area.write)) return 'write';
+  if (area.read && scopes.includes(area.read)) return 'read';
+  return 'none';
+}
+const LEVEL_LABEL = { none: 'No access', read: 'Read', write: 'Read + Write' } as const;
+
 function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange: (next: McpScope[]) => void; showCr: boolean }) {
   const setLevel = (area: Area, level: string) => {
     const own = [area.read, area.write].filter(Boolean) as McpScope[];
@@ -52,20 +74,19 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
     else onChange(rest);
   };
   const rows = (cr: boolean) => AREAS.filter((a) => Boolean(a.cr) === cr).map((area) => {
-    const level = area.write && value.includes(area.write) ? 'write' : area.read && value.includes(area.read) ? 'read' : 'none';
     const options = [
       { value: 'none', label: 'No access' },
       ...(area.read ? [{ value: 'read', label: 'Read' }] : []),
       ...(area.write ? [{ value: 'write', label: 'Read + Write' }] : []),
     ];
     return (
-      <div key={area.label} className="flex items-center gap-3 rounded-xl border border-[#e4e9f2] bg-white px-3 py-2">
+      <div key={area.label} className="flex items-center gap-3 border-b border-[#e4e9f2] px-3 py-2.5 last:border-b-0">
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold text-[#172235]">{area.label}</span>
           <span className="block text-xs text-[#667085]">{area.detail}</span>
         </span>
         <span className="w-[132px] shrink-0">
-          <OverlayPicker label={area.label} hideLabel value={level} placeholder="No access" options={options} onChange={(v) => setLevel(area, v)} />
+          <OverlayPicker label={area.label} hideLabel value={levelOf(area, value)} placeholder="No access" options={options} onChange={(v) => setLevel(area, v)} />
         </span>
       </div>
     );
@@ -74,12 +95,12 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
     <div className="space-y-3">
       <fieldset>
         <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">Permissions</legend>
-        <div className="mt-1.5 space-y-1">{rows(false)}</div>
+        <div className="mt-1.5 overflow-hidden rounded-xl border border-[#e4e9f2] bg-white">{rows(false)}</div>
       </fieldset>
       {showCr && (
         <fieldset>
           <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">CR only</legend>
-          <div className="mt-1.5 space-y-1">{rows(true)}</div>
+          <div className="mt-1.5 overflow-hidden rounded-xl border border-[#e4e9f2] bg-white">{rows(true)}</div>
         </fieldset>
       )}
     </div>
@@ -96,8 +117,13 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [expiryDays, setExpiryDays] = useState<number | null>(90);
   const [freshToken, setFreshToken] = useState('');
   const [copied, setCopied] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [editScopes, setEditScopes] = useState<McpScope[]>([]);
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showCr, setShowCr] = useState(false);
 
@@ -121,6 +147,33 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       .then((st) => setShowCr(st.isOwner || st.crSections.length > 0))
       .catch(() => setShowCr(false));
   }, []);
+
+  const selected = tokens.find((t) => t.id === selectedId) ?? null;
+
+  // Phone/browser back from a token detail returns to the list,
+  // not out of Settings: detail gets its own history entry.
+  useEffect(() => {
+    if (!selectedId) return;
+    const onPop = () => setSelectedId(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [selectedId]);
+
+  const openToken = (token: Token) => {
+    window.history.pushState({ mcpToken: token.id }, '');
+    setSelectedId(token.id);
+    setEditing(false);
+    setActivity([]);
+    setActivityLoading(true);
+    void fetch(`/api/user/mcp-tokens/${token.id}/activity`, { credentials: 'include' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('activity failed');
+        const data = await res.json() as { activity: Activity[] };
+        setActivity(data.activity);
+      })
+      .catch(() => setActivity([]))
+      .finally(() => setActivityLoading(false));
+  };
 
   const create = async () => {
     if (!name.trim()) { setError('Give the token a name first.'); return; }
@@ -155,7 +208,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
         body: JSON.stringify({ scopes: showCr ? editScopes : editScopes.filter((x) => !x.startsWith('cr:')) }),
       });
       if (!res.ok) throw new Error('save failed');
-      setEditingId(null);
+      setEditing(false);
       await load();
     } catch {
       setError('Could not save permissions. Try again.');
@@ -172,26 +225,186 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     if (!ok) return;
     await fetch(`/api/user/mcp-tokens/${token.id}`, { method: 'DELETE', credentials: 'include' }).catch(() => null);
     await load();
+    window.history.back();
   };
 
   const mcpUrl = `${window.location.origin}/mcp`;
+  const active = tokens.filter((t) => !isDead(t));
+  const history = tokens.filter(isDead);
 
+  const entry = (token: Token) => (
+    <button
+      key={token.id}
+      type="button"
+      onClick={() => openToken(token)}
+      className={`w-full rounded-xl border border-[#e4e9f2] bg-white px-3.5 py-3 text-left ${isDead(token) ? 'opacity-55' : ''}`}
+    >
+      <span className="flex items-center justify-between gap-3">
+        <span className="min-w-0 truncate font-semibold text-[#172235]">{token.name}</span>
+        <span className={`shrink-0 text-xs font-semibold ${isDead(token) ? 'text-[#667085]' : 'text-emerald-600'}`}>
+          ● {statusOf(token)} ›
+        </span>
+      </span>
+      <span className="mt-1 block text-xs leading-5 text-[#667085]">
+        Token {token.hint} · {token.revokedAt ? 'Revoked' : isExpired(token) ? 'Expired' : `Expires ${formatDate(token.expiresAt)}`}
+        <br />
+        Last used {token.lastUsedAt ? formatDate(token.lastUsedAt) : 'never'} · {token.scopes.length} permission{token.scopes.length === 1 ? '' : 's'}
+      </span>
+    </button>
+  );
+
+  // ─── Token detail ───
+  if (selected) {
+    const dead = isDead(selected);
+    const visibleAreas = AREAS.filter((a) => showCr || !a.cr || levelOf(a, selected.scopes) !== 'none');
+    return (
+      <main className="space-y-3">
+        <header className="flex items-center gap-3">
+          <BackButton onClick={() => window.history.back()} aria-label="Back to MCP Server" />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">{selected.name}</h1>
+            <p className="mt-0.5 text-xs text-[#667085]">MCP token</p>
+          </div>
+          <span className={`shrink-0 text-xs font-semibold ${dead ? 'text-[#667085]' : 'text-emerald-600'}`}>● {statusOf(selected)}</span>
+        </header>
+
+        {error && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+        )}
+
+        <div className="overflow-hidden rounded-xl border border-[#e4e9f2] bg-white text-sm">
+          {[
+            ['Token', selected.hint],
+            ['Created', formatDate(selected.createdAt)],
+            ['Expires', formatDate(selected.expiresAt)],
+            ['Last used', selected.lastUsedAt ? formatWhen(selected.lastUsedAt) : 'never'],
+          ].map(([label, value]) => (
+            <div key={label} className="flex justify-between gap-3 border-b border-[#e4e9f2] px-3.5 py-2.5 last:border-b-0">
+              <span className="font-semibold text-[#172235]">{label}</span>
+              <span className="text-[#667085]">{value}</span>
+            </div>
+          ))}
+        </div>
+
+        <section className="space-y-2">
+          <h2 className="px-1 text-sm font-semibold text-[#172235]">Permissions</h2>
+          {editing && !dead ? (
+            <>
+              <ScopePicker value={editScopes} onChange={setEditScopes} showCr={showCr} />
+              <div className="flex gap-2">
+                <button
+                  type="button" disabled={busy}
+                  className="flex-1 rounded-[10px] bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                  onClick={() => void saveScopes(selected)}
+                >
+                  Save permissions
+                </button>
+                <button
+                  type="button"
+                  className="rounded-[10px] border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+                  onClick={() => setEditing(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="overflow-hidden rounded-xl border border-[#e4e9f2] bg-white text-sm">
+                {visibleAreas.map((area) => (
+                  <div key={area.label} className="flex justify-between gap-3 border-b border-[#e4e9f2] px-3.5 py-2.5 last:border-b-0">
+                    <span className="text-[#172235]">{area.label}</span>
+                    <span className={`font-semibold ${levelOf(area, selected.scopes) === 'none' ? 'text-[#98a2b3]' : 'text-[#172235]'}`}>
+                      {LEVEL_LABEL[levelOf(area, selected.scopes)]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {!dead && (
+                <button
+                  type="button"
+                  className="w-full rounded-[10px] border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+                  onClick={() => { setEditScopes(selected.scopes); setEditing(true); }}
+                >
+                  Edit permissions
+                </button>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="space-y-2">
+          <h2 className="px-1 text-sm font-semibold text-[#172235]">Activity</h2>
+          <div className="overflow-hidden rounded-xl border border-[#e4e9f2] bg-white text-sm">
+            {activityLoading ? (
+              <p className="px-3.5 py-3 text-[#667085]">Loading…</p>
+            ) : activity.length ? activity.map((row) => (
+              <div key={row.id} className="flex items-start gap-2.5 border-b border-[#e4e9f2] px-3.5 py-2.5 last:border-b-0">
+                <span className={row.ok ? 'text-emerald-600' : 'text-red-600'}>{row.ok ? '✓' : '×'}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-mono text-[13px] text-[#172235]">{row.tool}</span>
+                  {!row.ok && row.detail && <span className="block text-xs text-[#667085]">{row.detail}</span>}
+                </span>
+                <span className="shrink-0 text-xs text-[#667085]">{formatWhen(row.createdAt)}</span>
+              </div>
+            )) : (
+              <p className="px-3.5 py-3 text-[#667085]">No activity yet. Tool calls with this token will appear here.</p>
+            )}
+          </div>
+        </section>
+
+        {!dead && (
+          <button
+            type="button"
+            className="w-full rounded-[10px] border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700"
+            onClick={() => void revoke(selected)}
+          >
+            Revoke token
+          </button>
+        )}
+      </main>
+    );
+  }
+
+  // ─── Token list ───
   return (
     <main className="space-y-3">
       <header className="flex items-center gap-3">
         <BackButton onClick={onBack} aria-label="Back to settings" />
-        <div>
+        <div className="min-w-0 flex-1">
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">MCP Server</h1>
           <p className="mt-0.5 text-xs text-[#667085]">Let an AI assistant use your StudentHub data</p>
         </div>
+        {!creating && (
+          <button
+            type="button"
+            className="flex shrink-0 items-center gap-1.5 rounded-[10px] bg-[#16336d] px-3.5 py-2 text-sm font-semibold text-white"
+            onClick={() => setCreating(true)}
+          >
+            <Icon name="key" className="h-4 w-4" /> + Token
+          </button>
+        )}
       </header>
 
       <Card primary dense className="space-y-2 text-sm leading-6 text-[#5e6876]">
         <p>
           Create a token, choose exactly what it may read or change, and give it to your AI
-          assistant. It connects to <span className="font-mono text-[13px] text-[#172235]">{mcpUrl}</span> with
-          the token — never your password. Change permissions or revoke any time; the same token
-          keeps working with its new permissions.
+          assistant. It connects to{' '}
+          <button
+            type="button"
+            title="Tap to copy"
+            className="font-mono text-[13px] font-semibold text-[#16336d] underline decoration-dotted underline-offset-2"
+            style={{ minHeight: 0, minWidth: 0 }}
+            onClick={async () => {
+              await navigator.clipboard.writeText(mcpUrl).catch(() => undefined);
+              setLinkCopied(true);
+              window.setTimeout(() => setLinkCopied(false), 2000);
+            }}
+          >
+            {linkCopied ? 'Copied' : mcpUrl}
+          </button>{' '}
+          with the token — never your password. Change permissions or revoke any time; the same
+          token keeps working with its new permissions.
         </p>
       </Card>
 
@@ -207,7 +420,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
           <div className="flex gap-2">
             <button
               type="button"
-              className="rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white"
+              className="rounded-[10px] bg-[#16336d] px-4 py-2 text-sm font-semibold text-white"
               onClick={async () => {
                 await navigator.clipboard.writeText(freshToken).catch(() => undefined);
                 setCopied(true);
@@ -217,7 +430,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
             </button>
             <button
               type="button"
-              className="rounded-full border border-[#d8dde3] bg-white px-4 py-2 text-sm font-semibold text-[#172235]"
+              className="rounded-[10px] border border-[#d8dde3] bg-white px-4 py-2 text-sm font-semibold text-[#172235]"
               onClick={() => setFreshToken('')}
             >
               Done
@@ -226,74 +439,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
         </Card>
       )}
 
-      {loading ? (
-        <p className="px-1 text-sm text-[#667085]">Loading…</p>
-      ) : (
-        <div className="space-y-2">
-          {tokens.map((token) => {
-            const expired = token.expiresAt !== null && token.expiresAt <= Date.now();
-            const dead = Boolean(token.revokedAt) || expired;
-            return (
-              <Card key={token.id} primary dense className={dead ? 'opacity-60' : undefined}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="truncate font-semibold text-[#172235]">{token.name}</h2>
-                    <p className="mt-0.5 text-xs text-[#667085]">
-                      Token {token.hint} · Created {formatDate(token.createdAt)}
-                      {token.revokedAt ? ' · Revoked' : expired ? ' · Expired' : ` · Expires ${formatDate(token.expiresAt)}`}
-                      {' · Last used '}{token.lastUsedAt ? formatDate(token.lastUsedAt) : 'never'}
-                    </p>
-                    <p className="mt-1 text-xs text-[#667085]">
-                      {token.scopes.length
-                        ? MCP_SCOPES.filter((s) => token.scopes.includes(s.id)).map((s) => s.label).join(' · ')
-                        : 'No permissions'}
-                    </p>
-                  </div>
-                  {!dead && (
-                    <div className="flex shrink-0 flex-col gap-1.5">
-                      <button
-                        type="button"
-                        className="rounded-full border border-[#d8dde3] bg-white px-3 py-1.5 text-xs font-semibold text-[#172235]"
-                        onClick={() => {
-                          setEditingId(editingId === token.id ? null : token.id);
-                          setEditScopes(token.scopes);
-                        }}
-                      >
-                        Permissions
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-full border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700"
-                        onClick={() => void revoke(token)}
-                      >
-                        Revoke
-                      </button>
-                    </div>
-                  )}
-                </div>
-                {editingId === token.id && !dead && (
-                  <div className="mt-3 space-y-3 border-t border-[#e4e9f2] pt-3">
-                    <ScopePicker value={editScopes} onChange={setEditScopes} showCr={showCr} />
-                    <button
-                      type="button"
-                      disabled={busy}
-                      className="w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-                      onClick={() => void saveScopes(token)}
-                    >
-                      Save permissions
-                    </button>
-                  </div>
-                )}
-              </Card>
-            );
-          })}
-          {!tokens.length && !creating && (
-            <p className="px-1 text-sm text-[#667085]">No tokens yet.</p>
-          )}
-        </div>
-      )}
-
-      {creating ? (
+      {creating && (
         <Card primary dense className="space-y-3">
           <h2 className="font-semibold text-[#172235]">New token</h2>
           <label className="block">
@@ -303,7 +449,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. My AI assistant"
               maxLength={60}
-              className="mt-1 w-full rounded-xl border border-[#d8dde3] bg-white px-3 py-2.5 text-sm text-[#172235]"
+              className="mt-1 w-full rounded-[10px] border border-[#d8dde3] bg-white px-3 py-2.5 text-sm text-[#172235]"
             />
           </label>
           <ScopePicker value={scopes} onChange={setScopes} showCr={showCr} />
@@ -329,30 +475,49 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
           </label>
           <div className="flex gap-2">
             <button
-              type="button"
-              disabled={busy}
-              className="flex-1 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              type="button" disabled={busy}
+              className="flex-1 rounded-[10px] bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
               onClick={() => void create()}
             >
               Create token
             </button>
             <button
               type="button"
-              className="rounded-full border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
+              className="rounded-[10px] border border-[#d8dde3] bg-white px-4 py-2.5 text-sm font-semibold text-[#172235]"
               onClick={() => setCreating(false)}
             >
               Cancel
             </button>
           </div>
         </Card>
+      )}
+
+      {loading ? (
+        <p className="px-1 text-sm text-[#667085]">Loading…</p>
       ) : (
-        <button
-          type="button"
-          className="flex w-full items-center justify-center gap-2 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-          onClick={() => setCreating(true)}
-        >
-          <Icon name="key" className="h-4 w-4" /> Create token
-        </button>
+        <>
+          <section className="space-y-2">
+            <h2 className="px-1 text-sm font-semibold text-[#172235]">Active</h2>
+            {active.length ? active.map(entry) : (
+              <p className="px-1 text-sm text-[#667085]">No active tokens.</p>
+            )}
+          </section>
+          {history.length > 0 && (
+            <section className="space-y-2 border-t border-[#e4e9f2] pt-3">
+              <button
+                type="button"
+                aria-expanded={historyOpen}
+                className="flex w-full items-center justify-between px-1 text-sm font-semibold text-[#172235]"
+                style={{ minHeight: 0 }}
+                onClick={() => setHistoryOpen(!historyOpen)}
+              >
+                <span>History ({history.length})</span>
+                <span className="text-[#667085]">{historyOpen ? '▾' : '▸'}</span>
+              </button>
+              {historyOpen && history.map(entry)}
+            </section>
+          )}
+        </>
       )}
     </main>
   );

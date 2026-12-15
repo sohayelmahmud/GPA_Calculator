@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { AppContext } from '../types';
 import { parseMcpScopes, type McpScope } from '../../shared/mcpScopes.ts';
 import {
-    authenticateMcpToken, createMcpToken, ensureMcpTables, mintInternalNonce,
+    authenticateMcpToken, createMcpToken, ensureMcpTables, logMcpActivity, mintInternalNonce,
     publicToken, type McpAuth, type McpTokenRow,
 } from '../mcpTokens.ts';
 import { getCrSections, isOwner } from '../cr.ts';
@@ -96,6 +96,24 @@ mcpRoutes.delete('/api/user/mcp-tokens/:id', async (c) => {
     ).bind(Date.now(), c.req.param('id'), user.id).run();
     if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true });
+});
+
+mcpRoutes.get('/api/user/mcp-tokens/:id/activity', async (c) => {
+    const user = c.get('user');
+    await ensureMcpTables(c.env.gpa_db);
+    const token = await c.env.gpa_db.prepare(
+        'SELECT id FROM mcp_tokens WHERE id = ? AND user_id = ?',
+    ).bind(c.req.param('id'), user.id).first();
+    if (!token) return c.json({ error: 'Not found' }, 404);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id, tool, ok, detail, created_at FROM mcp_activity
+         WHERE token_id = ? AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50`,
+    ).bind(c.req.param('id'), user.id).all<any>();
+    return c.json({
+        activity: rows.results.map((r: any) => ({
+            id: r.id, tool: r.tool, ok: Boolean(r.ok), detail: r.detail, createdAt: r.created_at,
+        })),
+    });
 });
 
 // ─── MCP endpoint ───
@@ -740,8 +758,13 @@ mcpRoutes.post('/mcp', async (c) => {
     }
     if (body.method === 'tools/call') {
         const tool = TOOLS.find((t) => t.name === body.params?.name);
-        if (!tool) return rpcError(-32602, `Unknown tool: ${String(body.params?.name ?? '')}`);
+        if (!tool) {
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id,
+                String(body.params?.name ?? 'unknown'), false, 'Unknown tool');
+            return rpcError(-32602, `Unknown tool: ${String(body.params?.name ?? '')}`);
+        }
         if (!auth.scopes.includes(tool.scope)) {
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, false, 'Denied: no permission');
             return result({
                 content: [{ type: 'text', text: `Forbidden: this token does not have the ${tool.scope} permission.` }],
                 isError: true,
@@ -767,12 +790,14 @@ mcpRoutes.post('/mcp', async (c) => {
         };
         try {
             const data = await tool.run(ctx, body.params?.arguments ?? {});
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, true);
             return result({
                 content: [{ type: 'text', text: JSON.stringify(data) }],
                 structuredContent: data as Record<string, unknown>,
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Tool failed';
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, false, message);
             return result({ content: [{ type: 'text', text: message }], isError: true });
         }
     }
