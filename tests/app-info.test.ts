@@ -10,7 +10,7 @@ test('about info: version, repo, whats new releases', () => {
   for (const release of WHATS_NEW) {
     assert.match(release.version, /^\d+\.\d+\.\d+$/);
     assert.ok(release.date);
-    assert.ok(release.paragraphs.length >= 2);
-    assert.ok(release.paragraphs.every((p) => p.length > 80));
+    assert.ok(release.bullets.length >= 4);
+    assert.ok(release.bullets.every((b) => b.length > 0 && b.length <= 80));
   }
 });
