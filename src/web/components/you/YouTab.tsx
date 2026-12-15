@@ -615,7 +615,7 @@ export default function YouTab({
           <div className="px-3.5 py-3">
             <p className="text-sm font-bold text-[#172235]">
               {isOwner
-                ? `You're the Owner${crSections.length ? ` · also CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}` : ''}`
+                ? `You're the Owner`
                 : `You're CR of ${crSections.map((entry) => crSectionLabel(entry)).join(', ')}`}
             </p>
             <p className="mt-0.5 text-xs text-[#667085]">
