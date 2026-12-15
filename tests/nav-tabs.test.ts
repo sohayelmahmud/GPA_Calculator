@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Hono } from 'hono';
 import { validateNavTabs } from '../src/shared/navTabs.ts';
+import { validatePreferences, parseStoredPreferences } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
@@ -25,24 +26,30 @@ test('validateNavTabs: rejects unknown, missing required, over max, non-array', 
   assert.equal(validateNavTabs(null), null);
 });
 
-function fakeDb() {
-  const rows = new Map<string, string>();
+function fakeDb(legacy: Record<string, string> = {}) {
+  const prefs = new Map<string, string>();
+  const legacyRows = new Map(Object.entries(legacy));
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a),
     first: async () => {
+      if (sql.includes('FROM user_preferences')) {
+        const value = prefs.get(args[0]);
+        return value ? { prefs_json: value } : null;
+      }
       if (sql.includes('FROM user_nav_tabs')) {
-        const tabs = rows.get(args[0]);
+        if (legacyRows.size === 0 && !('__exists' in legacy)) throw new Error('no such table: user_nav_tabs');
+        const tabs = legacyRows.get(args[0]);
         return tabs ? { tabs_json: tabs } : null;
       }
       return null;
     },
     all: async () => ({ results: [] }),
     run: async () => {
-      if (sql.includes('INSERT INTO user_nav_tabs')) rows.set(args[0], args[1]);
+      if (sql.includes('INSERT INTO user_preferences')) prefs.set(args[0], args[1]);
       return {};
     },
   });
-  return { prepare: (sql: string) => stmt(sql), batch: async () => [] };
+  return { prepare: (sql: string) => stmt(sql), batch: async () => [], prefs };
 }
 
 function appFor(user: any) {
@@ -95,4 +102,55 @@ test('nav-tabs: guest gets 401 through requireAuth', async () => {
   app.route('/', academicRoutes);
   const res = await app.request('/api/user/nav-tabs', {}, env());
   assert.equal(res.status, 401);
+});
+
+test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid known', () => {
+  assert.deepEqual(
+    validatePreferences({ theme: 'glass', mode: 'dark', navTabs: ['Today', 'Tasks', 'You'], junk: 1 }),
+    { navTabs: ['Today', 'Tasks', 'You'], theme: 'glass', mode: 'dark' },
+  );
+  assert.equal(validatePreferences({ theme: 'neon' }), null);
+  assert.equal(validatePreferences({ mode: 'auto' }), null);
+  assert.equal(validatePreferences({ navTabs: ['Today'] }), null);
+  assert.equal(validatePreferences('x'), null);
+  assert.deepEqual(parseStoredPreferences('{bad json'), {});
+  assert.deepEqual(parseStoredPreferences('{"theme":"primary","mode":"nope"}'), { theme: 'primary' });
+});
+
+test('preferences: PUT merges keys without wiping others, per user', async () => {
+  const e = env();
+  const app = appFor({ id: 'u1' });
+  const putPrefs = (preferences: unknown) => app.request('/api/user/preferences', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferences }),
+  }, e);
+  let res = await app.request('/api/user/preferences', {}, e);
+  assert.deepEqual(await res.json(), { preferences: null });
+  res = await putPrefs({ theme: 'primary', mode: 'dark' });
+  assert.equal(res.status, 200);
+  res = await put(app, e, ['Today', 'Papers', 'You']);
+  assert.equal(res.status, 200);
+  res = await app.request('/api/user/preferences', {}, e);
+  assert.deepEqual(await res.json(), {
+    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'You'] },
+  });
+  res = await putPrefs({ mode: 'light' });
+  assert.deepEqual((await res.json()).preferences.mode, 'light');
+  res = await putPrefs({ theme: 'neon' });
+  assert.equal(res.status, 400);
+  res = await putPrefs({});
+  assert.equal(res.status, 400);
+  res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
+  assert.deepEqual(await res.json(), { preferences: null });
+});
+
+test('preferences: legacy user_nav_tabs migrates into prefs on first read', async () => {
+  const db = fakeDb({ u1: JSON.stringify(['Today', 'Tasks', 'You']) });
+  const e = { gpa_db: db };
+  const app = appFor({ id: 'u1' });
+  let res = await app.request('/api/user/nav-tabs', {}, e);
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'You'] });
+  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'You'] });
+  res = await app.request('/api/user/preferences', {}, e);
+  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'You'] } });
 });

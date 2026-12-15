@@ -11,6 +11,8 @@ import type {
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
 import { normalizeNavTabs, validateNavTabs } from '@shared/navTabs';
+import { validatePreferences, type UserPreferences } from '@shared/preferences';
+export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
 export type { TaskQueueOp } from '@shared/offlineQueue';
 
@@ -106,6 +108,30 @@ export async function updateNavTabs(tabs: StudentHubTab[]): Promise<StudentHubTa
   const saved = validateNavTabs(result.tabs);
   if (!saved) throw new Error('The tab preference response is invalid.');
   return saved as StudentHubTab[];
+}
+
+/** Account customization, or null when never saved. */
+export async function fetchPreferences(): Promise<UserPreferences | null> {
+  const response = await fetch('/api/user/preferences', { credentials: 'include' });
+  const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to load preferences');
+  if (result.preferences === null || result.preferences === undefined) return null;
+  const prefs = validatePreferences(result.preferences);
+  if (!prefs) throw new Error('The preference response is invalid.');
+  return prefs;
+}
+
+/** Merge a patch (theme/mode/navTabs) into account customization. */
+export async function updatePreferences(patch: UserPreferences): Promise<UserPreferences> {
+  const response = await fetch('/api/user/preferences', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferences: patch }),
+  });
+  const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to save preferences');
+  const saved = validatePreferences(result.preferences);
+  if (!saved) throw new Error('The preference response is invalid.');
+  return saved;
 }
 
 async function parseJsonResponse<T>(response: Response, fallbackMessage: string): Promise<T> {

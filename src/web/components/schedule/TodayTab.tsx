@@ -7,7 +7,7 @@ import PapersCard from '../papers/PapersCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
-import { loadMode, spreadMode, type AppMode } from '@/lib/theme';
+import { loadMode, spreadMode, THEME_CHANGE_EVENT, type AppMode } from '@/lib/theme';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -107,6 +107,11 @@ export default function TodayTab({
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
+  useEffect(() => {
+    const refresh = () => setMode(loadMode());
+    window.addEventListener(THEME_CHANGE_EVENT, refresh);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, refresh);
+  }, []);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();

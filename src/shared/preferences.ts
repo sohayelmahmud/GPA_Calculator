@@ -1,0 +1,68 @@
+// Per-account customization in one place: navbar tabs, theme and
+// mode today, future keys later. Stored as one JSON object per user
+// (user_preferences.prefs_json) so new customizations add a key,
+// not a new table. Shared by web + worker so both validate alike.
+import { validateNavTabs, type NavTab } from './navTabs.ts';
+
+export type AppThemePref = 'glass' | 'primary'; // primary = Classic
+export type AppModePref = 'light' | 'dark';
+
+export interface UserPreferences {
+  navTabs?: NavTab[];
+  theme?: AppThemePref;
+  mode?: AppModePref;
+}
+
+export function validateTheme(value: unknown): AppThemePref | null {
+  return value === 'glass' || value === 'primary' ? value : null;
+}
+
+export function validateMode(value: unknown): AppModePref | null {
+  return value === 'light' || value === 'dark' ? value : null;
+}
+
+/**
+ * Validate an untrusted preferences patch. Known keys must be valid
+ * (an invalid known key rejects the whole patch); unknown keys are
+ * dropped, so junk never reaches storage. Returns null when the
+ * input is not an object or a known key is invalid.
+ */
+export function validatePreferences(value: unknown): UserPreferences | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const prefs: UserPreferences = {};
+  if ('navTabs' in input) {
+    const tabs = validateNavTabs(input.navTabs);
+    if (!tabs) return null;
+    prefs.navTabs = tabs;
+  }
+  if ('theme' in input) {
+    const theme = validateTheme(input.theme);
+    if (!theme) return null;
+    prefs.theme = theme;
+  }
+  if ('mode' in input) {
+    const mode = validateMode(input.mode);
+    if (!mode) return null;
+    prefs.mode = mode;
+  }
+  return prefs;
+}
+
+/** Parse stored prefs_json tolerantly: bad JSON / bad keys -> {}. */
+export function parseStoredPreferences(raw: unknown): UserPreferences {
+  let value: unknown = raw;
+  if (typeof raw === 'string') {
+    try { value = JSON.parse(raw); } catch { return {}; }
+  }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const input = value as Record<string, unknown>;
+  const prefs: UserPreferences = {};
+  const tabs = validateNavTabs(input.navTabs);
+  if (tabs) prefs.navTabs = tabs;
+  const theme = validateTheme(input.theme);
+  if (theme) prefs.theme = theme;
+  const mode = validateMode(input.mode);
+  if (mode) prefs.mode = mode;
+  return prefs;
+}

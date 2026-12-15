@@ -40,7 +40,8 @@ import {
   getDroppedCoursesStorageKey,
   getHiddenCoursesStorageKey,
   fetchHiddenCourseCodes,
-  fetchNavTabs,
+  fetchPreferences,
+  updatePreferences,
   updateNavTabs,
   hasPendingNavTabsSync,
   setPendingNavTabsSync,
@@ -82,6 +83,7 @@ import {
   type CrApplication,
   type CrSection,
 } from '@/lib/studentHubApi';
+import { loadMode, loadTheme, saveMode, saveTheme, loadThemeOwner, saveThemeOwner, hasPendingThemeSync, setPendingThemeSync, THEME_CHANGE_EVENT } from '@/lib/theme';
 import type {
   BeforeInstallPromptEvent,
   RoutineSectionChoice,
@@ -1072,9 +1074,10 @@ export default function StudentHub({
     }
   };
 
-  // Navbar tabs follow the account: local cache renders instantly
-  // (guest/offline), the DB copy wins on sign-in, and a pending flag
-  // retries an offline change when connection returns.
+  // Customization follows the account (navbar tabs, theme, mode in
+  // one preferences row): local cache renders instantly
+  // (guest/offline), the DB copy wins on sign-in, pending flags
+  // retry an offline change when connection returns.
   const syncNavTabs = (tabs: StudentHubTab[], ownerId: string) => {
     const request = navTabsSyncRef.current.then(async () => {
       if (userIdRef.current !== ownerId) return;
@@ -1089,6 +1092,37 @@ export default function StudentHub({
     return request;
   };
 
+  const syncTheme = (ownerId: string) => {
+    const theme = loadTheme();
+    const mode = loadMode();
+    const request = navTabsSyncRef.current.then(async () => {
+      if (userIdRef.current !== ownerId) return;
+      await updatePreferences({ theme, mode });
+      if (loadTheme() === theme && loadMode() === mode) {
+        saveThemeOwner(ownerId);
+        setPendingThemeSync(ownerId, false);
+      }
+    });
+    navTabsSyncRef.current = request.catch(() => undefined);
+    return request;
+  };
+
+  // Theme/mode changed in Settings or the Home toggle: remember it
+  // on the account too (guest stays local-only).
+  useEffect(() => {
+    const onThemeChange = (event: Event) => {
+      if ((event as CustomEvent).detail?.fromServer) return;
+      const ownerId = userIdRef.current;
+      if (!ownerId) return;
+      saveThemeOwner(ownerId);
+      setPendingThemeSync(ownerId, true);
+      void syncTheme(ownerId).catch(() => undefined);
+    };
+    window.addEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, onThemeChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     const ownerId = user.id;
@@ -1099,12 +1133,21 @@ export default function StudentHub({
         if (cancelled || userIdRef.current !== ownerId) return;
         if (hasPendingNavTabsSync(ownerId)) {
           await syncNavTabs(loadStudentHubTabs(), ownerId);
+        }
+        if (hasPendingThemeSync(ownerId)) {
+          await syncTheme(ownerId);
           return;
         }
+        if (hasPendingNavTabsSync(ownerId)) return;
         const localAtStart = loadStudentHubTabs();
-        const serverTabs = await fetchNavTabs();
-        if (cancelled || userIdRef.current !== ownerId || hasPendingNavTabsSync(ownerId)) return;
+        const themeAtStart = loadTheme();
+        const modeAtStart = loadMode();
+        const prefs = await fetchPreferences();
+        if (cancelled || userIdRef.current !== ownerId) return;
+        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)) return;
         if (JSON.stringify(loadStudentHubTabs()) !== JSON.stringify(localAtStart)) return;
+        if (loadTheme() !== themeAtStart || loadMode() !== modeAtStart) return;
+        const serverTabs = prefs?.navTabs ?? null;
         if (serverTabs) {
           saveStudentHubTabs(serverTabs, ownerId);
           setNavigationTabs(serverTabs);
@@ -1119,6 +1162,24 @@ export default function StudentHub({
           setNavigationTabs(defaults);
           setPendingNavTabsSync(ownerId, true);
           await syncNavTabs(defaults, ownerId);
+        }
+        if (cancelled || userIdRef.current !== ownerId) return;
+        if (prefs?.theme || prefs?.mode) {
+          if (prefs.theme) saveTheme(prefs.theme, { silent: true });
+          if (prefs.mode) saveMode(prefs.mode, { silent: true });
+          saveThemeOwner(ownerId);
+          // Settings/Home toggles re-read on this event.
+          window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
+        } else if (loadThemeOwner() === null || loadThemeOwner() === ownerId) {
+          setPendingThemeSync(ownerId, true);
+          await syncTheme(ownerId);
+        } else {
+          saveTheme('glass', { silent: true });
+          saveMode('light', { silent: true });
+          saveThemeOwner(ownerId);
+          window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
+          setPendingThemeSync(ownerId, true);
+          await syncTheme(ownerId);
         }
       } catch {
         // Offline or server error: local cache keeps working, the

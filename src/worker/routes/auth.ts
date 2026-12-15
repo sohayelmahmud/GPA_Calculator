@@ -610,7 +610,14 @@ authRoutes.delete('/api/account', async (c) => {
             return c.json({ error: 'Enter your current password to delete your account.' }, 401);
         }
     }
+    await c.env.gpa_db.prepare(
+        `CREATE TABLE IF NOT EXISTS user_preferences (
+            user_id TEXT PRIMARY KEY, prefs_json TEXT NOT NULL, updated_at INTEGER NOT NULL
+        )`,
+    ).run();
+    await c.env.gpa_db.prepare('DELETE FROM user_nav_tabs WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
     await c.env.gpa_db.batch([
+        c.env.gpa_db.prepare('DELETE FROM user_preferences WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM marks WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM courses WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM user_removed_courses WHERE user_id = ?').bind(user.id),

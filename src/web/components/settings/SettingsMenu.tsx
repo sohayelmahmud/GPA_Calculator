@@ -9,7 +9,7 @@ import ContactView from './ContactView';
 import GradeScaleView from './GradeScaleView';
 import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
-import { loadMode, loadTheme, spreadMode, spreadTheme, type AppMode, type AppTheme } from '@/lib/theme';
+import { loadMode, loadTheme, spreadMode, spreadTheme, THEME_CHANGE_EVENT, type AppMode, type AppTheme } from '@/lib/theme';
 
 export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy';
 
@@ -74,6 +74,12 @@ export default function SettingsMenu({
   const [page, setPage] = useState(initialPage);
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
   const [mode, setMode] = useState<AppMode>(loadMode);
+  // Account theme may land after mount (sign-in sync): re-read it.
+  useEffect(() => {
+    const refresh = () => { setTheme(loadTheme()); setMode(loadMode()); };
+    window.addEventListener(THEME_CHANGE_EVENT, refresh);
+    return () => window.removeEventListener(THEME_CHANGE_EVENT, refresh);
+  }, []);
   const [loggingOut, setLoggingOut] = useState(false);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const [logoutWarning, setLogoutWarning] = useState('');
