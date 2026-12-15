@@ -14,7 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
-import { headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, swipeDirection, weekDaysOf } from '@shared/calendarWeek';
+import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -215,10 +215,19 @@ export default function TimetableTab({
   const [viewMonth, setViewMonth] = useState<Date>(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(new Date()));
   const [stripWidth, setStripWidth] = useState(0);
-  const [dragX, setDragX] = useState(0);
-  const [shiftAnim, setShiftAnim] = useState<-1 | 0 | 1>(0);
+  // Snap target offset after release; during the drag itself the track
+  // transform is mutated directly on the DOM node (see onPointerMove) so
+  // the strip follows the finger 1:1 without re-rendering the whole tab
+  // on every pointermove.
+  const [snapOffset, setSnapOffset] = useState(0);
+  const [snapMs, setSnapMs] = useState(0);
   const stripRef = useRef<HTMLDivElement | null>(null);
-  const dragStart = useRef<number | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const drag = useRef<{
+    pointerId: number; startX: number; startY: number;
+    lastX: number; lastT: number; velocity: number; dx: number; locked: boolean;
+  } | null>(null);
+  const snapTimer = useRef<number | null>(null);
   const suppressClick = useRef(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
   const [search, setSearch] = useState('');
@@ -249,19 +258,50 @@ export default function TimetableTab({
   const deadlineDates = calendarDeadlineDates(deadlines);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
+  // One week page = strip width minus the 10px peek on each side, + 6px gap.
+  const pageWidth = stripWidth ? stripWidth - 20 + 6 : 0;
+  const baseX = stripWidth ? -pageWidth + 10 : 0;
+  const pendingSnap = useRef<-1 | 0 | 1 | null>(null);
+  const commitSnap = () => {
+    if (pendingSnap.current === null) return;
+    const dir = pendingSnap.current;
+    pendingSnap.current = null;
+    if (snapTimer.current !== null) { window.clearTimeout(snapTimer.current); snapTimer.current = null; }
+    // Commit the week and reset the offset in the same render: the new
+    // centre week sits exactly where the dragged neighbour landed.
+    if (dir) setVisibleMonday((m) => shiftWeek(m, dir));
+    setSnapMs(0);
+    setSnapOffset(0);
+  };
+  const cancelSnap = () => {
+    pendingSnap.current = null;
+    if (snapTimer.current !== null) { window.clearTimeout(snapTimer.current); snapTimer.current = null; }
+    setSnapMs(0);
+    setSnapOffset(0);
+  };
   const selectDate = (date: Date) => {
+    cancelSnap();
     setSelectedDate(dateKey(date));
     setVisibleMonday(mondayOfDate(date));
     setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
   };
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  const finishSwipe = (dx: number) => {
-    const dir = swipeDirection(dx);
-    setDragX(0);
-    if (!dir) return;
-    if (reducedMotion) { setVisibleMonday((m) => shiftWeek(m, dir)); return; }
-    setShiftAnim(dir);
-    window.setTimeout(() => { setVisibleMonday((m) => shiftWeek(m, dir)); setShiftAnim(0); }, 260);
+  const finishSwipe = (dx: number, velocity: number) => {
+    const dir = snapWeekDirection(dx, velocity, pageWidth);
+    const target = dir ? -dir * pageWidth : 0;
+    if (reducedMotion || !pageWidth) {
+      if (dir) setVisibleMonday((m) => shiftWeek(m, dir));
+      setSnapMs(0);
+      setSnapOffset(0);
+      if (trackRef.current) trackRef.current.style.transform = `translateX(${baseX}px)`;
+      return;
+    }
+    const duration = snapDurationMs(target - dx, velocity);
+    pendingSnap.current = dir;
+    setSnapMs(duration);
+    setSnapOffset(target);
+    // Fallback if transitionend never fires (already at target, unmounted).
+    snapTimer.current = window.setTimeout(commitSnap, duration + 60);
   };
   const selectedExams = exams.filter((exam) => exam.date === selectedDate)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -626,24 +666,76 @@ export default function TimetableTab({
       ) : (
         <div
           ref={stripRef}
-          className="mb-4 overflow-hidden"
+          className="mb-4 select-none overflow-hidden"
           style={{ touchAction: 'pan-y' }}
-          onPointerDown={(e) => { dragStart.current = e.clientX; suppressClick.current = false; }}
-          onPointerMove={(e) => {
-            if (dragStart.current === null) return;
-            const dx = e.clientX - dragStart.current;
-            if (Math.abs(dx) > 8) suppressClick.current = true;
-            setDragX(dx);
+          onPointerDown={(e) => {
+            if (drag.current || pendingSnap.current !== null) return;
+            drag.current = {
+              pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+              lastX: e.clientX, lastT: e.timeStamp, velocity: 0, dx: 0, locked: false,
+            };
+            suppressClick.current = false;
           }}
-          onPointerUp={(e) => { const dx = dragStart.current === null ? 0 : e.clientX - dragStart.current; dragStart.current = null; finishSwipe(dx); }}
-          onPointerCancel={() => { dragStart.current = null; setDragX(0); }}
+          onPointerMove={(e) => {
+            const d = drag.current;
+            if (!d || e.pointerId !== d.pointerId) return;
+            const rawDx = e.clientX - d.startX;
+            const dy = e.clientY - d.startY;
+            if (!d.locked) {
+              // Vertical intent wins: hand the gesture back to page scroll.
+              if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(rawDx)) { drag.current = null; return; }
+              if (Math.abs(rawDx) <= 4) return;
+              d.locked = true;
+              suppressClick.current = true;
+              // Capture only once it is clearly a drag, so plain taps
+              // still reach the date buttons' click handlers.
+              try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
+            }
+            const dt = e.timeStamp - d.lastT;
+            if (dt > 0) {
+              const instant = (e.clientX - d.lastX) / dt;
+              d.velocity = d.velocity * 0.5 + instant * 0.5;
+              d.lastX = e.clientX;
+              d.lastT = e.timeStamp;
+            }
+            d.dx = clampDragOffset(rawDx, pageWidth);
+            // 1:1 with the finger, straight on the DOM node: no React
+            // re-render per move, no transition lagging behind.
+            if (trackRef.current) {
+              trackRef.current.style.transition = 'none';
+              trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
+            }
+          }}
+          onPointerUp={(e) => {
+            const d = drag.current;
+            if (!d || e.pointerId !== d.pointerId) return;
+            drag.current = null;
+            if (!d.locked) return; // plain tap: button click selects the date
+            // Include the final segment up to the release point.
+            const dt = e.timeStamp - d.lastT;
+            if (dt > 0 && dt <= 80) d.velocity = d.velocity * 0.5 + ((e.clientX - d.lastX) / dt) * 0.5;
+            d.dx = clampDragOffset(e.clientX - d.startX, pageWidth);
+            if (trackRef.current) trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
+            // Finger held still before release: momentum has died.
+            const velocity = dt > 80 ? 0 : d.velocity;
+            finishSwipe(d.dx, velocity);
+          }}
+          onPointerCancel={(e) => {
+            const d = drag.current;
+            if (!d || e.pointerId !== d.pointerId) return;
+            drag.current = null;
+            if (d.locked) finishSwipe(d.dx, 0);
+          }}
         >
           <div
+            ref={trackRef}
             className="flex"
+            onTransitionEnd={(e) => { if (e.propertyName === 'transform') commitSnap(); }}
             style={{
               gap: 6,
-              transform: `translateX(${stripWidth ? -(stripWidth - 20 + 6) + 10 + dragX - shiftAnim * (stripWidth - 20 + 6) : 0}px)`,
-              transition: dragStart.current !== null || reducedMotion ? 'none' : 'transform 260ms cubic-bezier(0.4,0,0.2,1)',
+              willChange: 'transform',
+              transform: `translateX(${baseX + snapOffset}px)`,
+              transition: snapMs ? `transform ${snapMs}ms cubic-bezier(0.22,1,0.36,1)` : 'none',
             }}
           >
             {stripWeeks.map((days, wi) => (

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
+import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapWeekDirection, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
 
 test('mondayOfDate: Sunday belongs to week starting previous Monday', () => {
   assert.equal(dateKeyOf(mondayOfDate(new Date(2026, 11, 20))), '2026-12-14'); // Sun 20 Dec
@@ -30,4 +30,29 @@ test('swipeDirection threshold', () => {
   assert.equal(swipeDirection(-60), 1);
   assert.equal(swipeDirection(60), -1);
   assert.equal(swipeDirection(-20), 0);
+});
+
+test('snapWeekDirection: nearest week by drag distance alone', () => {
+  assert.equal(snapWeekDirection(-100, 0, 346), 0); // slow short drag returns
+  assert.equal(snapWeekDirection(-180, 0, 346), 1); // past half page: next
+  assert.equal(snapWeekDirection(180, 0, 346), -1); // past half page: previous
+  assert.equal(snapWeekDirection(100, 0, 346), 0);
+});
+test('snapWeekDirection: flick momentum carries a short drag over', () => {
+  assert.equal(snapWeekDirection(-30, -0.7, 346), 1); // fast flick left
+  assert.equal(snapWeekDirection(30, 0.7, 346), -1); // fast flick right
+  assert.equal(snapWeekDirection(-30, -0.2, 346), 0); // gentle release stays
+  // Flick back against a long drag cancels it.
+  assert.equal(snapWeekDirection(-200, 0.8, 346), 0);
+});
+test('clampDragOffset: one page max either way', () => {
+  assert.equal(clampDragOffset(-500, 346), -346);
+  assert.equal(clampDragOffset(500, 346), 346);
+  assert.equal(clampDragOffset(-120, 346), -120);
+});
+test('snapDurationMs: bounded, faster flick settles quicker', () => {
+  assert.ok(snapDurationMs(300, 0) >= 300);
+  assert.ok(snapDurationMs(300, -3) < snapDurationMs(300, 0));
+  assert.ok(snapDurationMs(10, -5) >= 140);
+  assert.ok(snapDurationMs(1000, 0) <= 320);
 });

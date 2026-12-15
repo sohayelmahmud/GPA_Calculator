@@ -14,3 +14,23 @@ export function inlineMonthLabel(date: Date, monday: Date): string | null {
 }
 export const isCurrentWeek = (monday: Date, today: Date) => dateKeyOf(monday) === dateKeyOf(mondayOfDate(today));
 export const swipeDirection = (dx: number, threshold = 48): -1 | 0 | 1 => (dx <= -threshold ? 1 : dx >= threshold ? -1 : 0);
+/** Drag offset clamped to one page: only the neighbouring weeks are rendered. */
+export const clampDragOffset = (dx: number, pageWidth: number) =>
+  pageWidth > 0 ? Math.max(-pageWidth, Math.min(pageWidth, dx)) : dx;
+/**
+ * Week to snap to on release, Todoist-style: project the drag by its
+ * release velocity (momentum), then snap to the nearest week.
+ * 1 = next week (dragged left), -1 = previous week, 0 = stay.
+ */
+export function snapWeekDirection(dx: number, velocityPxPerMs: number, pageWidth: number): -1 | 0 | 1 {
+  if (pageWidth <= 0) return swipeDirection(dx);
+  const projected = dx + velocityPxPerMs * 220;
+  if (projected <= -pageWidth / 2) return 1;
+  if (projected >= pageWidth / 2) return -1;
+  return 0;
+}
+/** Snap animation length: faster flick / shorter distance settles quicker. */
+export function snapDurationMs(distancePx: number, velocityPxPerMs: number): number {
+  const speed = Math.max(0.9, Math.abs(velocityPxPerMs)); // px per ms floor
+  return Math.round(Math.max(140, Math.min(320, Math.abs(distancePx) / speed)));
+}
