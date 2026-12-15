@@ -5,6 +5,7 @@ import {
     authenticateMcpToken, createMcpToken, ensureMcpTables, mintInternalNonce,
     publicToken, type McpAuth, type McpTokenRow,
 } from '../mcpTokens.ts';
+import { getCrSections, isOwner } from '../cr.ts';
 
 export const mcpRoutes = new Hono<AppContext>();
 
@@ -199,17 +200,24 @@ const codeIn = (set: Set<string>, code: unknown) => set.has(String(code ?? '').t
 const TOOLS: Tool[] = [
     {
         name: 'get_profile', scope: 'profile:read',
-        description: 'Your StudentHub profile: name, roll, program, semester, section.',
+        description: 'Your StudentHub profile: name, roll, program, semester, section, plus isCr (true if you are an appointed CR), crSections (sections you manage as CR), and isOwner (true only for the StudentHub owner).',
         inputSchema: obj({}),
         run: async (ctx) => {
             const data = await must(ctx, 'GET', '/api/auth/me');
             const { hasPassword, ...profile } = data.user ?? {};
-            return profile;
+            // Token auth sets no session user on ctx.c; give the CR
+            // helpers a shim carrying the token's user.
+            const shim = {
+                env: ctx.c.env,
+                get: (key: string) => (key === 'user' ? ctx.auth.user : undefined),
+            };
+            const crSections = await getCrSections(shim);
+            return { ...profile, isCr: crSections.length > 0, crSections, isOwner: isOwner(shim) };
         },
     },
     {
         name: 'get_schedule', scope: 'schedule:read',
-        description: 'Weekly class schedule and upcoming makeup classes for your section.',
+        description: 'Weekly class schedule and upcoming makeup classes for your section. Each course has status "visible" or "hidden": hidden means the student hid it from the timetable only — its deadlines, exam and credits still count, and it has no slots here. droppedCourses lists course codes the student dropped; dropped courses are removed everywhere (schedule, deadlines, exams).',
         inputSchema: obj({ ...targetProps }),
         run: async (ctx, args) => {
             const [data, { dropped, hidden }] = await Promise.all([
@@ -218,7 +226,15 @@ const TOOLS: Tool[] = [
             ]);
             const slotGone = (code: unknown) => codeIn(dropped, code) || codeIn(hidden, code);
             return {
-                courses: (data.courses ?? []).filter((course: any) => !codeIn(dropped, course.code)),
+                // Explicit status so any assistant can tell hidden
+                // from hybrid/no-slot without guessing.
+                courses: (data.courses ?? [])
+                    .filter((course: any) => !codeIn(dropped, course.code))
+                    .map((course: any) => ({
+                        ...course,
+                        status: codeIn(hidden, course.code) ? 'hidden' : 'visible',
+                    })),
+                droppedCourses: [...dropped].sort(),
                 slots: (data.slots ?? []).filter((slot: any) => !slotGone(slot.course_code)),
                 makeupClasses: (data.makeupClasses ?? []).filter((m: any) => !slotGone(m.courseCode)),
                 needsSection: data.needsSection,
@@ -227,7 +243,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_deadlines', scope: 'deadlines:read',
-        description: 'Section deadlines (assignments, quizzes, labs) with your submitted state.',
+        description: 'Section deadlines (assignments, quizzes, labs) with your submitted state. Deadlines of dropped courses are excluded; hidden courses keep their deadlines.',
         inputSchema: obj({}),
         run: async (ctx) => {
             // The app passes its visible slot ids (dropped courses
@@ -300,7 +316,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_exams', scope: 'exams:read',
-        description: 'Exam datesheet for your section.',
+        description: 'Exam datesheet for your section. Dropped courses have no exam here; hidden courses keep theirs.',
         inputSchema: obj({ ...targetProps }),
         run: async (ctx, args) => {
             const [data, { dropped }] = await Promise.all([

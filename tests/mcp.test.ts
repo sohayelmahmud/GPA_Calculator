@@ -564,6 +564,10 @@ test('every read tool: happy path with scope, denied without', async () => {
   assert.equal(profile.body.result.structuredContent.email, 'u1@x.test');
   assert.equal(profile.body.result.structuredContent.section, '2B');
   assert.equal(profile.body.result.structuredContent.hasPassword, undefined);
+  // Explicit role flags: normal student is neither CR nor Owner.
+  assert.equal(profile.body.result.structuredContent.isCr, false);
+  assert.deepEqual(profile.body.result.structuredContent.crSections, []);
+  assert.equal(profile.body.result.structuredContent.isOwner, false);
 
   const schedule = await callTool(app, db, token, 'get_schedule');
   ok(schedule, 'get_schedule');
@@ -1035,6 +1039,9 @@ test('dropped/hidden courses do not leak into schedule, exams, makeup or deadlin
   ok(schedule, 'get_schedule dropped/hidden');
   // Dropped course gone entirely; hidden course stays, its slot/makeup go.
   assert.deepEqual(schedule.body.result.structuredContent.courses.map((c: any) => c.code), ['CSC241']);
+  // Explicit, self-describing fields: no guessing hidden vs hybrid.
+  assert.equal(schedule.body.result.structuredContent.courses[0].status, 'hidden');
+  assert.deepEqual(schedule.body.result.structuredContent.droppedCourses, ['MTH092']);
   assert.deepEqual(schedule.body.result.structuredContent.slots, []);
   assert.deepEqual(schedule.body.result.structuredContent.makeupClasses, []);
 
@@ -1069,4 +1076,33 @@ test('routine-override drop applies over MCP (no session cookie)', async () => {
   ok(schedule, 'get_schedule override dropped');
   assert.deepEqual(schedule.body.result.structuredContent.courses, []);
   assert.deepEqual(schedule.body.result.structuredContent.slots, []);
+});
+
+test('explicit fields: visible status, empty dropped list, CR and Owner profile flags', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+
+  const normal = await createToken(app, db, 'u1', ['schedule:read']);
+  const schedule = await callTool(app, db, normal.token, 'get_schedule');
+  ok(schedule, 'get_schedule visible');
+  assert.equal(schedule.body.result.structuredContent.courses[0].status, 'visible');
+  assert.deepEqual(schedule.body.result.structuredContent.droppedCourses, []);
+
+  const cr = await createToken(app, db, 'cr1', ['profile:read']);
+  const crProfile = await callTool(app, db, cr.token, 'get_profile');
+  ok(crProfile, 'get_profile CR');
+  assert.equal(crProfile.body.result.structuredContent.isCr, true);
+  assert.deepEqual(crProfile.body.result.structuredContent.crSections,
+    [{ program: 'BCS', semester: 2, section: '2B' }]);
+  assert.equal(crProfile.body.result.structuredContent.isOwner, false);
+
+  const owner = await createToken(app, db, 'own1', ['profile:read']);
+  const ownerProfile = await callTool(app, db, owner.token, 'get_profile');
+  ok(ownerProfile, 'get_profile Owner');
+  assert.equal(ownerProfile.body.result.structuredContent.isOwner, true);
+
+  // Tool descriptions explain the fields to any assistant.
+  const list = await rpc(app, db, normal.token, 'tools/list');
+  assert.match(list.body.result.tools[0].description, /status "visible" or "hidden"/);
+  assert.match(list.body.result.tools[0].description, /droppedCourses/);
 });
