@@ -235,7 +235,7 @@ export default function SettingsMenu({
               onClick={() => openPage('accountSecurity')}
             />
             <div className="flex items-center gap-3 px-3 py-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#f3f4f1] text-[#5e6876]">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eef2fa] text-[#16336d]">
                 <Icon name="mail" className="h-[18px] w-[18px]" />
               </span>
               <span className="min-w-0 flex-1">
