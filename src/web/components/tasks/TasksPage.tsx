@@ -235,7 +235,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     <div className="flex flex-col gap-[3px]">{items.map((t, i) => entry(t, i, items.length))}</div>
   );
   const heading = (label: string, tone = 'text-[#667085]') => (
-    <p className={`mt-4 text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
+    <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
   );
   const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void) => items.length > 0 && (
     <div className="mt-4 border-t border-[#e7e8e3] pt-3">
@@ -248,6 +248,19 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     </div>
   );
   const todayList = [...groups.today, ...groups.todayDone];
+  const dateLabel = (items: StudentHubTask[]) => {
+    const byDay = new Map<string, StudentHubTask[]>();
+    for (const t of items) { const k = dateStr(new Date(t.dueAt)); byDay.set(k, [...(byDay.get(k) ?? []), t]); }
+    return [...byDay.entries()].map(([day, dayItems]) => (
+      <div key={day} className="mt-3 first:mt-2">
+        <p className="mb-1.5 flex items-center gap-2 text-xs font-bold text-[#667085]">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#98a2b3]" />
+          {day === dateStr(new Date()) ? 'Today' : new Date(`${day}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+        </p>
+        {list(dayItems)}
+      </div>
+    ));
+  };
   return (
     <div className="pb-24">
       <div className="flex items-start justify-between">
@@ -465,16 +478,26 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         </div>
         </div>
       )}
-      <Card compact dense className="mt-3">
+      <div className="-mx-3">
         {visible.length === 0
-          ? <p className="py-4 text-center text-sm text-[#667085]">No {taskGroupName(view)} tasks yet.</p>
+          ? <Card compact dense className="mt-3"><p className="py-4 text-center text-sm text-[#667085]">No {taskGroupName(view)} tasks yet.</p></Card>
           : <>
-              {collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
-              {todayList.length > 0 && <>{heading('Today', 'text-red-700')}<div className="mt-2">{list(todayList)}</div></>}
-              {groups.upcoming.length > 0 && <>{heading('Upcoming')}<div className="mt-2">{list(groups.upcoming)}</div></>}
-              {collapsed('Done', groups.done, doneOpen, setDoneOpen)}
+              {groups.overdue.length > 0 && <div className="px-3">{collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}</div>}
+              {todayList.length > 0 && (
+                <Card compact dense className="mt-3">
+                  {heading('Today', 'text-red-700')}
+                  {dateLabel(todayList)}
+                </Card>
+              )}
+              {groups.upcoming.length > 0 && (
+                <Card compact dense className="mt-3">
+                  {heading('Upcoming')}
+                  {dateLabel(groups.upcoming)}
+                </Card>
+              )}
+              {groups.done.length > 0 && <div className="px-3">{collapsed('Done', groups.done, doneOpen, setDoneOpen)}</div>}
             </>}
-      </Card>
+      </div>
       {menuTask && (
         <div className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center p-4" onClick={() => setMenuTask(null)}>
           <div className="task-popup w-full max-w-md rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
