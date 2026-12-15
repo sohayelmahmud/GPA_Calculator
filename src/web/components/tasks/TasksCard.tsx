@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
@@ -24,13 +24,15 @@ const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
   middle: '6px',
   last: '6px 6px 18px 18px',
 };
-export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip, ownTask = false }: {
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip, ownTask = false, dragHandle }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
   /** Own Study/Personal task: circle left, tap entry edits, no buttons. */
   ownTask?: boolean;
+  /** Reorder handle, shown below the tag on the right (own tasks). */
+  dragHandle?: ReactNode;
   /** Chip text (the CR's tag) on the course/title line, immediately before the tick circle; omit for no chip. */
   tagChip?: string;
 }) {
@@ -70,7 +72,10 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
           <span className={`block break-words text-xs text-[#667085] ${task.done ? 'opacity-60' : ''}`}>{formatTaskWhen(task)}</span>
         </span>
-        {mainTag && <span className={`shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider text-white ${task.done ? 'opacity-55' : ''}`} style={{ backgroundColor: mainTag.color }}>{mainTag.title}</span>}
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          {mainTag && <span className={`rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider text-white ${task.done ? 'opacity-55' : ''}`} style={{ backgroundColor: mainTag.color }}>{mainTag.title}</span>}
+          {dragHandle}
+        </span>
       </div>
     );
   }

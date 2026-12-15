@@ -21,22 +21,23 @@ const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, t
 
 const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
 
-/** Swipe right = tomorrow, swipe left = delete, hold = drag to
- *  reorder (like the navbar reorder, no button). Vertical scroll
- *  stays native until the hold lifts the row. */
-function SwipeRow({ children, position, lifted, shift, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
-  children: React.ReactNode; position: keyof typeof ROW_RADIUS;
-  lifted: boolean; shift: number;
+/** Swipe right = tomorrow, swipe left = delete. Reorder is by the
+ *  drag handle below the tag only: hold-anywhere fought the
+ *  browser's own scroll/callout, so the handle carries
+ *  touch-action:none and lifts the row the moment it is pressed,
+ *  while the rest of the row keeps native vertical scrolling. */
+function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
+  children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
+  lifted: boolean; shift: number; showHandle: boolean;
   onSwipeLeft: () => void; onSwipeRight: () => void;
   onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
   rowRef: (el: HTMLDivElement | null) => void;
 }) {
   const [dx, setDx] = useState(0);
-  const state = useRef<{ x: number; y: number; dx: number; held: boolean; timer: number } | null>(null);
+  const state = useRef<{ x: number; y: number; dx: number; held: boolean } | null>(null);
   const suppress = useRef(false);
   const end = (fire: boolean) => {
     const st = state.current; state.current = null;
-    if (st) window.clearTimeout(st.timer);
     if (st?.held) onDragEnd();
     else if (fire && st) {
       if (st.dx > 70) onSwipeRight();
@@ -54,6 +55,28 @@ function SwipeRow({ children, position, lifted, shift, onSwipeLeft, onSwipeRight
     window.addEventListener('pointercancel', cancel);
     return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
   }, []);
+  const dragHandle = showHandle ? (
+    <button type="button" aria-label="Drag to reorder"
+      className={`flex h-7 w-8 items-center justify-center rounded-lg text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
+      style={{ minHeight: 0, minWidth: 0, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        suppress.current = true;
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
+        state.current = { x: e.clientX, y: e.clientY, dx: 0, held: true };
+        setDx(0);
+        try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+        onHoldStart(e.clientY);
+      }}
+      onPointerMove={(e) => { if (state.current?.held) onDragMove(e.clientY); }}
+      onPointerUp={(e) => { e.stopPropagation(); end(true); }}
+      onPointerCancel={() => end(false)}
+      onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
+      onContextMenu={(e) => e.preventDefault()}>
+      <Icon name="grip" className="h-4 w-4" />
+    </button>
+  ) : undefined;
   return (
     <div ref={rowRef} className="relative overflow-hidden"
       style={{
@@ -68,20 +91,15 @@ function SwipeRow({ children, position, lifted, shift, onSwipeLeft, onSwipeRight
         style={{ background: dx < 0 ? '#dc2626' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
         <span className="pl-4">Tomorrow</span><span className="pr-4">Delete</span>
       </div>
-      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: lifted ? 'none' : 'pan-y' }}
+      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
           suppress.current = false;
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
-          const timer = window.setTimeout(() => {
-            if (state.current) { state.current.held = true; suppress.current = true; setDx(0); onHoldStart(state.current.y); }
-          }, 400);
-          state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false, timer };
+          state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false };
         }}
         onPointerMove={(e) => {
-          const st = state.current; if (!st) return;
-          if (st.held) { onDragMove(e.clientY); return; }
+          const st = state.current; if (!st || st.held) return;
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
-          if (Math.abs(moveX) > 10 || Math.abs(moveY) > 10) window.clearTimeout(st.timer);
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
           st.dx = Math.max(-96, Math.min(96, moveX));
           if (Math.abs(st.dx) > 8) suppress.current = true;
@@ -91,14 +109,14 @@ function SwipeRow({ children, position, lifted, shift, onSwipeLeft, onSwipeRight
         onPointerCancel={() => end(false)}
         onClickCapture={(e) => { if (suppress.current) { e.preventDefault(); e.stopPropagation(); suppress.current = false; } }}
         onContextMenu={(e) => e.preventDefault()}>
-        {children}
+        {children(dragHandle)}
       </div>
     </div>
   );
 }
 
-/** One reorderable list (a day group / Overdue / Done). Hold a row
- *  to lift it, drag to reorder, release to persist. Transform-only
+/** One reorderable list (a day group / Overdue / Done). Press
+ *  the drag handle to lift a row, drag, release to persist. Transform-only
  *  during the drag: DOM order stays put, neighbours slide aside
  *  with a transition, the new order commits once on drop — no
  *  layout thrash, no jank. */
@@ -355,13 +373,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     <ReorderList items={items} onReorder={persistOrder}
       render={(t, i, length, drag) => (
         <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
-          lifted={drag.lifted} shift={drag.shift}
+          lifted={drag.lifted} shift={drag.shift} showHandle={length > 1}
           onSwipeRight={() => rescheduleTomorrow(t)}
           onSwipeLeft={() => void deleteWithConfirm(t)}
           onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
           rowRef={drag.rowRef}>
-          <TaskEntry task={t} courses={courses} ownTask position={taskGroupPosition(i, length)}
-            onToggle={(task) => void onToggle(task)} onEdit={startEdit} />
+          {(dragHandle) => (
+            <TaskEntry task={t} courses={courses} ownTask position={taskGroupPosition(i, length)}
+              dragHandle={dragHandle}
+              onToggle={(task) => void onToggle(task)} onEdit={startEdit} />
+          )}
         </SwipeRow>
       )} />
   );
