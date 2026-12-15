@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backAction, historyStateWith, homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '../src/shared/backNavigation.ts';
+import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode } from '../src/shared/backNavigation.ts';
 
 test('subpage back goes to parent', () => {
   assert.equal(backAction({ tab: 'You', subpage: 'cr-exams' }), 'parent');
@@ -63,4 +63,16 @@ test('history entry with no tab state is Home', () => {
   assert.equal(tabForHistoryEntry(''), 'Today');
   assert.equal(tabForHistoryEntry('You'), 'You');
   assert.equal(tabForHistoryEntry('Timetable'), 'Timetable');
+});
+
+test('settings subpage survives refresh via URL', () => {
+  // Regression: refresh inside Settings/MCP/token dropped history
+  // state and landed on Profile. The URL carries the subpage now.
+  assert.deepEqual(settingsFromSearch('?settings=aiAccess&token=abc'), { page: 'aiAccess', token: 'abc' });
+  assert.deepEqual(settingsFromSearch('?settings=terms'), { page: 'terms', token: null });
+  assert.deepEqual(settingsFromSearch('?settings=bogus'), { page: null, token: null });
+  assert.deepEqual(settingsFromSearch(''), { page: null, token: null });
+  assert.equal(settingsSearch('aiAccess', 'abc'), '?settings=aiAccess&token=abc');
+  assert.equal(settingsSearch('contact'), '?settings=contact');
+  assert.equal(settingsSearch('menu'), '');
 });

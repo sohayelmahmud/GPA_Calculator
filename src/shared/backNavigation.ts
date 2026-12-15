@@ -52,3 +52,28 @@ export function historyStateWith(
     : {};
   return { ...base, ...patch };
 }
+
+// Settings subpages also live in the URL (?settings=aiAccess&token=…),
+// not only in history state: a refresh (or PWA relaunch) can drop
+// history state and land back on Profile, but the URL survives.
+export const SETTINGS_PAGES = [
+  'menu', 'gradeScale', 'accountSecurity', 'contact', 'terms',
+  'privacy', 'about', 'whatsNew', 'aiAccess',
+] as const;
+export type SettingsPageName = typeof SETTINGS_PAGES[number];
+
+export function settingsFromSearch(search: string): { page: SettingsPageName | null; token: string | null } {
+  const params = new URLSearchParams(search);
+  const page = params.get('settings');
+  return {
+    page: (SETTINGS_PAGES as readonly string[]).includes(page ?? '') ? page as SettingsPageName : null,
+    token: params.get('token'),
+  };
+}
+
+export function settingsSearch(page: SettingsPageName, token?: string | null): string {
+  if (page === 'menu') return '';
+  const params = new URLSearchParams({ settings: page });
+  if (token) params.set('token', token);
+  return `?${params.toString()}`;
+}

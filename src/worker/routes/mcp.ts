@@ -750,6 +750,9 @@ mcpRoutes.post('/mcp', async (c) => {
     }
     if (body.method === 'ping') return result({});
     if (body.method === 'tools/list') {
+        // A connection check is activity too: without it a token
+        // that only ever listed tools looks unused in the log.
+        await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, 'tools/list', true, 'Connected');
         return result({
             tools: TOOLS
                 .filter((tool) => auth.scopes.includes(tool.scope))

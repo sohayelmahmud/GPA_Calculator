@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { type McpScope } from '@shared/mcpScopes';
-import { historyStateWith } from '@shared/backNavigation';
+import { historyStateWith, settingsFromSearch, settingsSearch } from '@shared/backNavigation';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
@@ -124,6 +124,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [editScopes, setEditScopes] = useState<McpScope[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showCr, setShowCr] = useState(false);
@@ -159,7 +160,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     if (!selectedId) return;
     const onPop = (event: PopStateEvent) => {
       const state = event.state as { mcpToken?: string } | null;
-      if (!state?.mcpToken) {
+      if (!state?.mcpToken && !settingsFromSearch(window.location.search).token) {
         setSelectedId(null);
         setEditing(false);
       }
@@ -168,24 +169,42 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     return () => window.removeEventListener('popstate', onPop);
   }, [selectedId]);
 
-  const openToken = (token: Token) => {
-    window.history.pushState(
-      historyStateWith(window.history.state, { settingsPage: 'aiAccess', mcpToken: token.id }),
-      '',
-    );
-    setSelectedId(token.id);
-    setEditing(false);
+  const fetchActivity = useCallback((tokenId: string) => {
     setActivity([]);
+    setActivityError('');
     setActivityLoading(true);
-    void fetch(`/api/user/mcp-tokens/${token.id}/activity`, { credentials: 'include' })
+    void fetch(`/api/user/mcp-tokens/${tokenId}/activity`, { credentials: 'include' })
       .then(async (res) => {
         if (!res.ok) throw new Error('activity failed');
         const data = await res.json() as { activity: Activity[] };
         setActivity(data.activity);
       })
-      .catch(() => setActivity([]))
+      .catch(() => setActivityError('Could not load activity. Check your connection and reopen this token.'))
       .finally(() => setActivityLoading(false));
+  }, []);
+
+  const openToken = (token: Token) => {
+    window.history.pushState(
+      historyStateWith(window.history.state, { settingsPage: 'aiAccess', mcpToken: token.id }),
+      '',
+      settingsSearch('aiAccess', token.id),
+    );
+    setSelectedId(token.id);
+    setEditing(false);
+    fetchActivity(token.id);
   };
+
+  // Refresh inside a token entry: ?token= in the URL restores it.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current || loading) return;
+    restoredRef.current = true;
+    const tokenId = settingsFromSearch(window.location.search).token;
+    if (tokenId && tokens.some((t) => t.id === tokenId)) {
+      setSelectedId(tokenId);
+      fetchActivity(tokenId);
+    }
+  }, [loading, tokens, fetchActivity]);
 
   const create = async () => {
     if (!name.trim()) { setError('Give the token a name first.'); return; }
@@ -359,7 +378,9 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
                 </span>
                 <span className="shrink-0 text-xs text-[#667085]">{formatWhen(row.createdAt)}</span>
               </div>
-            )) : (
+            )) : activityError ? (
+              <p className="px-3.5 py-3 text-red-600">{activityError}</p>
+            ) : (
               <p className="px-3.5 py-3 text-[#667085]">No activity yet. Tool calls with this token will appear here.</p>
             )}
           </div>

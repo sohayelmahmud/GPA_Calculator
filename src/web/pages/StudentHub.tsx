@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
+import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
 import { localDateString, weekdayOfDate } from '@shared/makeup';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
@@ -139,9 +139,10 @@ export default function StudentHub({
   const isYouSubpage =
     requestedYouSubpage === 'teachers'
     || requestedYouSubpage === 'courses'
-    || requestedYouSubpage === 'settings';
+    || requestedYouSubpage === 'settings'
+    || settingsFromSearch(location.search).page !== null;
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
-    () => isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
+    () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
   useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);

@@ -1268,6 +1268,7 @@ test('activity log: success, denied and unknown calls recorded, own token only',
   const { db } = fakeDb();
   const app = makeApp();
   const created = await createToken(app, db, 'u1', ['tasks:read']);
+  await rpc(app, db, created.token, 'tools/list');
   const ok = await callTool(app, db, created.token, 'list_tasks');
   assert.equal(ok.body.result.isError, undefined);
   const denied = await callTool(app, db, created.token, 'create_task', { title: 'X', dueAt: '2026-12-22T00:00:00Z' });
@@ -1281,7 +1282,7 @@ test('activity log: success, denied and unknown calls recorded, own token only',
   assert.equal(res.status, 200, await res.clone().text());
   const data = await res.json() as any;
   assert.deepEqual(data.activity.map((a: any) => [a.tool, a.ok]), [
-    ['nope_tool', false], ['create_task', false], ['list_tasks', true],
+    ['nope_tool', false], ['create_task', false], ['list_tasks', true], ['tools/list', true],
   ]);
   assert.match(data.activity[1].detail, /Denied/);
 
