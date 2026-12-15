@@ -10,6 +10,7 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
+import { normalizeNavTabs, validateNavTabs } from '@shared/navTabs';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
 export type { TaskQueueOp } from '@shared/offlineQueue';
 
@@ -22,6 +23,8 @@ const SCHEDULE_CACHE_KEY = 'studenthub_schedule_v1';
 const USER_ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_user_v1';
 const USER_ACADEMIC_PROFILE_SYNC_KEY = 'studenthub_academic_profile_pending_sync_v1';
 const TAB_BAR_STORAGE_KEY = 'studenthub_tab_bar_tabs_v1';
+const TAB_BAR_OWNER_KEY = 'studenthub_tab_bar_owner_v1';
+const TAB_BAR_PENDING_SYNC_KEY = 'studenthub_tab_bar_pending_sync_v1';
 const LAST_TAB_STORAGE_KEY = 'studenthub_last_tab_v1';
 const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'You'];
 
@@ -56,11 +59,53 @@ export function saveLastStudentHubTab(tab: StudentHubTab): void {
   }
 }
 
-export function saveStudentHubTabs(tabs: StudentHubTab[]): StudentHubTab[] {
-  const middle = [...new Set(tabs.filter(isStudentHubTab))].filter((tab) => tab !== 'Today' && tab !== 'You');
-  const normalized: StudentHubTab[] = ['Today', ...middle, 'You'];
+export function saveStudentHubTabs(tabs: StudentHubTab[], ownerId?: string | null): StudentHubTab[] {
+  const normalized = normalizeNavTabs(tabs.filter(isStudentHubTab)) as StudentHubTab[];
   localStorage.setItem(TAB_BAR_STORAGE_KEY, JSON.stringify(normalized));
+  if (ownerId !== undefined) {
+    if (ownerId) localStorage.setItem(TAB_BAR_OWNER_KEY, ownerId);
+    else localStorage.removeItem(TAB_BAR_OWNER_KEY);
+  }
   return normalized;
+}
+
+/** Whose customization the local tab cache holds (null = guest/none). */
+export function loadStudentHubTabsOwner(): string | null {
+  try { return localStorage.getItem(TAB_BAR_OWNER_KEY); } catch { return null; }
+}
+
+export function hasPendingNavTabsSync(userId: string): boolean {
+  try { return localStorage.getItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`) === 'true'; } catch { return false; }
+}
+
+export function setPendingNavTabsSync(userId: string, pending: boolean): void {
+  try {
+    if (pending) localStorage.setItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`, 'true');
+    else localStorage.removeItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`);
+  } catch { /* storage unavailable; next sign-in fetch reconciles */ }
+}
+
+/** Account tabs, or null when the student never saved any. */
+export async function fetchNavTabs(): Promise<StudentHubTab[] | null> {
+  const response = await fetch('/api/user/nav-tabs', { credentials: 'include' });
+  const result = await parseJsonResponse<{ tabs?: unknown }>(response, 'Unable to load tab preferences');
+  if (result.tabs === null || result.tabs === undefined) return null;
+  const tabs = validateNavTabs(result.tabs);
+  if (!tabs) throw new Error('The tab preference response is invalid.');
+  return tabs as StudentHubTab[];
+}
+
+export async function updateNavTabs(tabs: StudentHubTab[]): Promise<StudentHubTab[]> {
+  const response = await fetch('/api/user/nav-tabs', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tabs }),
+  });
+  const result = await parseJsonResponse<{ tabs?: unknown }>(response, 'Unable to save tab preferences');
+  const saved = validateNavTabs(result.tabs);
+  if (!saved) throw new Error('The tab preference response is invalid.');
+  return saved as StudentHubTab[];
 }
 
 async function parseJsonResponse<T>(response: Response, fallbackMessage: string): Promise<T> {

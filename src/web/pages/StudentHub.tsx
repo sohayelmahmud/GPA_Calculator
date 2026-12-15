@@ -40,6 +40,11 @@ import {
   getDroppedCoursesStorageKey,
   getHiddenCoursesStorageKey,
   fetchHiddenCourseCodes,
+  fetchNavTabs,
+  updateNavTabs,
+  hasPendingNavTabsSync,
+  setPendingNavTabsSync,
+  loadStudentHubTabsOwner,
   updateHiddenCourseCodes,
   getStoredFlag,
   installPromptStore,
@@ -314,6 +319,7 @@ export default function StudentHub({
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
   const hiddenCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
+  const navTabsSyncRef = useRef<Promise<void>>(Promise.resolve());
   // Session owner right now, for owner-binding the removed-courses
   // sync chain below (M18).
   const userIdRef = useRef<string | null>(user?.id ?? null);
@@ -1066,12 +1072,81 @@ export default function StudentHub({
     }
   };
 
+  // Navbar tabs follow the account: local cache renders instantly
+  // (guest/offline), the DB copy wins on sign-in, and a pending flag
+  // retries an offline change when connection returns.
+  const syncNavTabs = (tabs: StudentHubTab[], ownerId: string) => {
+    const request = navTabsSyncRef.current.then(async () => {
+      if (userIdRef.current !== ownerId) return;
+      const saved = await updateNavTabs(tabs);
+      if (JSON.stringify(loadStudentHubTabs()) === JSON.stringify(tabs)) {
+        saveStudentHubTabs(saved, ownerId);
+        setPendingNavTabsSync(ownerId, false);
+        setNavigationTabs(saved);
+      }
+    });
+    navTabsSyncRef.current = request.catch(() => undefined);
+    return request;
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    const ownerId = user.id;
+    let cancelled = false;
+    const sync = async () => {
+      try {
+        await navTabsSyncRef.current;
+        if (cancelled || userIdRef.current !== ownerId) return;
+        if (hasPendingNavTabsSync(ownerId)) {
+          await syncNavTabs(loadStudentHubTabs(), ownerId);
+          return;
+        }
+        const localAtStart = loadStudentHubTabs();
+        const serverTabs = await fetchNavTabs();
+        if (cancelled || userIdRef.current !== ownerId || hasPendingNavTabsSync(ownerId)) return;
+        if (JSON.stringify(loadStudentHubTabs()) !== JSON.stringify(localAtStart)) return;
+        if (serverTabs) {
+          saveStudentHubTabs(serverTabs, ownerId);
+          setNavigationTabs(serverTabs);
+        } else if (loadStudentHubTabsOwner() === null || loadStudentHubTabsOwner() === ownerId) {
+          // First save for this account: migrate the local choice up.
+          setPendingNavTabsSync(ownerId, true);
+          await syncNavTabs(localAtStart, ownerId);
+        } else {
+          // Local cache belongs to another account on this device and
+          // this account has none saved: start from the default set.
+          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'You'], ownerId);
+          setNavigationTabs(defaults);
+          setPendingNavTabsSync(ownerId, true);
+          await syncNavTabs(defaults, ownerId);
+        }
+      } catch {
+        // Offline or server error: local cache keeps working, the
+        // pending flag (if any) retries on reconnect.
+      }
+    };
+    const handleOnline = () => { void sync(); };
+    void sync();
+    window.addEventListener('online', handleOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
   const updateNavigationTabs = (tabs: StudentHubTab[]) => {
     try {
-      const savedTabs = saveStudentHubTabs(tabs);
+      const savedTabs = saveStudentHubTabs(tabs, user?.id ?? null);
       setNavigationTabs(savedTabs);
       setNavigationError('');
       if (!savedTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
+      if (user) {
+        setPendingNavTabsSync(user.id, true);
+        void syncNavTabs(savedTabs, user.id).catch(() => {
+          setNavigationError('Tabs are saved on this device and will sync when you are back online.');
+        });
+      }
     } catch (error) {
       console.error('Unable to save customized navigation tabs:', error);
       setNavigationError('Could not save your tab preferences on this device.');

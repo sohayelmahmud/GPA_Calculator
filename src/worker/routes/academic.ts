@@ -1,9 +1,10 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { DEFAULT_GRADE_SCALE } from '../../shared/types';
-import { validateGuestSyncPayload } from '../../shared/guestSyncValidation';
-import type { AppContext } from '../types';
-import { ensureProgramSchedule } from '../utils/programSchedule';
+import { DEFAULT_GRADE_SCALE } from '../../shared/types.ts';
+import { validateGuestSyncPayload } from '../../shared/guestSyncValidation.ts';
+import type { AppContext } from '../types.ts';
+import { ensureProgramSchedule } from '../utils/programSchedule.ts';
+import { validateNavTabs } from '../../shared/navTabs.ts';
 
 export const academicRoutes = new Hono<AppContext>();
 
@@ -89,6 +90,45 @@ academicRoutes.put('/api/user/hidden-courses', async (c) => {
     ];
     await c.env.gpa_db.batch(statements);
     return c.json({ courseCodes });
+});
+
+// Navbar tabs: per-account customization so it follows the student
+// across devices. One row per user, tabs as JSON. Table created at
+// runtime, no manual migration. GET returns tabs:null when the
+// student never saved, so the client can migrate its local choice.
+async function ensureNavTabsTable(db: D1Database): Promise<void> {
+    await db.prepare(
+        `CREATE TABLE IF NOT EXISTS user_nav_tabs (
+            user_id TEXT PRIMARY KEY,
+            tabs_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
+        )`,
+    ).run();
+}
+
+academicRoutes.get('/api/user/nav-tabs', async (c) => {
+    const user = c.get('user');
+    await ensureNavTabsTable(c.env.gpa_db);
+    const row = await c.env.gpa_db.prepare(
+        'SELECT tabs_json FROM user_nav_tabs WHERE user_id = ?',
+    ).bind(user.id).first<{ tabs_json: string }>();
+    if (!row) return c.json({ tabs: null });
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(row.tabs_json); } catch { parsed = null; }
+    return c.json({ tabs: validateNavTabs(parsed) });
+});
+
+academicRoutes.put('/api/user/nav-tabs', async (c) => {
+    const user = c.get('user');
+    const body = await c.req.json().catch(() => null) as { tabs?: unknown } | null;
+    const tabs = validateNavTabs(body?.tabs);
+    if (!tabs) return c.json({ error: 'Invalid tab list' }, 400);
+    await ensureNavTabsTable(c.env.gpa_db);
+    await c.env.gpa_db.prepare(
+        `INSERT INTO user_nav_tabs (user_id, tabs_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET tabs_json = excluded.tabs_json, updated_at = excluded.updated_at`,
+    ).bind(user.id, JSON.stringify(tabs), Date.now()).run();
+    return c.json({ tabs });
 });
 
 academicRoutes.get('/api/user/removed-courses', async (c) => {
