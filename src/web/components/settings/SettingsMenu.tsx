@@ -261,8 +261,8 @@ export default function SettingsMenu({
             />
             <SettingsRow
               icon="key"
-              title="AI access"
-              detail="Tokens for an AI assistant, with your permissions"
+              title="MCP Server"
+              detail="Give an AI assistant access, with your permissions"
               onClick={() => openPage('aiAccess')}
             />
             <div className="flex items-center gap-3 px-3 py-2.5">

@@ -162,7 +162,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       <header className="flex items-center gap-3">
         <BackButton onClick={onBack} aria-label="Back to settings" />
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">AI access</h1>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">MCP Server</h1>
           <p className="mt-0.5 text-xs text-[#667085]">Let an AI assistant use your StudentHub data</p>
         </div>
       </header>
