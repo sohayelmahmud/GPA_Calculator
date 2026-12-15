@@ -108,13 +108,15 @@ function clean(body: any) {
   const tagColor = tags[0]?.color || '#16336d';
   const courseCode = norm(body.course_code ?? body.courseCode)?.toUpperCase().slice(0, 20) || null;
   const dueAt = norm(body.due_at ?? body.dueAt);
-  const place = norm(body.place)?.slice(0, 120);
+  // App labels this field "Note / place"; DB column is place.
+  // Accept note as alias so MCP clients need not guess.
+  const place = norm(body.place ?? body.note)?.slice(0, 120);
   if (!title || !dueAt || Number.isNaN(Date.parse(dueAt))) return null;
   return { scope, kind, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
 }
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : r.kind === 'study' ? 'study' : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place, createdBy: r.created_by, done: Boolean(r.done) }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : r.kind === 'study' ? 'study' : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done) }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -214,7 +216,7 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const r = await c.env.gpa_db.prepare(
     `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .bind(v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
-  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place, createdBy: user.id, done: false } }, 201);
+  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
 });
 
 async function visible(c: any, id: number) {

@@ -137,8 +137,16 @@ const targetProps = {
 const taskProps = {
     title: str('Task title'),
     dueAt: str('Due date/time as ISO 8601, e.g. 2026-12-20T23:59:00+05:00'),
-    place: str('Place or note (optional)'),
+    place: str('Place (optional). Same field as note — the app labels it "Note / place".'),
+    note: str('Note (optional). Same field as place; if both given, place wins.'),
     courseCode: str('Course code, e.g. CSC241 (optional)'),
+    tags: {
+        type: 'array', description: 'Tags (optional), max 6',
+        items: obj({
+            title: str('Tag title'), color: str('Hex colour #rrggbb (optional)'),
+            group: { type: 'string', enum: ['Academic', 'Priority', 'Personal'] },
+        }, ['title']),
+    },
 };
 
 const schemePartSchema = obj({
@@ -243,7 +251,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_deadlines', scope: 'deadlines:read',
-        description: 'Section deadlines (assignments, quizzes, labs) with your submitted state. Deadlines of dropped courses are excluded; hidden courses keep their deadlines.',
+        description: 'Section deadlines (assignments, quizzes, labs) with your submitted state. Each has note and place — same "Note / place" field, both shown. Deadlines of dropped courses are excluded; hidden courses keep their deadlines.',
         inputSchema: obj({}),
         run: async (ctx) => {
             // The app passes its visible slot ids (dropped courses
@@ -268,7 +276,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_tasks', scope: 'tasks:read',
-        description: 'Your own Study and Personal tasks.',
+        description: 'Your own Study and Personal tasks. Each has note and place — same "Note / place" field, both shown.',
         inputSchema: obj({}),
         run: async (ctx) => {
             const data = await must(ctx, 'GET', '/api/studenthub/tasks');
@@ -281,7 +289,7 @@ const TOOLS: Tool[] = [
         inputSchema: obj({ ...taskProps, kind: { type: 'string', enum: ['study', 'personal'], description: 'Default personal' } }, ['title', 'dueAt']),
         run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
             scope: 'personal', kind: args.kind === 'study' ? 'study' : 'personal',
-            title: args.title, dueAt: args.dueAt, place: args.place, courseCode: args.courseCode, tags: [],
+            title: args.title, dueAt: args.dueAt, place: args.place, note: args.note, courseCode: args.courseCode, tags: args.tags ?? [],
         }),
     },
     {
@@ -296,9 +304,9 @@ const TOOLS: Tool[] = [
                 kind: args.kind ?? existing.kind,
                 title: args.title ?? existing.title,
                 dueAt: args.dueAt ?? existing.dueAt,
-                place: args.place ?? existing.place,
+                place: args.place ?? args.note ?? existing.place,
                 courseCode: args.courseCode ?? existing.courseCode,
-                tags: existing.tags ?? [],
+                tags: args.tags ?? existing.tags ?? [],
             });
         },
     },
@@ -472,7 +480,7 @@ const TOOLS: Tool[] = [
         inputSchema: obj({ ...targetProps, ...taskProps }, ['title', 'dueAt']),
         run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
             scope: 'section', ...targetOf(ctx, args),
-            title: args.title, dueAt: args.dueAt, place: args.place, courseCode: args.courseCode, tags: [],
+            title: args.title, dueAt: args.dueAt, place: args.place, note: args.note, courseCode: args.courseCode, tags: args.tags ?? [],
         }),
     },
     {
@@ -488,9 +496,9 @@ const TOOLS: Tool[] = [
                 ...target,
                 title: args.title ?? existing.title,
                 dueAt: args.dueAt ?? existing.dueAt,
-                place: args.place ?? existing.place,
+                place: args.place ?? args.note ?? existing.place,
                 courseCode: args.courseCode ?? existing.courseCode,
-                tags: existing.tags ?? [],
+                tags: args.tags ?? existing.tags ?? [],
             });
         },
     },

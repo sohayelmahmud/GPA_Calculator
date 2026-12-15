@@ -1106,3 +1106,48 @@ test('explicit fields: visible status, empty dropped list, CR and Owner profile 
   assert.match(list.body.result.tools[0].description, /status "visible" or "hidden"/);
   assert.match(list.body.result.tools[0].description, /droppedCourses/);
 });
+
+test('note field: returned as note+place, accepted on create/update, tags settable', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  state.tasks.find((t: any) => t.id === 14).place = 'Bring calculator';
+  const { token } = await createToken(app, db, 'u1', ['tasks:read', 'tasks:write', 'deadlines:read']);
+  const listed = await callTool(app, db, token, 'list_tasks');
+  ok(listed, 'list_tasks note');
+  const mine = listed.body.result.structuredContent.tasks.find((t: any) => t.id === 14);
+  assert.equal(mine.note, 'Bring calculator');
+  assert.equal(mine.place, 'Bring calculator');
+
+  const created = await callTool(app, db, token, 'create_task', {
+    title: 'Note task', dueAt: '2026-12-20T23:59:00+05:00', note: 'Chapter 4 only',
+    tags: [{ title: 'Urgent', color: '#dc2626', group: 'Priority' }],
+  });
+  ok(created, 'create_task note');
+  assert.equal(created.body.result.structuredContent.task.note, 'Chapter 4 only');
+  assert.equal(created.body.result.structuredContent.task.place, 'Chapter 4 only');
+  assert.deepEqual(created.body.result.structuredContent.task.tags,
+    [{ title: 'Urgent', color: '#dc2626', group: 'Priority' }]);
+  const id = created.body.result.structuredContent.task.id;
+
+  const updated = await callTool(app, db, token, 'update_task', { id, note: 'Chapter 5 too' });
+  ok(updated, 'update_task note');
+  const relisted = await callTool(app, db, token, 'list_tasks');
+  const after = relisted.body.result.structuredContent.tasks.find((t: any) => t.id === id);
+  assert.equal(after.note, 'Chapter 5 too');
+  assert.equal(after.tags[0].title, 'Urgent'); // omitted tags preserved
+
+  // CR deadline note round-trips the same way.
+  const cr = await createToken(app, db, 'cr1', ['cr:deadlines:write', 'deadlines:read']);
+  const deadline = await callTool(app, db, cr.token, 'cr_create_deadline', {
+    title: 'Lab report', dueAt: '2026-12-21T23:59:00+05:00', note: 'Printed, in class',
+  });
+  ok(deadline, 'cr_create_deadline note');
+  assert.equal(deadline.body.result.structuredContent.task.note, 'Printed, in class');
+  const dlId = deadline.body.result.structuredContent.task.id;
+  const dlUpdated = await callTool(app, db, cr.token, 'cr_update_deadline', { id: dlId, note: 'MS Teams instead' });
+  ok(dlUpdated, 'cr_update_deadline note');
+  const deadlines = await callTool(app, db, cr.token, 'list_deadlines');
+  const dl = deadlines.body.result.structuredContent.deadlines.find((t: any) => t.id === dlId);
+  assert.equal(dl.note, 'MS Teams instead');
+  assert.equal(dl.place, 'MS Teams instead');
+});
