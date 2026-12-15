@@ -72,6 +72,12 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       return <svg {...common} strokeWidth={Math.max(3, strokeWidth + 0.8)}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
+    case 'contact':
+      return <svg {...common}><path d="M7 4h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-5 4v-4H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" /><path d="M8.5 9.5h7M8.5 13h4" /></svg>;
+    case 'terms':
+      return <svg {...common}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" /><path d="M14 3v5h5M9 13h6M9 17h4" /></svg>;
+    case 'privacy':
+      return <svg {...common}><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6Z" /><path d="m9.5 12 2 2 3.5-4" /></svg>;
     default:
       return null;
   }

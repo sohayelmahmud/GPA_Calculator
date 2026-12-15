@@ -268,19 +268,19 @@ export default function SettingsMenu({
 
       <SettingsSection title="SUPPORT & LEGAL">
         <SettingsRow
-          icon="arrow"
+          icon="contact"
           title="Contact"
           detail="Questions, feedback, or report a problem"
           onClick={() => openPage('contact')}
         />
         <SettingsRow
-          icon="book"
+          icon="terms"
           title="Terms & Conditions"
           detail="Service terms and educational use"
           onClick={() => openPage('terms')}
         />
         <SettingsRow
-          icon="book"
+          icon="privacy"
           title="Privacy Policy"
           detail="Data, accounts, and privacy choices"
           onClick={() => openPage('privacy')}
