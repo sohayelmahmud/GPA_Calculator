@@ -5,7 +5,7 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
-import { applyBookmarkToggle, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import { applyBookmarkToggle, clearGuestBookmarks, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadGuestBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
@@ -240,6 +240,7 @@ export default function PapersPage({
   onOpenPaper,
   isAdmin,
   canBookmark,
+  userId,
   openCourse,
   onUploaded,
 }: {
@@ -250,6 +251,7 @@ export default function PapersPage({
   onOpenPaper: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   isAdmin?: boolean;
   canBookmark?: boolean;
+  userId?: string | null;
   openCourse?: { code: string; signal: number } | null;
   onUploaded?: () => void;
 }) {
@@ -281,31 +283,46 @@ export default function PapersPage({
   useEffect(() => {
     if (openCourse?.code) setExpanded(openCourse.code.toUpperCase());
   }, [openCourse]);
-  const [bookmarks, setBookmarks] = useState<number[]>(loadBookmarks);
+  const scope = userId ?? null;
+  const [bookmarks, setBookmarks] = useState<number[]>(() => loadBookmarks(scope));
+  useEffect(() => { setBookmarks(loadBookmarks(scope)); }, [scope]);
   useEffect(() => {
-    if (!canBookmark) return;
+    if (!canBookmark || !scope) return;
+    let cancelled = false;
     void fetchSavedPapers().then(async (saved) => {
-      if (!saved) return;
+      if (!saved || cancelled) return;
       // Re-read local/pending after fetch: an unbook made while the
       // fetch was in flight is in pending and must win over stale saved.
-      const pending = loadPendingSaved();
-      const { merged, toSaveUp } = mergeSavedPapers(saved, loadBookmarks(), pending, hasSyncedBookmarks());
+      const pending = loadPendingSaved(scope);
+      const firstSync = !hasSyncedBookmarks(scope);
+      // First sync for this account also merges up guest/legacy local
+      // bookmarks, then clears them so another account cannot inherit.
+      const local = firstSync
+        ? [...new Set([...loadBookmarks(scope), ...loadGuestBookmarks()])]
+        : loadBookmarks(scope);
+      const { merged, toSaveUp } = mergeSavedPapers(saved, local, pending, !firstSync);
       for (const id of toSaveUp) await setSavedPaper(id, true);
       for (const [id, on] of Object.entries(pending)) {
         const result = await setSavedPaper(Number(id), on);
-        if (result === on && loadPendingSaved()[Number(id)] === on) setPendingSaved(Number(id), null);
+        if (result === on && loadPendingSaved(scope)[Number(id)] === on) setPendingSaved(Number(id), null, scope);
       }
-      // A toggle during the awaits above wins over this merge result.
-      const latestPending = loadPendingSaved();
-      const final = mergeSavedPapers(merged, loadBookmarks(), latestPending, true).merged;
-      setBookmarks(final); setLocalBookmarks(final); markBookmarksSynced();
+      if (cancelled) return;
+      // Refetch before settling: a toggle during the awaits above may
+      // already be confirmed + pending cleared, so settling from the
+      // stale `merged` would resurrect an unbooked paper locally.
+      const fresh = await fetchSavedPapers();
+      if (cancelled) return;
+      const final = mergeSavedPapers(fresh ?? merged, loadBookmarks(scope), loadPendingSaved(scope), true).merged;
+      setBookmarks(final); setLocalBookmarks(final, scope); markBookmarksSynced(scope);
+      if (firstSync) clearGuestBookmarks();
     });
-  }, [canBookmark]);
+    return () => { cancelled = true; };
+  }, [canBookmark, scope]);
   const [pageCounts] = useState<Record<number, number>>(loadPageCounts);
   const [toast, setToast] = useState('');
   const handleBookmark = (paper: StudentHubPaper) => {
-    const on = applyBookmarkToggle(paper.id, Boolean(canBookmark));
-    setBookmarks(loadBookmarks());
+    const on = applyBookmarkToggle(paper.id, canBookmark ? scope : null, bookmarks.includes(paper.id));
+    setBookmarks(loadBookmarks(scope));
     setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
     window.setTimeout(() => setToast(''), 1800);
   };

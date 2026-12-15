@@ -19,6 +19,11 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').then((registration) => {
       void registration.update().catch(() => undefined);
+      // Resumed PWA (no fresh navigation) must still pick up new deploys
+      // instead of running the old bundle in memory indefinitely.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') void registration.update().catch(() => undefined);
+      });
     }).catch((error: unknown) => {
       console.error('Service worker registration failed:', error);
     });

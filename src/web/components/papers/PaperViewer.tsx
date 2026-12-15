@@ -9,17 +9,20 @@ export default function PaperViewer({
   paper,
   set,
   canBookmark,
+  userId,
   onNavigate,
   onBack,
 }: {
   paper: StudentHubPaper;
   set: StudentHubPaper[];
   canBookmark?: boolean;
+  userId?: string | null;
   onNavigate: (p: StudentHubPaper) => void;
   onBack: () => void;
 }) {
   const index = set.findIndex((p) => p.id === paper.id);
-  const [bookmarked, setBookmarked] = useState(() => loadBookmarks().includes(paper.id));
+  const [bookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
+  useEffect(() => { setBookmarked(loadBookmarks(userId ?? null).includes(paper.id)); }, [paper.id, userId]);
   const [toast, setToast] = useState('');
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
   const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
@@ -98,7 +101,7 @@ export default function PaperViewer({
             type="button"
             aria-label="Bookmark paper"
             onClick={() => {
-              const on = applyBookmarkToggle(paper.id, Boolean(canBookmark));
+              const on = applyBookmarkToggle(paper.id, canBookmark ? (userId ?? null) : null, bookmarked);
               setBookmarked(on);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}

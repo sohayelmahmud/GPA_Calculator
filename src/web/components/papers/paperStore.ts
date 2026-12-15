@@ -1,13 +1,25 @@
 import type { PendingSaved } from '../../../shared/savedPapers';
 const BOOKMARK_KEY = 'studenthub_bookmarked_papers_v1';
 const PAGES_KEY = 'studenthub_paper_pages_v1';
+/** Bookmarks are per account: scope = user id, null = guest (legacy keys).
+ * Global keys leaked one account's bookmarks into another on the same
+ * phone — unbooking under account B never deleted account A's row, so
+ * signing back into A resurrected it. */
+export type BookmarkScope = string | null;
+function scoped(base: string, scope: BookmarkScope): string {
+  return scope ? `${base}:${scope}` : base;
+}
 function read<T>(key: string, fallback: T): T {
   try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) as T : fallback; } catch { return fallback; }
 }
-export function loadBookmarks(): number[] { const v = read<number[]>(BOOKMARK_KEY, []); return Array.isArray(v) ? v : []; }
-export function toggleBookmark(id: number): boolean {
-  const cur = loadBookmarks(); const on = !cur.includes(id);
-  try { localStorage.setItem(BOOKMARK_KEY, JSON.stringify(on ? [...cur, id] : cur.filter((x) => x !== id))); } catch {}
+export function loadBookmarks(scope: BookmarkScope = null): number[] { const v = read<number[]>(scoped(BOOKMARK_KEY, scope), []); return Array.isArray(v) ? v : []; }
+export function toggleBookmark(id: number, scope: BookmarkScope = null, currentlyOn?: boolean): boolean {
+  const cur = loadBookmarks(scope);
+  // Desired state from what the UI shows, not local storage: if the two
+  // diverged, blind toggling local inverts the tap (unbook re-books).
+  const on = currentlyOn === undefined ? !cur.includes(id) : !currentlyOn;
+  const next = on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id);
+  try { localStorage.setItem(scoped(BOOKMARK_KEY, scope), JSON.stringify(next)); } catch {}
   return on;
 }
 export function loadPageCounts(): Record<number, number> { const v = read<Record<number, number>>(PAGES_KEY, {}); return v && typeof v === 'object' ? v : {}; }
@@ -31,26 +43,35 @@ export async function toggleSavedPaper(id: number): Promise<boolean | null> {
     return Boolean(data.saved);
   } catch { return null; }
 }
-export function setLocalBookmarks(ids: number[]) {
-  try { localStorage.setItem(BOOKMARK_KEY, JSON.stringify(ids)); } catch {}
+export function setLocalBookmarks(ids: number[], scope: BookmarkScope = null) {
+  try { localStorage.setItem(scoped(BOOKMARK_KEY, scope), JSON.stringify(ids)); } catch {}
+}
+/** Guest/legacy bookmarks waiting to merge up on first sign-in sync. */
+export function loadGuestBookmarks(): number[] { return loadBookmarks(null); }
+export function clearGuestBookmarks() {
+  try {
+    localStorage.removeItem(BOOKMARK_KEY);
+    localStorage.removeItem(PENDING_KEY);
+    localStorage.removeItem(SYNCED_KEY);
+  } catch {}
 }
 
 const PENDING_KEY = 'studenthub_bookmark_pending_v1';
 const SYNCED_KEY = 'studenthub_bookmark_synced_v1';
-export function loadPendingSaved(): PendingSaved {
-  const v = read<PendingSaved>(PENDING_KEY, {});
+export function loadPendingSaved(scope: BookmarkScope = null): PendingSaved {
+  const v = read<PendingSaved>(scoped(PENDING_KEY, scope), {});
   return v && typeof v === 'object' ? v : {};
 }
-export function setPendingSaved(id: number, on: boolean | null) {
-  const cur = loadPendingSaved();
+export function setPendingSaved(id: number, on: boolean | null, scope: BookmarkScope = null) {
+  const cur = loadPendingSaved(scope);
   if (on === null) delete cur[id]; else cur[id] = on;
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify(cur)); } catch {}
+  try { localStorage.setItem(scoped(PENDING_KEY, scope), JSON.stringify(cur)); } catch {}
 }
-export function hasSyncedBookmarks(): boolean {
-  try { return localStorage.getItem(SYNCED_KEY) === '1'; } catch { return false; }
+export function hasSyncedBookmarks(scope: BookmarkScope = null): boolean {
+  try { return localStorage.getItem(scoped(SYNCED_KEY, scope)) === '1'; } catch { return false; }
 }
-export function markBookmarksSynced() {
-  try { localStorage.setItem(SYNCED_KEY, '1'); } catch {}
+export function markBookmarksSynced(scope: BookmarkScope = null) {
+  try { localStorage.setItem(scoped(SYNCED_KEY, scope), '1'); } catch {}
 }
 /** Desired-state save (idempotent). Returns server state or null on failure. */
 export async function setSavedPaper(id: number, on: boolean): Promise<boolean | null> {
@@ -66,12 +87,12 @@ export async function setSavedPaper(id: number, on: boolean): Promise<boolean | 
   } catch { return null; }
 }
 /** Toggle locally, record pending desired state, sync it. Guest: local only. */
-export function applyBookmarkToggle(id: number, canSync: boolean): boolean {
-  const on = toggleBookmark(id);
-  if (canSync) {
-    setPendingSaved(id, on);
+export function applyBookmarkToggle(id: number, scope: BookmarkScope, currentlyOn?: boolean): boolean {
+  const on = toggleBookmark(id, scope, currentlyOn);
+  if (scope) {
+    setPendingSaved(id, on, scope);
     void setSavedPaper(id, on).then((result) => {
-      if (result === on && loadPendingSaved()[id] === on) setPendingSaved(id, null);
+      if (result === on && loadPendingSaved(scope)[id] === on) setPendingSaved(id, null, scope);
     });
   }
   return on;

@@ -1406,6 +1406,7 @@ export default function StudentHub({
           recent={recentPapers}
           isAdmin={isAdmin}
           canBookmark={Boolean(user)}
+          userId={user?.id ?? null}
           openCourse={openPaperCourse}
           onUploaded={() => {
             void fetchStudentHubPapers(myCourseCodesKey.split(','))
@@ -1497,7 +1498,7 @@ export default function StudentHub({
         />
       )}
       {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => selectTab('Tasks')} />}
-      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}
