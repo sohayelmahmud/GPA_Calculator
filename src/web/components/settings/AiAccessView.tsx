@@ -3,6 +3,7 @@ import { MCP_SCOPES, type McpScope } from '@shared/mcpScopes';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
+import OverlayPicker from '../shared/OverlayPicker';
 
 type Token = {
   id: string;
@@ -27,49 +28,60 @@ function formatDate(ms: number | null): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+type Area = { label: string; detail: string; read?: McpScope; write?: McpScope; cr?: boolean };
+const AREAS: Area[] = [
+  { label: 'Profile', detail: 'Name, roll, program, semester, section', read: 'profile:read' },
+  { label: 'Schedule', detail: 'Weekly classes and makeup classes', read: 'schedule:read' },
+  { label: 'Deadlines', detail: 'Section deadlines and submitted state', read: 'deadlines:read' },
+  { label: 'My tasks', detail: 'Study and Personal tasks', read: 'tasks:read', write: 'tasks:write' },
+  { label: 'Exams', detail: 'Exam datesheet for your section', read: 'exams:read' },
+  { label: 'GPA & courses', detail: 'Semesters, courses, marks, grade scale', read: 'gpa:read' },
+  { label: 'Past papers', detail: 'Paper list and your saved papers', read: 'papers:read' },
+  { label: 'CR: section deadlines', detail: 'Create, edit and delete deadlines for your section', write: 'cr:deadlines:write', cr: true },
+  { label: 'CR: makeup classes', detail: 'Create, edit and delete makeup classes', write: 'cr:makeup:write', cr: true },
+  { label: 'CR: timetable', detail: 'Create, edit and delete timetable slots', write: 'cr:timetable:write', cr: true },
+  { label: 'CR: exams', detail: 'Create, edit and delete exam entries', write: 'cr:exams:write', cr: true },
+];
+
 function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange: (next: McpScope[]) => void; showCr: boolean }) {
-  const toggle = (id: McpScope) =>
-    onChange(value.includes(id) ? value.filter((s) => s !== id) : [...value, id]);
-  const groups: Array<{ id: string; title: string }> = [
-    { id: 'read', title: 'Can read' },
-    { id: 'write', title: 'Can change' },
-    { id: 'cr', title: 'CR tools' },
-  ].filter((g) => g.id !== 'cr' || showCr);
+  const setLevel = (area: Area, level: string) => {
+    const own = [area.read, area.write].filter(Boolean) as McpScope[];
+    const rest = value.filter((s) => !own.includes(s));
+    if (level === 'read' && area.read) onChange([...rest, area.read]);
+    else if (level === 'write') onChange([...rest, ...(area.read ? [area.read] : []), ...(area.write ? [area.write] : [])]);
+    else onChange(rest);
+  };
+  const rows = (cr: boolean) => AREAS.filter((a) => Boolean(a.cr) === cr).map((area) => {
+    const level = area.write && value.includes(area.write) ? 'write' : area.read && value.includes(area.read) ? 'read' : 'none';
+    const options = [
+      { value: 'none', label: 'No access' },
+      ...(area.read ? [{ value: 'read', label: 'Read' }] : []),
+      ...(area.write ? [{ value: 'write', label: 'Read + Write' }] : []),
+    ];
+    return (
+      <div key={area.label} className="flex items-center gap-3 rounded-xl border border-[#e4e9f2] bg-white px-3 py-2">
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-[#172235]">{area.label}</span>
+          <span className="block text-xs text-[#667085]">{area.detail}</span>
+        </span>
+        <span className="w-[132px] shrink-0">
+          <OverlayPicker label={area.label} hideLabel value={level} placeholder="No access" options={options} onChange={(v) => setLevel(area, v)} />
+        </span>
+      </div>
+    );
+  });
   return (
     <div className="space-y-3">
-      {groups.map((group) => (
-        <fieldset key={group.id}>
-          <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">
-            {group.title}
-          </legend>
-          <div className="mt-1.5 space-y-1">
-            {MCP_SCOPES.filter((s) => s.group === group.id).map((scope) => {
-              const on = value.includes(scope.id);
-              return (
-                <button
-                  key={scope.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => toggle(scope.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition ${
-                    on ? 'border-[#16336d] bg-[#eef2fa]' : 'border-[#e4e9f2] bg-white'
-                  }`}
-                >
-                  <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                    on ? 'border-[#16336d] bg-[#16336d] text-white' : 'border-[#cbd5e1] text-transparent'
-                  }`}>
-                    <Icon name="check" className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-[#172235]">{scope.label}</span>
-                    <span className="block text-xs text-[#667085]">{scope.detail}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      <fieldset>
+        <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">Permissions</legend>
+        <div className="mt-1.5 space-y-1">{rows(false)}</div>
+      </fieldset>
+      {showCr && (
+        <fieldset>
+          <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">CR only</legend>
+          <div className="mt-1.5 space-y-1">{rows(true)}</div>
         </fieldset>
-      ))}
+      )}
     </div>
   );
 }
