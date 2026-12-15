@@ -447,3 +447,19 @@ html[data-mode="dark"] [class*="hover:bg-[#fef3f2]"]:hover { background-color: r
    was also caught by the pale bg-red-50 dark rule above and vanished). */
 .deadline-dot { background-color: #ef4444; }
 html[data-mode="dark"] .deadline-dot { background-color: #ff7a6b !important; }
+
+/* Inline field validation (themed, replaces native browser bubbles).
+   Red matches delete/danger; dark modes use brighter coral/red so the
+   error stays readable on Glass + Classic dark surfaces. */
+.field-error { color: #d92d20; }
+.field-invalid { border-color: #d92d20 !important; }
+.field-invalid:focus { border-color: #d92d20 !important; box-shadow: 0 0 0 1px #d92d20 !important; }
+html[data-mode="dark"] .field-error { color: #ff8a7a !important; }
+html[data-mode="dark"] .field-invalid { border-color: #ff7a6b !important; }
+html[data-mode="dark"] .field-invalid:focus { border-color: #ff7a6b !important; box-shadow: 0 0 0 1px #ff7a6b !important; }
+.char-counter-grey { color: #667085; }
+.char-counter-amber { color: #b54708; }
+.char-counter-red { color: #d92d20; }
+html[data-mode="dark"] .char-counter-grey { color: #9aa6b8 !important; }
+html[data-mode="dark"] .char-counter-amber { color: #fcd34d !important; }
+html[data-mode="dark"] .char-counter-red { color: #ff8a7a !important; }

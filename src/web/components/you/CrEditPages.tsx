@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { CharCounter } from '../shared/FieldError';
 import {
   createCrExam,
   createStudentHubTask,
@@ -546,6 +547,7 @@ export function CrMakeupPage(props: PageProps) {
             <label className={labelClass}>
               Note (optional)
               <textarea value={makeupDraft.note} onChange={(event) => setMakeupDraft({ ...makeupDraft, note: event.target.value })} placeholder="Anything students should know" rows={2} maxLength={300} className={`${inputClass} mt-1.5 resize-none`} />
+              <span className="mt-1 flex justify-end"><CharCounter length={makeupDraft.note.length} showAt={250} amberAt={285} max={300} /></span>
             </label>
             {clashWarning && (
               <p role="alert" className="rounded-md bg-amber-50 px-3 py-2.5 text-xs font-medium text-amber-800">{clashWarning}</p>

@@ -1,4 +1,6 @@
-import { useEffect, useState, useCallback, type FormEvent } from 'react';
+import { useEffect, useRef, useState, useCallback, type FormEvent } from 'react';
+import { emailError, firstErrorField, otpError, passwordError, type FieldErrors } from '@shared/fieldValidation';
+import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '@/components/shared/FieldError';
 import { Link } from 'react-router-dom';
 import { clearGuestData, hasGuestData, loadGuestData } from '@/hooks/useData';
 import TurnstileWidget from '@/components/shared/TurnstileWidget';
@@ -61,6 +63,10 @@ export default function Auth({ onAuthenticated }: Props) {
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const clearError = (field: string) => setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
+  const showErrors = (errors: FieldErrors, order: string[]) => { setFieldErrors(errors); if (firstErrorField(errors, order)) requestAnimationFrame(() => focusFirstInvalid(formRef.current)); return Boolean(firstErrorField(errors, order)); };
 
   const guestHasData = hasGuestData();
   const hasSiteKey = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
@@ -95,6 +101,7 @@ export default function Auth({ onAuthenticated }: Props) {
     setShowPassword(false);
     setShowConfirmPassword(false);
     setOtpSent(false);
+    setFieldErrors({});
     resetTurnstile();
   };
 
@@ -107,10 +114,7 @@ export default function Auth({ onAuthenticated }: Props) {
     setInfo('');
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) {
-      setError('Please enter your email address first.');
-      return;
-    }
+    if (showErrors({ email: emailError(email) }, ['email'])) return;
     if (hasSiteKey && !turnstileToken) {
       setError('Please wait for the security check to complete.');
       return;
@@ -151,10 +155,10 @@ export default function Auth({ onAuthenticated }: Props) {
 
     if (mode === 'login') {
       const cleanId = identifier.trim();
-      if (!cleanId || !password) {
-        setError('Please enter your email or roll number and password.');
-        return;
-      }
+      if (showErrors({
+        identifier: cleanId ? '' : 'Please enter your email or roll number.',
+        password: password ? '' : 'Please enter your password.',
+      }, ['identifier', 'password'])) return;
 
       setSubmitting(true);
       try {
@@ -181,28 +185,15 @@ export default function Auth({ onAuthenticated }: Props) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail) {
-      setError('Please enter your email address.');
-      return;
-    }
-    if (otp.trim().length !== 6) {
-      setError('Please enter the 6-digit verification code sent to your email.');
-      return;
-    }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
-    }
+    if (showErrors({
+      name: mode === 'register' && !name.trim() ? 'Please enter your full name.' : '',
+      email: emailError(email),
+      otp: otpError(otp),
+      password: passwordError(password),
+      confirmPassword: !confirmPassword ? 'Please confirm your password.' : password !== confirmPassword ? 'Passwords do not match.' : '',
+    }, ['name', 'email', 'otp', 'password', 'confirmPassword'])) return;
 
     if (mode === 'register') {
-      if (!name.trim()) {
-        setError('Please enter your full name.');
-        return;
-      }
 
       setSubmitting(true);
       try {
@@ -382,7 +373,7 @@ export default function Auth({ onAuthenticated }: Props) {
           </div>
         )}
 
-        <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+        <form ref={formRef} noValidate className="mt-5 space-y-4" onSubmit={handleSubmit}>
           <input
             type="text"
             name="company_url"
@@ -401,10 +392,12 @@ export default function Auth({ onAuthenticated }: Props) {
                   type="text"
                   value={identifier}
                   placeholder="you@example.com or SP26-BCS-114"
-                  onChange={(event) => handleIdentifierChange(event.target.value)}
-                  className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                  {...invalidProps('identifier', fieldErrors.identifier)}
+                  onChange={(event) => { handleIdentifierChange(event.target.value); clearError('identifier'); }}
+                  className={`mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.identifier ? invalidFieldClass : ''}`}
                   autoComplete="username"
                 />
+                <FieldError id="identifier-error" message={fieldErrors.identifier} />
               </label>
               <div>
                 <div className="flex items-center justify-between text-sm text-[#475467]">
@@ -422,10 +415,10 @@ export default function Auth({ onAuthenticated }: Props) {
                     id="login-password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
+                    {...invalidProps('password', fieldErrors.password)}
+                    onChange={(event) => { setPassword(event.target.value); clearError('password'); }}
                     maxLength={128}
-                    required
-                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                    className={`block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.password ? invalidFieldClass : ''}`}
                     autoComplete="current-password"
                   />
                   <button
@@ -437,6 +430,7 @@ export default function Auth({ onAuthenticated }: Props) {
                     <EyeIcon open={showPassword} />
                   </button>
                 </div>
+                <FieldError id="password-error" message={fieldErrors.password} />
               </div>
             </>
           ) : (
@@ -447,10 +441,12 @@ export default function Auth({ onAuthenticated }: Props) {
                   <input
                     type="text"
                     value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                    {...invalidProps('name', fieldErrors.name)}
+                    onChange={(event) => { setName(event.target.value); clearError('name'); }}
+                    className={`mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.name ? invalidFieldClass : ''}`}
                     autoComplete="name"
                   />
+                  <FieldError id="name-error" message={fieldErrors.name} />
                 </label>
               )}
 
@@ -462,15 +458,15 @@ export default function Auth({ onAuthenticated }: Props) {
                       type="email"
                       value={email}
                       placeholder="you@example.com"
-                      onChange={(event) => setEmail(event.target.value)}
-                      className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 text-sm focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                      {...invalidProps('email', fieldErrors.email)}
+                      onChange={(event) => { setEmail(event.target.value); clearError('email'); }}
+                      className={`block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 text-sm focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.email ? invalidFieldClass : ''}`}
                       autoComplete="email"
-                      required
                     />
                     <button
                       type="button"
                       onClick={handleSendOtp}
-                      disabled={sendingOtp || cooldown > 0 || !email.trim() || (hasSiteKey && !turnstileToken)}
+                      disabled={sendingOtp || cooldown > 0 || (hasSiteKey && !turnstileToken)}
                       className="shrink-0 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {sendingOtp
@@ -482,6 +478,7 @@ export default function Auth({ onAuthenticated }: Props) {
                             : 'Send OTP'}
                     </button>
                   </div>
+                  <FieldError id="email-error" message={fieldErrors.email} />
                 </label>
               </div>
 
@@ -495,10 +492,12 @@ export default function Auth({ onAuthenticated }: Props) {
                   maxLength={6}
                   value={otp}
                   placeholder="123456"
-                  onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 tracking-widest focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                  {...invalidProps('otp', fieldErrors.otp)}
+                  onChange={(event) => { setOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError('otp'); }}
+                  className={`mt-1 block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 tracking-widest focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.otp ? invalidFieldClass : ''}`}
                   autoComplete="one-time-code"
                 />
+                <FieldError id="otp-error" message={fieldErrors.otp} />
               </label>
 
               <div>
@@ -510,11 +509,10 @@ export default function Auth({ onAuthenticated }: Props) {
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    minLength={8}
+                    {...invalidProps('password', fieldErrors.password)}
+                    onChange={(event) => { setPassword(event.target.value); clearError('password'); }}
                     maxLength={128}
-                    required
-                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                    className={`block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.password ? invalidFieldClass : ''}`}
                     autoComplete="new-password"
                   />
                   <button
@@ -526,6 +524,7 @@ export default function Auth({ onAuthenticated }: Props) {
                     <EyeIcon open={showPassword} />
                   </button>
                 </div>
+                <FieldError id="password-error" message={fieldErrors.password} />
               </div>
 
               <div>
@@ -537,11 +536,10 @@ export default function Auth({ onAuthenticated }: Props) {
                     id="auth-confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
                     value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    minLength={8}
+                    {...invalidProps('confirmPassword', fieldErrors.confirmPassword)}
+                    onChange={(event) => { setConfirmPassword(event.target.value); clearError('confirmPassword'); }}
                     maxLength={128}
-                    required
-                    className="block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                    className={`block w-full rounded-md border border-[#e1e4df] px-3 py-2.5 pr-10 focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.confirmPassword ? invalidFieldClass : ''}`}
                     autoComplete="new-password"
                   />
                   <button
@@ -553,6 +551,7 @@ export default function Auth({ onAuthenticated }: Props) {
                     <EyeIcon open={showConfirmPassword} />
                   </button>
                 </div>
+                <FieldError id="confirmPassword-error" message={fieldErrors.confirmPassword} />
               </div>
             </>
           )}

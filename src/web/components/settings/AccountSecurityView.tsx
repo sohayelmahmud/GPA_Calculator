@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import type { AuthUser } from '@shared/types';
 import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import { BackButton, Card } from '../shared';
+import { emailError as validateEmail, firstErrorField, otpError, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
+import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -39,11 +41,15 @@ function PasswordField({
   value,
   onChange,
   autoComplete,
+  field,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   autoComplete: 'current-password' | 'new-password';
+  field?: string;
+  error?: string;
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -54,12 +60,11 @@ function PasswordField({
         <input
           type={visible ? 'text' : 'password'}
           autoComplete={autoComplete}
-          minLength={autoComplete === 'current-password' ? undefined : PASSWORD_MIN_LENGTH}
           maxLength={128}
-          required
           value={value}
+          {...(field ? invalidProps(field, error) : {})}
           onChange={(event) => onChange(event.target.value)}
-          className="block w-full rounded-md border border-[#e5e7eb] bg-white px-3 py-2 pr-10 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+          className={`block w-full rounded-md border border-[#e5e7eb] bg-white px-3 py-2 pr-10 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${error ? invalidFieldClass : ''}`}
         />
         <button
           type="button"
@@ -79,6 +84,7 @@ function PasswordField({
           )}
         </button>
       </span>
+      {field && <FieldError id={`${field}-error`} message={error} />}
     </label>
   );
 }
@@ -107,6 +113,14 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const emailInputRef = useRef<HTMLInputElement>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const clearError = (field: string) => setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
+  const showErrors = (errors: FieldErrors, order: string[], container?: HTMLElement | null) => {
+    setFieldErrors((prev) => ({ ...prev, ...errors }));
+    const first = firstErrorField(errors, order);
+    if (first) requestAnimationFrame(() => focusFirstInvalid(container ?? document.body));
+    return Boolean(first);
+  };
   const hasSiteKey = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
 
   useEffect(() => {
@@ -125,10 +139,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
     setNameMessage('');
     setNameError('');
     const trimmedName = name.trim();
-    if (!trimmedName) {
-      setNameError('Name cannot be empty.');
-      return;
-    }
+    if (showErrors({ name: trimmedName ? '' : 'Please enter your name.' }, ['name'], event.currentTarget)) return;
 
     setSavingName(true);
     try {
@@ -152,7 +163,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const sendEmailOtp = async () => {
     setEmailMessage('');
     setEmailError('');
-    if (!emailInputRef.current?.reportValidity()) return;
+    if (showErrors({ newEmail: validateEmail(newEmail) }, ['newEmail'], emailInputRef.current?.closest('form'))) return;
     if (hasSiteKey && !turnstileToken) {
       setEmailError('Complete the security check before requesting a code.');
       return;
@@ -191,10 +202,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       await sendEmailOtp();
       return;
     }
-    if (!/^\d{6}$/.test(emailOtp)) {
-      setEmailError('Enter the 6-digit verification code.');
-      return;
-    }
+    if (showErrors({ newEmail: validateEmail(newEmail), emailOtp: otpError(emailOtp) }, ['newEmail', 'emailOtp'], event.currentTarget)) return;
 
     setEmailBusy(true);
     try {
@@ -223,18 +231,11 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
     setPasswordMessage('');
     setPasswordError('');
 
-    if (newPassword.length < PASSWORD_MIN_LENGTH) {
-      setPasswordError(`Password must be at least ${PASSWORD_MIN_LENGTH} characters.`);
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
-      return;
-    }
-    if (user.hasPassword && !currentPassword) {
-      setPasswordError('Enter your current password.');
-      return;
-    }
+    if (showErrors({
+      currentPassword: user.hasPassword && !currentPassword ? 'Enter your current password.' : '',
+      newPassword: validatePassword(newPassword, PASSWORD_MIN_LENGTH),
+      confirmPassword: !confirmPassword ? 'Please confirm your new password.' : newPassword !== confirmPassword ? 'New password and confirmation do not match.' : '',
+    }, ['currentPassword', 'newPassword', 'confirmPassword'], event.currentTarget)) return;
 
     setPasswordBusy(true);
     try {
@@ -266,10 +267,10 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const deleteAccount = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setDeleteError('');
-    if (deleteConfirmation !== 'DELETE') {
-      setDeleteError('Type DELETE to confirm account removal.');
-      return;
-    }
+    if (showErrors({
+      deleteConfirmation: deleteConfirmation !== 'DELETE' ? 'Type DELETE to confirm account removal.' : '',
+      deletePassword: user.hasPassword && !currentPassword ? 'Enter your current password.' : '',
+    }, ['deleteConfirmation', 'deletePassword'], event.currentTarget)) return;
 
     setDeletingAccount(true);
     try {
@@ -301,23 +302,24 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       </header>
 
       <SettingsGroup label="PROFILE">
-        <form onSubmit={saveName} className="space-y-3">
+        <form noValidate onSubmit={saveName} className="space-y-3">
           <label className="block text-xs font-medium text-[#475467]">
             Full Name
             <input
               type="text"
-              required
               maxLength={100}
               value={name}
-              onChange={(event) => setName(event.target.value)}
-              className="mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+              {...invalidProps('name', fieldErrors.name)}
+              onChange={(event) => { setName(event.target.value); clearError('name'); }}
+              className={`mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.name ? invalidFieldClass : ''}`}
             />
+            <FieldError id="name-error" message={fieldErrors.name} />
           </label>
           {nameError && <p role="alert" className="text-xs text-red-700">{nameError}</p>}
           {nameMessage && <p role="status" className="text-xs text-emerald-700">{nameMessage}</p>}
           <button
             type="submit"
-            disabled={savingName || !nameChanged || !name.trim()}
+            disabled={savingName || !nameChanged}
             className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {savingName ? 'Saving…' : 'Save Name'}
@@ -336,22 +338,24 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             </span>
           )}
         </div>
-        <form onSubmit={(event) => void submitEmail(event)} className="mt-3 space-y-3">
+        <form noValidate onSubmit={(event) => void submitEmail(event)} className="mt-3 space-y-3">
           <label className="block text-xs font-medium text-[#475467]">
             New email address
             <input
               ref={emailInputRef}
               type="email"
-              required
               maxLength={254}
               value={newEmail}
+              {...invalidProps('newEmail', fieldErrors.newEmail)}
               onChange={(event) => {
                 setNewEmail(event.target.value);
+                clearError('newEmail');
                 setEmailCodeSent(false);
                 setEmailOtp('');
               }}
-              className="mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+              className={`mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.newEmail ? invalidFieldClass : ''}`}
             />
+            <FieldError id="newEmail-error" message={fieldErrors.newEmail} />
           </label>
           {emailCodeSent && (
             <label className="block text-xs font-medium text-[#475467]">
@@ -360,13 +364,13 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 type="text"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                pattern="[0-9]{6}"
                 maxLength={6}
-                required
                 value={emailOtp}
-                onChange={(event) => setEmailOtp(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                className="mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm tracking-widest text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d]"
+                {...invalidProps('emailOtp', fieldErrors.emailOtp)}
+                onChange={(event) => { setEmailOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError('emailOtp'); }}
+                className={`mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm tracking-widest text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.emailOtp ? invalidFieldClass : ''}`}
               />
+              <FieldError id="emailOtp-error" message={fieldErrors.emailOtp} />
             </label>
           )}
           {hasSiteKey && <TurnstileWidget key={widgetKey} onVerify={handleVerify} onExpire={handleExpire} />}
@@ -396,7 +400,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
               </button>
               <button
                 type="submit"
-                disabled={emailBusy || emailOtp.length !== 6}
+                disabled={emailBusy}
                 className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {emailBusy ? 'Please wait…' : 'Verify & Update Email'}
@@ -405,7 +409,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
           ) : (
             <button
               type="submit"
-              disabled={emailBusy || !newEmail.trim() || (hasSiteKey && !turnstileToken)}
+              disabled={emailBusy || (hasSiteKey && !turnstileToken)}
               className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {emailBusy ? 'Sending…' : 'Send OTP'}
@@ -420,32 +424,38 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             Your account uses Google Sign-In. Set a password below so you can also sign in with your email and password.
           </p>
         )}
-        <form onSubmit={(event) => void savePassword(event)} className="space-y-3">
+        <form noValidate onSubmit={(event) => void savePassword(event)} className="space-y-3">
           {user.hasPassword && (
             <PasswordField
               label="Current Password"
               autoComplete="current-password"
               value={currentPassword}
-              onChange={setCurrentPassword}
+              field="currentPassword"
+              error={fieldErrors.currentPassword}
+              onChange={(v) => { setCurrentPassword(v); clearError('currentPassword'); }}
             />
           )}
           <PasswordField
             label="New Password"
             autoComplete="new-password"
             value={newPassword}
-            onChange={setNewPassword}
+            field="newPassword"
+            error={fieldErrors.newPassword}
+            onChange={(v) => { setNewPassword(v); clearError('newPassword'); }}
           />
           <PasswordField
             label="Confirm New Password"
             autoComplete="new-password"
             value={confirmPassword}
-            onChange={setConfirmPassword}
+            field="confirmPassword"
+            error={fieldErrors.confirmPassword}
+            onChange={(v) => { setConfirmPassword(v); clearError('confirmPassword'); }}
           />
           {passwordError && <p role="alert" className="text-xs text-red-700">{passwordError}</p>}
           {passwordMessage && <p role="status" className="text-xs text-emerald-700">{passwordMessage}</p>}
           <button
             type="submit"
-            disabled={passwordBusy || !newPassword || !confirmPassword || (user.hasPassword && !currentPassword)}
+            disabled={passwordBusy}
             className="rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#102958] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {passwordBusy ? 'Saving…' : user.hasPassword ? 'Change Password' : 'Set Password'}
@@ -467,7 +477,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             Delete account
           </button>
         ) : (
-          <form onSubmit={(event) => void deleteAccount(event)} className="mt-3 space-y-3">
+          <form noValidate onSubmit={(event) => void deleteAccount(event)} className="mt-3 space-y-3">
             <p className="text-xs font-medium text-red-800">
               This action cannot be undone. Type DELETE to confirm.
             </p>
@@ -475,19 +485,22 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
               Confirmation
               <input
                 type="text"
-                required
                 autoComplete="off"
                 value={deleteConfirmation}
-                onChange={(event) => setDeleteConfirmation(event.target.value)}
-                className="mt-1 block w-full rounded-md border border-red-200 px-3 py-2 text-sm text-[#1d2939] focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500"
+                {...invalidProps('deleteConfirmation', fieldErrors.deleteConfirmation)}
+                onChange={(event) => { setDeleteConfirmation(event.target.value); clearError('deleteConfirmation'); }}
+                className={`mt-1 block w-full rounded-md border border-red-200 px-3 py-2 text-sm text-[#1d2939] focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 ${fieldErrors.deleteConfirmation ? invalidFieldClass : ''}`}
               />
+              <FieldError id="deleteConfirmation-error" message={fieldErrors.deleteConfirmation} />
             </label>
             {user.hasPassword && (
               <PasswordField
                 label="Current Password"
                 autoComplete="current-password"
                 value={currentPassword}
-                onChange={setCurrentPassword}
+                field="deletePassword"
+                error={fieldErrors.deletePassword}
+                onChange={(v) => { setCurrentPassword(v); clearError('deletePassword'); }}
               />
             )}
             {deleteError && <p role="alert" className="text-xs text-red-700">{deleteError}</p>}
@@ -506,7 +519,7 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
               </button>
               <button
                 type="submit"
-                disabled={deletingAccount || deleteConfirmation !== 'DELETE' || (user.hasPassword && !currentPassword)}
+                disabled={deletingAccount}
                 className="rounded-full bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {deletingAccount ? 'Deleting…' : 'Permanently delete account'}

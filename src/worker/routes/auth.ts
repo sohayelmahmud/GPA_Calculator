@@ -639,7 +639,16 @@ authRoutes.post('/api/contact', async (c) => {
     const body = await c.req.json().catch(() => null);
     const parsed = contactSchema.safeParse(body);
     if (!parsed.success) {
-        return c.json({ error: 'Please fill out all fields properly (message at least 5 characters).' }, 400);
+        // Field-specific error so the client can mark the exact field
+        // inline instead of one generic banner.
+        const issue = parsed.error.issues.find((i) => ['name', 'email', 'message'].includes(String(i.path[0])));
+        const field = issue ? String(issue.path[0]) : undefined;
+        const messages: Record<string, string> = {
+            name: 'Please enter your name.',
+            email: 'Enter a valid email, like name@example.com.',
+            message: 'Write at least 5 characters.',
+        };
+        return c.json({ error: field ? messages[field] : 'Please fill out all fields properly.', field }, 400);
     }
     if (parsed.data.company_url?.trim()) return c.json({ ok: true }, 201);
 

@@ -17,6 +17,7 @@ import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studen
 import VisibleCoursesPage from './VisibleCoursesPage';
 import OverlayPicker from '../shared/OverlayPicker';
 import ErrorBoundary from '../shared/ErrorBoundary';
+import { CharCounter } from '../shared/FieldError';
 
 function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -413,6 +414,7 @@ export default function YouTab({
             maxLength={500}
             className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm font-normal text-[#1d2939] outline-none focus:border-[#16336d]"
           />
+          <span className="mt-1 flex justify-end"><CharCounter length={crMessage.length} showAt={450} amberAt={480} max={500} /></span>
         </label>
 
         <p className="mt-5 text-sm font-semibold text-[#172235]">Proof you're the CR</p>

@@ -4,6 +4,8 @@ import { Link } from 'react-router-dom';
 import type { AppData } from '@shared/types';
 import type { AuthUser } from '@/pages/Auth';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
+import { firstErrorField, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
+import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
 
 interface Props {
   data: AppData;
@@ -35,6 +37,8 @@ export default function Profile({
   const [passwordError, setPasswordError] = useState('');
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const clearError = (field: string) => setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
 
   useEffect(() => {
     if (user) {
@@ -49,7 +53,8 @@ export default function Profile({
 
     const trimmed = nameInput.trim();
     if (!trimmed) {
-      setNameError('Name cannot be empty.');
+      setFieldErrors({ name: 'Please enter your name.' });
+      requestAnimationFrame(() => focusFirstInvalid(event.currentTarget));
       return;
     }
 
@@ -87,16 +92,14 @@ export default function Profile({
     setPasswordSaved(false);
     setPasswordError('');
 
-    if (!passwordForm.currentPassword || !passwordForm.newPassword || !passwordForm.confirmPassword) {
-      setPasswordError('Please complete all password fields.');
-      return;
-    }
-    if (passwordForm.newPassword.length < 8) {
-      setPasswordError('New password must be at least 8 characters.');
-      return;
-    }
-    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
+    const errors: FieldErrors = {
+      currentPassword: passwordForm.currentPassword ? '' : 'Enter your current password.',
+      newPassword: validatePassword(passwordForm.newPassword),
+      confirmPassword: !passwordForm.confirmPassword ? 'Please confirm your new password.' : passwordForm.newPassword !== passwordForm.confirmPassword ? 'New password and confirmation do not match.' : '',
+    };
+    setFieldErrors(errors);
+    if (firstErrorField(errors, ['currentPassword', 'newPassword', 'confirmPassword'])) {
+      requestAnimationFrame(() => focusFirstInvalid(event.currentTarget));
       return;
     }
 
@@ -219,15 +222,17 @@ export default function Profile({
               </div>
 
               {editingName ? (
-                <form onSubmit={handleNameSave} className="mt-2 space-y-2">
+                <form noValidate onSubmit={handleNameSave} className="mt-2 space-y-2">
                   <input
                     type="text"
                     value={nameInput}
                     maxLength={100}
-                    onChange={(e) => setNameInput(e.target.value)}
-                    className="block w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    {...invalidProps('name', fieldErrors.name)}
+                    onChange={(e) => { setNameInput(e.target.value); clearError('name'); }}
+                    className={`block w-full rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm font-medium text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 ${fieldErrors.name ? invalidFieldClass : ''}`}
                     autoFocus
                   />
+                  <FieldError id="name-error" message={fieldErrors.name} />
                   {nameError && <p className="text-xs text-red-600">{nameError}</p>}
                   <div className="flex items-center gap-2">
                     <button
@@ -274,43 +279,50 @@ export default function Profile({
                 <input
                   type="password"
                   value={passwordForm.currentPassword}
+                  {...invalidProps('currentPassword', fieldErrors.currentPassword)}
                   onChange={(event) => {
                     setPasswordForm((form) => ({ ...form, currentPassword: event.target.value }));
+                    clearError('currentPassword');
                     setPasswordSaved(false);
                   }}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className={`block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 ${fieldErrors.currentPassword ? invalidFieldClass : ''}`}
                   autoComplete="current-password"
                 />
+                <FieldError id="currentPassword-error" message={fieldErrors.currentPassword} />
               </label>
               <label className="space-y-1 text-sm text-gray-700">
                 <span>New Password</span>
                 <input
                   type="password"
                   value={passwordForm.newPassword}
+                  {...invalidProps('newPassword', fieldErrors.newPassword)}
                   onChange={(event) => {
                     setPasswordForm((form) => ({ ...form, newPassword: event.target.value }));
+                    clearError('newPassword');
                     setPasswordSaved(false);
                   }}
-                  minLength={8}
                   maxLength={128}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className={`block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 ${fieldErrors.newPassword ? invalidFieldClass : ''}`}
                   autoComplete="new-password"
                 />
+                <FieldError id="newPassword-error" message={fieldErrors.newPassword} />
               </label>
               <label className="space-y-1 text-sm text-gray-700">
                 <span>Confirm New Password</span>
                 <input
                   type="password"
                   value={passwordForm.confirmPassword}
+                  {...invalidProps('confirmPassword', fieldErrors.confirmPassword)}
                   onChange={(event) => {
                     setPasswordForm((form) => ({ ...form, confirmPassword: event.target.value }));
+                    clearError('confirmPassword');
                     setPasswordSaved(false);
                   }}
-                  minLength={8}
                   maxLength={128}
-                  className="block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  className={`block w-full rounded-md border border-gray-300 px-3 py-2 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 ${fieldErrors.confirmPassword ? invalidFieldClass : ''}`}
                   autoComplete="new-password"
                 />
+                <FieldError id="confirmPassword-error" message={fieldErrors.confirmPassword} />
               </label>
             </div>
             {passwordError && (
