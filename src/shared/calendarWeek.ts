@@ -36,3 +36,17 @@ export function snapDurationMs(distancePx: number, velocityPxPerMs: number): num
 }
 /** Track offset a snap settles at: 0 = back to the Monday-aligned centre week. */
 export const snapTargetOffset = (dir: -1 | 0 | 1, pageWidth: number) => (dir ? -dir * pageWidth : 0);
+
+/** Fixed weekday header letters, Monday first; these never scroll. */
+export const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
+/**
+ * Expanded calendar rows anchored on the strip's visible week: row 0 is
+ * exactly the strip week (stays in place), following rows unfold below.
+ */
+export const expandedWeeksOf = (monday: Date, rows = 6) =>
+  Array.from({ length: rows }, (_, i) => weekDaysOf(shiftWeek(monday, i)));
+/** Folded-card height: one row collapsed, all rows + footer expanded. */
+export function calendarFoldHeight(rowHeight: number, expanded: boolean, rows = 6, gap = 6, footer = 34): number {
+  if (rowHeight <= 0) return 0;
+  return expanded ? rows * rowHeight + (rows - 1) * gap + footer : rowHeight;
+}

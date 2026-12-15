@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
+import { WEEKDAY_LETTERS, calendarFoldHeight, expandedWeeksOf, clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
 
 test('mondayOfDate: Sunday belongs to week starting previous Monday', () => {
   assert.equal(dateKeyOf(mondayOfDate(new Date(2026, 11, 20))), '2026-12-14'); // Sun 20 Dec
@@ -64,4 +64,26 @@ test('snapTargetOffset: return-to-same-week settles at exactly 0 (Monday-aligned
   // Slow drag released mid-week must snap back to 0, never stay partial.
   assert.equal(snapTargetOffset(snapWeekDirection(140, 0, 346), 346), 0);
   assert.equal(snapTargetOffset(snapWeekDirection(-140, 0, 346), 346), 0);
+});
+
+test('fixed weekday letters are Monday-first and never part of scrolling cells', () => {
+  assert.deepEqual([...WEEKDAY_LETTERS], ['M', 'T', 'W', 'T', 'F', 'S', 'S']);
+});
+
+test('expanded weeks anchor on strip week, following Mondays unfold below', () => {
+  const monday = new Date(2026, 11, 28); // strip week Dec 28 - Jan 3
+  const weeks = expandedWeeksOf(monday);
+  assert.equal(weeks.length, 6);
+  assert.equal(dateKeyOf(weeks[0][0]), '2026-12-28'); // first row = strip week, stays
+  assert.equal(dateKeyOf(weeks[0][6]), '2027-01-03');
+  assert.equal(dateKeyOf(weeks[1][0]), '2027-01-04');
+  assert.equal(dateKeyOf(weeks[5][0]), '2027-02-01');
+  for (const week of weeks) assert.equal(week[0].getDay(), 1); // every row Monday start
+  assert.equal(inlineMonthLabel(weeks[0][4], weeks[0][0]), 'Jan');
+});
+
+test('fold height: one row collapsed, six rows + footer expanded', () => {
+  assert.equal(calendarFoldHeight(44, false), 44);
+  assert.equal(calendarFoldHeight(44, true), 6 * 44 + 5 * 6 + 34);
+  assert.equal(calendarFoldHeight(0, true), 0);
 });

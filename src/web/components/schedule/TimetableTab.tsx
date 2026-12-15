@@ -14,7 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
-import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
+import { WEEKDAY_LETTERS, calendarFoldHeight, clampDragOffset, expandedWeeksOf, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -25,8 +25,6 @@ function isValidWeekDay(day: string): boolean {
 const pad2 = (n: number) => String(n).padStart(2, '0');
 const dateKey = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 const parseKey = (key: string) => new Date(`${key}T12:00:00`);
-const addDays = (d: Date, days: number) => { const next = new Date(d); next.setDate(next.getDate() + days); return next; };
-const mondayOf = (d: Date) => addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -((d.getDay() + 6) % 7));
 const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 function timeInMinutes(value: string): number {
@@ -212,7 +210,10 @@ export default function TimetableTab({
 }) {
   const [selectedDate, setSelectedDate] = useState<string>(() => localDateString(new Date()));
   const [calendarExpanded, setCalendarExpanded] = useState(false);
-  const [viewMonth, setViewMonth] = useState<Date>(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  // Expanded grid stays mounted while folding shut so the extra weeks
+  // can fold away under the strip week instead of vanishing.
+  const [expandedMounted, setExpandedMounted] = useState(false);
+  const foldTimer = useRef<number | null>(null);
   const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(new Date()));
   const [stripWidth, setStripWidth] = useState(0);
   // Snap target offset after release; during the drag itself the track
@@ -246,14 +247,20 @@ export default function TimetableTab({
     ro.observe(el);
     setStripWidth(el.clientWidth);
     return () => ro.disconnect();
-  }, [calendarExpanded]);
+  }, []);
+
+  useEffect(() => () => {
+    if (foldTimer.current !== null) window.clearTimeout(foldTimer.current);
+    if (snapTimer.current !== null) window.clearTimeout(snapTimer.current);
+  }, []);
 
   const selected = parseKey(selectedDate);
   const selectedDay = WEEKDAY_SHORT[(selected.getDay() + 6) % 7];
   const todayKey = localDateString(new Date());
   const stripWeeks = [-1, 0, 1].map((w) => weekDaysOf(shiftWeek(visibleMonday, w)));
-  const monthGridStart = mondayOf(viewMonth);
-  const monthDays = Array.from({ length: 42 }, (_, i) => addDays(monthGridStart, i));
+  // Expanded rows start at the strip week itself, then unfold below it.
+  const expandedWeeks = expandedWeeksOf(visibleMonday);
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
   const deadlineDates = calendarDeadlineDates(deadlines);
   const examDates = new Set(exams.map((exam) => exam.date));
@@ -261,6 +268,9 @@ export default function TimetableTab({
   // One week page = strip width minus the 10px peek on each side, + 6px gap.
   const pageWidth = stripWidth ? stripWidth - 20 + 6 : 0;
   const baseX = stripWidth ? -pageWidth + 10 : 0;
+  // Square cells: row height = one cell width inside the 10px peek.
+  const rowHeight = stripWidth ? (stripWidth - 20 - 36) / 7 : 0;
+  const foldHeight = calendarFoldHeight(rowHeight, calendarExpanded);
   const pendingSnap = useRef<-1 | 0 | 1 | null>(null);
   // The drag mutates the track transform directly on the DOM node, so
   // React's style diff cannot be trusted to put it back: when a snap
@@ -303,10 +313,42 @@ export default function TimetableTab({
   const selectDate = (date: Date) => {
     cancelSnap();
     setSelectedDate(dateKey(date));
-    setVisibleMonday(mondayOfDate(date));
-    setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    // While unfolded, picking a date must not re-anchor the grid under
+    // the finger; the strip syncs to the picked week when it folds shut.
+    if (!expandedMounted) setVisibleMonday(mondayOfDate(date));
   };
-  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const collapseCalendar = (syncMonday: Date) => {
+    cancelSnap();
+    if (foldTimer.current !== null) window.clearTimeout(foldTimer.current);
+    setCalendarExpanded(false);
+    const finish = () => {
+      foldTimer.current = null;
+      setExpandedMounted(false);
+      setVisibleMonday(syncMonday);
+    };
+    if (reducedMotion) finish();
+    else foldTimer.current = window.setTimeout(finish, 400);
+  };
+  const toggleCalendar = () => {
+    cancelSnap();
+    const wasFoldingShut = foldTimer.current !== null;
+    if (foldTimer.current !== null) { window.clearTimeout(foldTimer.current); foldTimer.current = null; }
+    if (calendarExpanded) { collapseCalendar(mondayOfDate(selected)); return; }
+    if (expandedMounted && wasFoldingShut) { setCalendarExpanded(true); return; } // re-open mid-fold
+    if (expandedMounted) { collapseCalendar(mondayOfDate(selected)); return; } // tapped again mid-unfold
+    // Mount folded first, then unfold next frame so height animates
+    // from the single strip row instead of jumping to full height.
+    setExpandedMounted(true);
+    if (reducedMotion) setCalendarExpanded(true);
+    else requestAnimationFrame(() => requestAnimationFrame(() => setCalendarExpanded(true)));
+  };
+  const goToday = () => {
+    const now = new Date();
+    cancelSnap();
+    setSelectedDate(dateKey(now));
+    if (expandedMounted) collapseCalendar(mondayOfDate(now));
+    else setVisibleMonday(mondayOfDate(now));
+  };
   const finishSwipe = (dx: number, velocity: number) => {
     const dir = snapWeekDirection(dx, velocity, pageWidth);
     const target = snapTargetOffset(dir, pageWidth);
@@ -402,6 +444,39 @@ export default function TimetableTab({
     }
   };
 
+
+  // One date cell shared by strip and unfolded rows, so the strip week
+  // and the first unfolded row are pixel-identical (no jump on expand).
+  // Weekday letters live in the fixed header above, never in the cell.
+  const renderDateCell = (date: Date, monday: Date, tabIndex = 0) => {
+    const key = dateKey(date);
+    const isSelected = key === selectedDate;
+    const monthLabel = inlineMonthLabel(date, monday);
+    return (
+      <button
+        key={key}
+        type="button"
+        tabIndex={tabIndex}
+        aria-pressed={isSelected}
+        aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+        onClick={() => { if (!suppressClick.current) selectDate(date); }}
+        style={{ minHeight: 0 }}
+        className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] border transition ${isSelected
+          ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
+          : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
+      >
+        <span className="h-[9px] text-[8px] font-extrabold leading-none text-[#d92d20]">{monthLabel ?? '\u00a0'}</span>
+        <span className="mt-0.5 text-[13px] font-bold leading-none">{date.getDate()}</span>
+        <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
+          {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
+          {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
+          {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
+          {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
+        </span>
+      </button>
+    );
+  };
+
   return (
     <>
       <header className="mb-4">
@@ -440,11 +515,11 @@ export default function TimetableTab({
               type="button"
               aria-expanded={calendarExpanded}
               aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
-              onClick={() => { if (!calendarExpanded) setViewMonth(headerMonthOf(visibleMonday)); setCalendarExpanded((v) => !v); }}
+              onClick={toggleCalendar}
               className="-ml-2 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
               style={{ minHeight: 0 }}
             >
-              {(calendarExpanded ? viewMonth : headerMonthOf(visibleMonday)).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+              {headerMonthOf(visibleMonday).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
                 <path d="M12 16.5 4.5 8h15L12 16.5Z" />
               </svg>
@@ -454,7 +529,7 @@ export default function TimetableTab({
                 type="button"
                 aria-label="Back to today"
                 title="Back to today"
-                onClick={() => selectDate(new Date())}
+                onClick={goToday}
                 className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#d92d20] transition hover:bg-[#fef3f2] active:scale-95"
                 style={{ minHeight: 0 }}
               >
@@ -651,160 +726,133 @@ export default function TimetableTab({
         </Card>
       )}
 
-      {calendarExpanded ? (
-        <div className="mb-4 rounded-2xl border border-[#e6e8e3] bg-white p-3">
-          <div className="flex items-center justify-between">
-            <button type="button" aria-label="Previous month" onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>‹</button>
-            <p className="text-sm font-bold text-[#172235]">{viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
-            <button type="button" aria-label="Next month" onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1))} className="rounded-full px-3 py-1 font-bold text-[#16336d]" style={{ minHeight: 0 }}>›</button>
-          </div>
-          <div className="mt-2 grid grid-cols-7 text-center text-[10px] font-extrabold uppercase text-[#98a2b3]">
-            {WEEKDAY_SHORT.map((day) => <span key={day}>{day}</span>)}
-          </div>
-          <div className="mt-1 grid grid-cols-7 gap-1">
-            {monthDays.map((date) => {
-              const key = dateKey(date);
-              const isSelected = key === selectedDate;
-              const inMonth = date.getMonth() === viewMonth.getMonth();
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={isSelected}
-                  aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-                  onClick={() => selectDate(date)}
-                  className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] text-sm font-semibold leading-none ${isSelected ? 'bg-[#16336d] text-white' : inMonth ? 'text-[#172235]' : 'text-[#c4cbd6]'} ${key === todayKey && !isSelected ? 'ring-1 ring-[#16336d]' : ''}`}
-                  style={{ minHeight: 0 }}
-                >
-                  {date.getDate()}
-                  <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
-                    {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
-                    {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
-                    {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-2 flex flex-wrap gap-3 text-[10px] font-semibold text-[#667085]">
-            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />Exam</span>
-            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full deadline-dot" />Deadline</span>
-            <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />Makeup</span>
-          </p>
+      <div ref={stripRef} className="mb-4">
+        {/* Fixed weekday letters: never move, dates scroll under them. */}
+        <div aria-hidden="true" className="mb-1 grid grid-cols-7 gap-1.5 px-[10px] text-center text-[10px] font-extrabold text-[#98a2b3]">
+          {WEEKDAY_LETTERS.map((letter, i) => <span key={i}>{letter}</span>)}
         </div>
-      ) : (
+        {/* Folded card: height grows from the strip row, following
+            weeks unfold below the first; collapse folds them away. */}
         <div
-          ref={stripRef}
-          className="mb-4 select-none overflow-hidden"
-          style={{ touchAction: 'pan-y' }}
-          onPointerDown={(e) => {
-            if (drag.current) return;
-            // Rapid flicks: settle any in-flight snap instantly
-            // (Monday-aligned) instead of swallowing this touch.
-            if (pendingSnap.current !== null) commitSnap();
-            drag.current = {
-              pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
-              lastX: e.clientX, lastT: e.timeStamp, velocity: 0, dx: 0, locked: false,
-            };
-            suppressClick.current = false;
-          }}
-          onPointerMove={(e) => {
-            const d = drag.current;
-            if (!d || e.pointerId !== d.pointerId) return;
-            const rawDx = e.clientX - d.startX;
-            const dy = e.clientY - d.startY;
-            if (!d.locked) {
-              // Vertical intent wins: hand the gesture back to page scroll.
-              if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(rawDx)) { drag.current = null; return; }
-              if (Math.abs(rawDx) <= 4) return;
-              d.locked = true;
-              suppressClick.current = true;
-              // Capture only once it is clearly a drag, so plain taps
-              // still reach the date buttons' click handlers.
-              try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
-            }
-            const dt = e.timeStamp - d.lastT;
-            if (dt > 0) {
-              const instant = (e.clientX - d.lastX) / dt;
-              d.velocity = d.velocity * 0.5 + instant * 0.5;
-              d.lastX = e.clientX;
-              d.lastT = e.timeStamp;
-            }
-            d.dx = clampDragOffset(rawDx, pageWidth);
-            // 1:1 with the finger, straight on the DOM node: no React
-            // re-render per move, no transition lagging behind.
-            if (trackRef.current) {
-              trackRef.current.style.transition = 'none';
-              trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
-            }
-          }}
-          onPointerUp={(e) => {
-            const d = drag.current;
-            if (!d || e.pointerId !== d.pointerId) return;
-            drag.current = null;
-            if (!d.locked) return; // plain tap: button click selects the date
-            // Include the final segment up to the release point.
-            const dt = e.timeStamp - d.lastT;
-            if (dt > 0 && dt <= 80) d.velocity = d.velocity * 0.5 + ((e.clientX - d.lastX) / dt) * 0.5;
-            d.dx = clampDragOffset(e.clientX - d.startX, pageWidth);
-            if (trackRef.current) trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
-            // Finger held still before release: momentum has died.
-            const velocity = dt > 80 ? 0 : d.velocity;
-            finishSwipe(d.dx, velocity);
-          }}
-          onPointerCancel={(e) => {
-            const d = drag.current;
-            if (!d || e.pointerId !== d.pointerId) return;
-            drag.current = null;
-            if (d.locked) finishSwipe(d.dx, 0);
+          className="overflow-hidden"
+          style={{
+            height: stripWidth ? foldHeight : undefined,
+            transition: reducedMotion ? 'none' : 'height 380ms cubic-bezier(0.22,1,0.36,1)',
           }}
         >
-          <div
-            ref={trackRef}
-            className="flex"
-            onTransitionEnd={(e) => { if (e.propertyName === 'transform') commitSnap(); }}
-            style={{
-              gap: 6,
-              willChange: 'transform',
-              transform: `translateX(${baseX + snapOffset}px)`,
-              transition: snapMs ? `transform ${snapMs}ms cubic-bezier(0.22,1,0.36,1)` : 'none',
-            }}
-          >
-            {stripWeeks.map((days, wi) => (
-              <div key={dateKey(days[0])} className="grid shrink-0 grid-cols-7 gap-1.5" style={{ width: stripWidth ? stripWidth - 20 : '100%' }} aria-hidden={wi !== 1}>
-                {days.map((date, index) => {
-                  const key = dateKey(date);
-                  const isSelected = key === selectedDate;
-                  const monthLabel = inlineMonthLabel(date, days[0]);
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      tabIndex={wi === 1 ? 0 : -1}
-                      aria-pressed={isSelected}
-                      aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-                      onClick={() => { if (!suppressClick.current) selectDate(date); }}
-                      style={{ minHeight: 0 }}
-                      className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] border transition ${isSelected
-                        ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
-                        : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
-                    >
-                      <span className={`text-[9px] leading-none ${monthLabel ? 'font-extrabold text-[#d92d20]' : `font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}`}>{monthLabel ?? WEEKDAY_SHORT[index]}</span>
-                      <span className="mt-0.5 text-[13px] font-bold leading-none">{date.getDate()}</span>
-                      <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
-                        {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
-                        {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
-                        {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
-                        {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
-                      </span>
-                    </button>
-                  );
-                })}
+          {expandedMounted ? (
+            <div className={`px-[10px] ${calendarExpanded ? '' : 'pointer-events-none'}`}>
+              <div className="space-y-1.5">
+                {expandedWeeks.map((days, row) => (
+                  <div
+                    key={dateKey(days[0])}
+                    className={`grid grid-cols-7 gap-1.5 transition duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
+                    style={{ transitionDelay: reducedMotion ? '0ms' : `${calendarExpanded ? row * 35 : (expandedWeeks.length - 1 - row) * 25}ms` }}
+                  >
+                    {days.map((date) => renderDateCell(date, days[0]))}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+              <div className={`mt-2 flex h-[26px] items-center justify-between transition-opacity duration-300 ${calendarExpanded ? 'opacity-100' : 'opacity-0'}`}>
+                <p className="flex flex-wrap gap-3 text-[10px] font-semibold text-[#667085]">
+                  <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />Exam</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full deadline-dot" />Deadline</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />Makeup</span>
+                </p>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" aria-label="Earlier weeks" onClick={() => setVisibleMonday((m) => shiftWeek(m, -4))} className="rounded-full border border-[#dce4f2] bg-white px-2.5 py-1 text-[10px] font-bold text-[#16336d]" style={{ minHeight: 0 }}>‹ Earlier</button>
+                  <button type="button" aria-label="Later weeks" onClick={() => setVisibleMonday((m) => shiftWeek(m, 4))} className="rounded-full border border-[#dce4f2] bg-white px-2.5 py-1 text-[10px] font-bold text-[#16336d]" style={{ minHeight: 0 }}>Later ›</button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="select-none overflow-hidden"
+              style={{ touchAction: 'pan-y' }}
+        onPointerDown={(e) => {
+          if (drag.current) return;
+          // Rapid flicks: settle any in-flight snap instantly
+          // (Monday-aligned) instead of swallowing this touch.
+          if (pendingSnap.current !== null) commitSnap();
+          drag.current = {
+            pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
+            lastX: e.clientX, lastT: e.timeStamp, velocity: 0, dx: 0, locked: false,
+          };
+          suppressClick.current = false;
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || e.pointerId !== d.pointerId) return;
+          const rawDx = e.clientX - d.startX;
+          const dy = e.clientY - d.startY;
+          if (!d.locked) {
+            // Vertical intent wins: hand the gesture back to page scroll.
+            if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(rawDx)) { drag.current = null; return; }
+            if (Math.abs(rawDx) <= 4) return;
+            d.locked = true;
+            suppressClick.current = true;
+            // Capture only once it is clearly a drag, so plain taps
+            // still reach the date buttons' click handlers.
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* older browsers */ }
+          }
+          const dt = e.timeStamp - d.lastT;
+          if (dt > 0) {
+            const instant = (e.clientX - d.lastX) / dt;
+            d.velocity = d.velocity * 0.5 + instant * 0.5;
+            d.lastX = e.clientX;
+            d.lastT = e.timeStamp;
+          }
+          d.dx = clampDragOffset(rawDx, pageWidth);
+          // 1:1 with the finger, straight on the DOM node: no React
+          // re-render per move, no transition lagging behind.
+          if (trackRef.current) {
+            trackRef.current.style.transition = 'none';
+            trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
+          }
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current;
+          if (!d || e.pointerId !== d.pointerId) return;
+          drag.current = null;
+          if (!d.locked) return; // plain tap: button click selects the date
+          // Include the final segment up to the release point.
+          const dt = e.timeStamp - d.lastT;
+          if (dt > 0 && dt <= 80) d.velocity = d.velocity * 0.5 + ((e.clientX - d.lastX) / dt) * 0.5;
+          d.dx = clampDragOffset(e.clientX - d.startX, pageWidth);
+          if (trackRef.current) trackRef.current.style.transform = `translateX(${baseX + d.dx}px)`;
+          // Finger held still before release: momentum has died.
+          const velocity = dt > 80 ? 0 : d.velocity;
+          finishSwipe(d.dx, velocity);
+        }}
+        onPointerCancel={(e) => {
+          const d = drag.current;
+          if (!d || e.pointerId !== d.pointerId) return;
+          drag.current = null;
+          if (d.locked) finishSwipe(d.dx, 0);
+        }}
+
+            >
+              <div
+                ref={trackRef}
+                className="flex"
+                onTransitionEnd={(e) => { if (e.propertyName === 'transform') commitSnap(); }}
+                style={{
+                  gap: 6,
+                  willChange: 'transform',
+                  transform: `translateX(${baseX + snapOffset}px)`,
+                  transition: snapMs ? `transform ${snapMs}ms cubic-bezier(0.22,1,0.36,1)` : 'none',
+                }}
+              >
+                {stripWeeks.map((days, wi) => (
+                  <div key={dateKey(days[0])} className="grid shrink-0 grid-cols-7 gap-1.5" style={{ width: stripWidth ? stripWidth - 20 : '100%' }} aria-hidden={wi !== 1}>
+                    {days.map((date) => renderDateCell(date, days[0], wi === 1 ? 0 : -1))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-      )}
+      </div>
 
       {scheduleLoading ? (
         <Skeleton rows={4} />
