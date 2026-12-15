@@ -126,6 +126,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState('');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showCr, setShowCr] = useState(false);
 
@@ -191,6 +192,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     );
     setSelectedId(token.id);
     setEditing(false);
+    setActivityOpen(false);
     fetchActivity(token.id);
   };
 
@@ -364,8 +366,18 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
           )}
         </section>
 
-        <section className="space-y-2">
-          <h2 className="px-1 text-sm font-semibold text-[#172235]">Activity</h2>
+        <section className="space-y-2 border-t border-[#e4e9f2] pt-3">
+          <button
+            type="button"
+            aria-expanded={activityOpen}
+            className="flex w-full items-center justify-between px-1 text-sm font-semibold text-[#172235]"
+            style={{ minHeight: 0 }}
+            onClick={() => setActivityOpen(!activityOpen)}
+          >
+            <span>Activity{activity.length ? ` (${activity.length})` : ''}</span>
+            <span className="text-[#667085]">{activityOpen ? '▾' : '▸'}</span>
+          </button>
+          {activityOpen && (
           <div className="overflow-hidden rounded-xl border border-[#e4e9f2] bg-white text-sm">
             {activityLoading ? (
               <p className="px-3.5 py-3 text-[#667085]">Loading…</p>
@@ -384,6 +396,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
               <p className="px-3.5 py-3 text-[#667085]">No activity yet. Tool calls with this token will appear here.</p>
             )}
           </div>
+          )}
         </section>
 
         {!dead && (
