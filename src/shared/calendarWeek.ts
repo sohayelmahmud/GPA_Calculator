@@ -40,13 +40,19 @@ export const snapTargetOffset = (dir: -1 | 0 | 1, pageWidth: number) => (dir ? -
 /** Fixed weekday header letters, Monday first; these never scroll. */
 export const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'] as const;
 /**
+ * Total rows when the calendar is expanded: the strip week plus the
+ * weeks unfolding below it. Change this one number (e.g. to 4) to
+ * make the expanded calendar shorter or taller.
+ */
+export const EXPANDED_CALENDAR_ROWS = 5;
+/**
  * Expanded calendar rows anchored on the strip's visible week: row 0 is
  * exactly the strip week (stays in place), following rows unfold below.
  */
-export const expandedWeeksOf = (monday: Date, rows = 6) =>
+export const expandedWeeksOf = (monday: Date, rows = EXPANDED_CALENDAR_ROWS) =>
   Array.from({ length: rows }, (_, i) => weekDaysOf(shiftWeek(monday, i)));
 /** Folded-card height: one row collapsed, all rows + footer expanded. */
-export function calendarFoldHeight(rowHeight: number, expanded: boolean, rows = 6, gap = 6, footer = 34): number {
+export function calendarFoldHeight(rowHeight: number, expanded: boolean, rows = EXPANDED_CALENDAR_ROWS, gap = 6, footer = 34): number {
   if (rowHeight <= 0) return 0;
   return expanded ? rows * rowHeight + (rows - 1) * gap + footer : rowHeight;
 }
