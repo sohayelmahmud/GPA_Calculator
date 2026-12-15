@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { MCP_SCOPES, type McpScope } from '@shared/mcpScopes';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import { fetchCrStatus } from '../../lib/studentHubApi';
 
 type Token = {
   id: string;
@@ -26,14 +27,14 @@ function formatDate(ms: number | null): string {
   return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function ScopePicker({ value, onChange }: { value: McpScope[]; onChange: (next: McpScope[]) => void }) {
+function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange: (next: McpScope[]) => void; showCr: boolean }) {
   const toggle = (id: McpScope) =>
     onChange(value.includes(id) ? value.filter((s) => s !== id) : [...value, id]);
   const groups: Array<{ id: string; title: string }> = [
     { id: 'read', title: 'Can read' },
     { id: 'write', title: 'Can change' },
-    { id: 'cr', title: 'CR tools (only works if you are the CR)' },
-  ];
+    { id: 'cr', title: 'CR tools' },
+  ].filter((g) => g.id !== 'cr' || showCr);
   return (
     <div className="space-y-3">
       {groups.map((group) => (
@@ -86,6 +87,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editScopes, setEditScopes] = useState<McpScope[]>([]);
   const [busy, setBusy] = useState(false);
+  const [showCr, setShowCr] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -102,6 +104,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void fetchCrStatus()
+      .then((st) => setShowCr(st.isOwner || st.crSections.length > 0))
+      .catch(() => setShowCr(false));
+  }, []);
 
   const create = async () => {
     if (!name.trim()) { setError('Give the token a name first.'); return; }
@@ -110,7 +117,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       const res = await fetch('/api/user/mcp-tokens', {
         method: 'POST', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name.trim(), scopes, expiryDays }),
+        body: JSON.stringify({ name: name.trim(), scopes: showCr ? scopes : scopes.filter((x) => !x.startsWith('cr:')), expiryDays }),
       });
       const data = await res.json().catch(() => ({})) as any;
       if (!res.ok) throw new Error(data.error ?? 'Could not create the token.');
@@ -133,7 +140,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       const res = await fetch(`/api/user/mcp-tokens/${token.id}`, {
         method: 'PUT', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scopes: editScopes }),
+        body: JSON.stringify({ scopes: showCr ? editScopes : editScopes.filter((x) => !x.startsWith('cr:')) }),
       });
       if (!res.ok) throw new Error('save failed');
       setEditingId(null);
@@ -254,7 +261,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
                 </div>
                 {editingId === token.id && !dead && (
                   <div className="mt-3 space-y-3 border-t border-[#e4e9f2] pt-3">
-                    <ScopePicker value={editScopes} onChange={setEditScopes} />
+                    <ScopePicker value={editScopes} onChange={setEditScopes} showCr={showCr} />
                     <button
                       type="button"
                       disabled={busy}
@@ -287,7 +294,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
               className="mt-1 w-full rounded-xl border border-[#d8dde3] bg-white px-3 py-2.5 text-sm text-[#172235]"
             />
           </label>
-          <ScopePicker value={scopes} onChange={setScopes} />
+          <ScopePicker value={scopes} onChange={setScopes} showCr={showCr} />
           <label className="block">
             <span className="text-xs font-semibold text-[#667085]">Expires</span>
             <span className="mt-1.5 flex flex-wrap gap-1.5">
