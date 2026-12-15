@@ -48,8 +48,13 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   return (
     <div className="relative overflow-hidden px-3 py-2.5"
       style={{
-        backgroundColor: mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
-        borderLeft: priority ? `4px solid ${priority.color}` : '4px solid transparent',
+        // Done: background itself fades (grey wash + weaker tag tint)
+        // so scrimming separates done from pending at a glance, in
+        // every theme/mode. Pending keeps the full tag tint.
+        backgroundColor: task.done
+          ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 5%, rgba(128,128,128,0.16))`
+          : mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
+        borderLeft: priority ? `4px solid ${task.done ? `color-mix(in srgb, ${priority.color} 35%, transparent)` : priority.color}` : '4px solid transparent',
         borderRadius: GROUP_RADIUS[position],
       }}>
       {/* Top line: course (or title when no course) left, then chip
@@ -57,12 +62,12 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           never pushed down. Edit/delete sit beside them on this line. */}
       <span className="flex items-center gap-2">
         {courseName
-          ? <span className="min-w-0 flex-1 break-words text-xs font-bold" style={{ color: '#d97706' }}>{courseName}</span>
+          ? <span className={`min-w-0 flex-1 break-words text-xs font-bold ${task.done ? 'opacity-55' : ''}`} style={{ color: '#d97706' }}>{courseName}</span>
           : <span className={`min-w-0 flex-1 break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>}
         {onEdit && <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="shrink-0 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>}
         {onDelete && <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="shrink-0 rounded-full px-1 text-red-600" style={{ minHeight: 0 }}><Icon name="close" className="h-4 w-4" /></button>}
         {tagChip && (
-          <span className="shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider"
+          <span className={`shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider ${task.done ? 'opacity-55' : ''}`}
             style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: mainTag?.color ?? '#9c3b2e' }}>
             {tagChip}
           </span>
@@ -75,7 +80,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         )}
       </span>
       {courseName && <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>}
-      <span className="block break-words text-xs text-[#667085]">{formatTaskWhen(task)}</span>
+      <span className={`block break-words text-xs text-[#667085] ${task.done ? 'opacity-60' : ''}`}>{formatTaskWhen(task)}</span>
     </div>
   );
 }
