@@ -9,9 +9,10 @@ import ContactView from './ContactView';
 import GradeScaleView from './GradeScaleView';
 import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
+import AboutView, { WhatsNewView } from './AboutView';
 import { loadMode, loadTheme, spreadMode, spreadTheme, THEME_CHANGE_EVENT, type AppMode, type AppTheme } from '@/lib/theme';
 
-export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy';
+export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'about' | 'whatsNew';
 
 type SettingsRowProps = {
   icon: string;
@@ -174,6 +175,20 @@ export default function SettingsMenu({
   if (page === 'terms') {
     return <TermsView onBack={goBackToMenu} onContact={() => openPage('contact')} />;
   }
+  if (page === 'about') {
+    return (
+      <AboutView
+        onBack={goBackToMenu}
+        onContact={() => openPage('contact')}
+        onTerms={() => openPage('terms')}
+        onPrivacy={() => openPage('privacy')}
+        onWhatsNew={() => openPage('whatsNew')}
+      />
+    );
+  }
+  if (page === 'whatsNew') {
+    return <WhatsNewView onBack={goBackToMenu} />;
+  }
   if (page === 'privacy') {
     return (
       <PrivacyView
@@ -270,6 +285,21 @@ export default function SettingsMenu({
             <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
           </Link>
         )}
+      </SettingsSection>
+
+      <SettingsSection title="ABOUT">
+        <SettingsRow
+          icon="info"
+          title="About StudentHub"
+          detail="Version, features, beta and open source"
+          onClick={() => openPage('about')}
+        />
+        <SettingsRow
+          icon="sparkles"
+          title="What's new"
+          detail="Latest changes in this version"
+          onClick={() => openPage('whatsNew')}
+        />
       </SettingsSection>
 
       <SettingsSection title="SUPPORT & LEGAL">
