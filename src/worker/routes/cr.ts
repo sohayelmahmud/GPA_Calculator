@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../types';
-import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr';
-import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
-import { searchCourses, type SearchableCourse } from '../../shared/courseSearch';
+import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
+import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
