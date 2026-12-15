@@ -13,7 +13,7 @@ import { searchCourses } from '@shared/courseSearch';
 import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
-import { deadlineTag, isPastDeadlineDate } from '@shared/deadlines';
+import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
 import { headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, swipeDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -245,7 +245,8 @@ export default function TimetableTab({
   const stripWeeks = [-1, 0, 1].map((w) => weekDaysOf(shiftWeek(visibleMonday, w)));
   const monthGridStart = mondayOf(viewMonth);
   const monthDays = Array.from({ length: 42 }, (_, i) => addDays(monthGridStart, i));
-  const deadlineDates = new Set(deadlines.filter((d) => !isPastDeadlineDate(d.dueAt)).map((d) => dateKey(new Date(d.dueAt))));
+  // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
+  const deadlineDates = calendarDeadlineDates(deadlines);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   const selectDate = (date: Date) => {
@@ -264,10 +265,10 @@ export default function TimetableTab({
   };
   const selectedExams = exams.filter((exam) => exam.date === selectedDate)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
-  // Past deadlines leave student views; CR list keeps them greyed.
-  const selectedDeadlines = deadlines
-    .filter((deadline) => dateKey(new Date(deadline.dueAt)) === selectedDate && !isPastDeadlineDate(deadline.dueAt))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  // Past days keep their deadlines on Calendar (faded below, toggle
+  // still works); Home Next 24/Upcoming never shows past ones.
+  const selectedDeadlines = calendarDeadlinesOnDate(deadlines, selectedDate);
+  const selectedIsPast = selectedDate < todayKey;
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
     .map((makeup) => ({
@@ -783,14 +784,15 @@ export default function TimetableTab({
             {selectedDeadlines.length ? (
               <div className="flex flex-col gap-[3px]">
                 {selectedDeadlines.map((deadline, index) => (
+                  <div key={deadline.id} className={selectedIsPast ? 'opacity-60' : undefined}>
                   <TaskEntry
-                    key={deadline.id}
                     task={deadline}
                     courses={courses}
                     onToggle={onToggleDeadline}
                     position={taskGroupPosition(index, selectedDeadlines.length)}
                     tagChip={deadlineTag(deadline)}
                   />
+                  </div>
                 ))}
               </div>
             ) : (

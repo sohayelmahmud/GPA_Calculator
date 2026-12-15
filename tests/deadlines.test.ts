@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
+import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -16,6 +16,21 @@ test('marked deadline stays until its date passes, then leaves', () => {
   assert.equal(upcoming.length, 1);
   assert.equal(isPastDeadlineDate(at(14, 9, 0), now), false);
   assert.equal(isPastDeadlineDate(at(13), now), true);
+});
+
+test('calendar keeps past deadlines; home still drops them', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(13, 10, 0), done: true },
+    { scope: 'section' as const, dueAt: at(13, 9, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(13, 8, 0), done: false },
+    { scope: 'section' as const, dueAt: at(15), done: false },
+  ];
+  const past = calendarDeadlinesOnDate(tasks, '2026-12-13');
+  assert.equal(past.length, 2); // section only, past included
+  assert.deepEqual(past.map((t) => t.done), [false, true]); // due order, state kept
+  assert.deepEqual([...calendarDeadlineDates(tasks)].sort(), ['2026-12-13', '2026-12-15']);
+  const { next24, upcoming } = homeEntries(tasks, now);
+  assert.equal(next24.length + upcoming.length, 1); // past never on Home
 });
 
 test('next 24 hours boundary', () => {
