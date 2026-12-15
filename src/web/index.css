@@ -381,6 +381,11 @@ html[data-mode="dark"] .exam-divider { border-color: rgba(227,185,111,.22) !impo
 .exam-rooms { background-color: #eef2fa; border-color: #dce4f2; color: #16336d; max-width: 100%; }
 html[data-mode="dark"] .exam-rooms { background-color: rgba(147,178,255,.14); border-color: rgba(147,178,255,.28); color: #a9c2f5; }
 html[data-mode="dark"] [class*="text-[#7f5d22]"] { color: #e3b96f !important; }
+/* CR grouped-card row tiles: one muted-gold tone for all four rows
+   (constant colour per card, distinct from Settings navy). */
+.cr-row-tile { background-color: #f7ecd4; color: #8a6420; }
+html[data-theme="glass"] .cr-row-tile { background-color: rgba(184,134,75,.18); }
+html[data-mode="dark"] .cr-row-tile { background-color: rgba(212,175,55,.18); color: #e3c878; }
 
 /* Past papers sub-button (Home exam card + Papers doorway card):
    bg-[#f2f6fd] only had a Glass-dark override, so Classic-dark kept the

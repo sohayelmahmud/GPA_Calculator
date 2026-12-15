@@ -627,10 +627,10 @@ export default function YouTab({
             </p>
           </div>
           {([
-            { page: 'deadlines' as const, title: 'Section deadlines', subtitle: 'Quizzes, assignments and labs', icon: 'flag', tone: 'bg-[#fdecec] text-[#b42318]' },
-            { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup', tone: 'bg-[#fdf0e2] text-[#9a5a00]' },
-            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'bg-[#f5f1e7] text-[#795916]' },
-            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'bg-[#e8edf7] text-[#16336d]' },
+            { page: 'deadlines' as const, title: 'Section deadlines', subtitle: 'Quizzes, assignments and labs', icon: 'flag', tone: 'cr-row-tile' },
+            { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup', tone: 'cr-row-tile' },
+            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'cr-row-tile' },
+            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'cr-row-tile' },
           ]).map((row) => (
             <button
               key={row.page}
