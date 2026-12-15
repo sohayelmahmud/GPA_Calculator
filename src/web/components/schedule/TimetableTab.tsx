@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam, type StudentHubTask } from '@/lib/studentHubApi';
 import type {
   ActiveRoutineGroup,
@@ -14,6 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { deadlineTag, isPastDeadlineDate } from '@shared/deadlines';
+import { headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, swipeDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -212,6 +213,13 @@ export default function TimetableTab({
   const [selectedDate, setSelectedDate] = useState<string>(() => localDateString(new Date()));
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   const [viewMonth, setViewMonth] = useState<Date>(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(new Date()));
+  const [stripWidth, setStripWidth] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [shiftAnim, setShiftAnim] = useState<-1 | 0 | 1>(0);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const dragStart = useRef<number | null>(null);
+  const suppressClick = useRef(false);
   const [editorMode, setEditorMode] = useState<'add' | 'edit' | null>(null);
   const [search, setSearch] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('');
@@ -222,10 +230,19 @@ export default function TimetableTab({
     if (openAddSignal) setEditorMode('add');
   }, [openAddSignal]);
 
+  useEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStripWidth(el.clientWidth));
+    ro.observe(el);
+    setStripWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, [calendarExpanded]);
+
   const selected = parseKey(selectedDate);
   const selectedDay = WEEKDAY_SHORT[(selected.getDay() + 6) % 7];
   const todayKey = localDateString(new Date());
-  const stripDays = Array.from({ length: 7 }, (_, i) => addDays(mondayOf(selected), i));
+  const stripWeeks = [-1, 0, 1].map((w) => weekDaysOf(shiftWeek(visibleMonday, w)));
   const monthGridStart = mondayOf(viewMonth);
   const monthDays = Array.from({ length: 42 }, (_, i) => addDays(monthGridStart, i));
   const deadlineDates = new Set(deadlines.filter((d) => !isPastDeadlineDate(d.dueAt)).map((d) => dateKey(new Date(d.dueAt))));
@@ -233,7 +250,17 @@ export default function TimetableTab({
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   const selectDate = (date: Date) => {
     setSelectedDate(dateKey(date));
+    setVisibleMonday(mondayOfDate(date));
     setViewMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+  };
+  const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const finishSwipe = (dx: number) => {
+    const dir = swipeDirection(dx);
+    setDragX(0);
+    if (!dir) return;
+    if (reducedMotion) { setVisibleMonday((m) => shiftWeek(m, dir)); return; }
+    setShiftAnim(dir);
+    window.setTimeout(() => { setVisibleMonday((m) => shiftWeek(m, dir)); setShiftAnim(0); }, 260);
   };
   const selectedExams = exams.filter((exam) => exam.date === selectedDate)
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
@@ -343,16 +370,16 @@ export default function TimetableTab({
               type="button"
               aria-expanded={calendarExpanded}
               aria-label={calendarExpanded ? 'Collapse calendar' : 'Expand calendar'}
-              onClick={() => { setViewMonth(new Date(selected.getFullYear(), selected.getMonth(), 1)); setCalendarExpanded((v) => !v); }}
+              onClick={() => { if (!calendarExpanded) setViewMonth(headerMonthOf(visibleMonday)); setCalendarExpanded((v) => !v); }}
               className="-ml-2 flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-sm font-bold text-[#16336d]"
               style={{ minHeight: 0 }}
             >
-              {viewMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+              {(calendarExpanded ? viewMonth : headerMonthOf(visibleMonday)).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`}>
                 <path d="M12 16.5 4.5 8h15L12 16.5Z" />
               </svg>
             </button>
-            {selectedDate !== todayKey && (
+            {(selectedDate !== todayKey || !isCurrentWeek(visibleMonday, new Date())) && (
               <button
                 type="button"
                 aria-label="Back to today"
@@ -576,7 +603,7 @@ export default function TimetableTab({
                   aria-pressed={isSelected}
                   aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
                   onClick={() => selectDate(date)}
-                  className={`flex flex-col items-center rounded-xl py-1.5 text-sm font-semibold ${isSelected ? 'bg-[#16336d] text-white' : inMonth ? 'text-[#172235]' : 'text-[#c4cbd6]'} ${key === todayKey && !isSelected ? 'ring-1 ring-[#16336d]' : ''}`}
+                  className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] text-sm font-semibold leading-none ${isSelected ? 'bg-[#16336d] text-white' : inMonth ? 'text-[#172235]' : 'text-[#c4cbd6]'} ${key === todayKey && !isSelected ? 'ring-1 ring-[#16336d]' : ''}`}
                   style={{ minHeight: 0 }}
                 >
                   {date.getDate()}
@@ -596,32 +623,61 @@ export default function TimetableTab({
           </p>
         </div>
       ) : (
-        <div className="mb-4 grid grid-cols-7 gap-1.5">
-          {stripDays.map((date, index) => {
-            const key = dateKey(date);
-            const isSelected = key === selectedDate;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={isSelected}
-                aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-                onClick={() => selectDate(date)}
-                className={`flex flex-col items-center justify-center rounded-lg border py-1.5 transition ${isSelected
-                  ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
-                  : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
-              >
-                <span className={`text-[10px] font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}>{WEEKDAY_SHORT[index]}</span>
-                <span className="mt-0.5 text-sm font-bold leading-tight">{date.getDate()}</span>
-                <span className="mt-1 flex h-1.5 items-center gap-0.5">
-                  {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
-                  {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
-                  {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
-                  {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
-                </span>
-              </button>
-            );
-          })}
+        <div
+          ref={stripRef}
+          className="mb-4 overflow-hidden"
+          style={{ touchAction: 'pan-y' }}
+          onPointerDown={(e) => { dragStart.current = e.clientX; suppressClick.current = false; }}
+          onPointerMove={(e) => {
+            if (dragStart.current === null) return;
+            const dx = e.clientX - dragStart.current;
+            if (Math.abs(dx) > 8) suppressClick.current = true;
+            setDragX(dx);
+          }}
+          onPointerUp={(e) => { const dx = dragStart.current === null ? 0 : e.clientX - dragStart.current; dragStart.current = null; finishSwipe(dx); }}
+          onPointerCancel={() => { dragStart.current = null; setDragX(0); }}
+        >
+          <div
+            className="flex"
+            style={{
+              gap: 6,
+              transform: `translateX(${stripWidth ? -(stripWidth - 20 + 6) + 10 + dragX - shiftAnim * (stripWidth - 20 + 6) : 0}px)`,
+              transition: dragStart.current !== null || reducedMotion ? 'none' : 'transform 260ms cubic-bezier(0.4,0,0.2,1)',
+            }}
+          >
+            {stripWeeks.map((days, wi) => (
+              <div key={dateKey(days[0])} className="grid shrink-0 grid-cols-7 gap-1.5" style={{ width: stripWidth ? stripWidth - 20 : '100%' }} aria-hidden={wi !== 1}>
+                {days.map((date, index) => {
+                  const key = dateKey(date);
+                  const isSelected = key === selectedDate;
+                  const monthLabel = inlineMonthLabel(date, days[0]);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      tabIndex={wi === 1 ? 0 : -1}
+                      aria-pressed={isSelected}
+                      aria-label={date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                      onClick={() => { if (!suppressClick.current) selectDate(date); }}
+                      style={{ minHeight: 0 }}
+                      className={`flex aspect-square w-full flex-col items-center justify-center rounded-[14px] border transition ${isSelected
+                        ? 'border-[#16336d] bg-[#16336d] text-white shadow-[0_4px_12px_rgba(22,51,109,0.16)]'
+                        : 'border-[#e4e6e1] bg-white text-[#172235] hover:border-[#cfd5cc]'}`}
+                    >
+                      <span className={`text-[9px] leading-none ${monthLabel ? 'font-extrabold text-[#d92d20]' : `font-medium ${isSelected ? 'text-white/90' : 'text-[#667085]'}`}`}>{monthLabel ?? WEEKDAY_SHORT[index]}</span>
+                      <span className="mt-0.5 text-[13px] font-bold leading-none">{date.getDate()}</span>
+                      <span className="mt-0.5 flex h-1.5 items-center gap-0.5">
+                        {key === todayKey && <span className={`h-1 w-1 rounded-full ${isSelected ? 'bg-[#8db2ff]' : 'bg-[#16336d]'}`} />}
+                        {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
+                        {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
+                        {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
