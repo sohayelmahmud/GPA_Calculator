@@ -174,6 +174,28 @@ async function must(ctx: ToolContext, method: string, path: string, body?: unkno
     return data;
 }
 
+// Dropped/hidden courses are filtered in the app's frontend, so the
+// raw schedule/exams responses still contain them. MCP must apply
+// the same personal filters or a dropped course (e.g. Pre-Calculus)
+// leaks to the assistant. Dropped: gone from courses, slots, makeup
+// and exams. Hidden: slots and makeup only; course, exams and
+// deadlines stay, matching the app.
+async function coursePrefs(ctx: ToolContext): Promise<{ dropped: Set<string>; hidden: Set<string> }> {
+    const load = async (table: string): Promise<Set<string>> => {
+        try {
+            const rows = await ctx.c.env.gpa_db.prepare(
+                `SELECT course_code FROM ${table} WHERE user_id = ?`,
+            ).bind(ctx.auth.user.id).all();
+            return new Set(rows.results.map((r: any) => String(r.course_code).toUpperCase()));
+        } catch { return new Set(); } // table not created yet: nothing dropped/hidden
+    };
+    const [dropped, hidden] = await Promise.all([
+        load('user_removed_courses'), load('user_hidden_courses'),
+    ]);
+    return { dropped, hidden };
+}
+const codeIn = (set: Set<string>, code: unknown) => set.has(String(code ?? '').toUpperCase());
+
 const TOOLS: Tool[] = [
     {
         name: 'get_profile', scope: 'profile:read',
@@ -190,10 +212,16 @@ const TOOLS: Tool[] = [
         description: 'Weekly class schedule and upcoming makeup classes for your section.',
         inputSchema: obj({ ...targetProps }),
         run: async (ctx, args) => {
-            const data = await must(ctx, 'GET', `/api/studenthub/schedule?${targetQuery(targetOf(ctx, args))}`);
+            const [data, { dropped, hidden }] = await Promise.all([
+                must(ctx, 'GET', `/api/studenthub/schedule?${targetQuery(targetOf(ctx, args))}`),
+                coursePrefs(ctx),
+            ]);
+            const slotGone = (code: unknown) => codeIn(dropped, code) || codeIn(hidden, code);
             return {
-                courses: data.courses, slots: data.slots,
-                makeupClasses: data.makeupClasses, needsSection: data.needsSection,
+                courses: (data.courses ?? []).filter((course: any) => !codeIn(dropped, course.code)),
+                slots: (data.slots ?? []).filter((slot: any) => !slotGone(slot.course_code)),
+                makeupClasses: (data.makeupClasses ?? []).filter((m: any) => !slotGone(m.courseCode)),
+                needsSection: data.needsSection,
             };
         },
     },
@@ -202,7 +230,23 @@ const TOOLS: Tool[] = [
         description: 'Section deadlines (assignments, quizzes, labs) with your submitted state.',
         inputSchema: obj({}),
         run: async (ctx) => {
-            const data = await must(ctx, 'GET', '/api/studenthub/tasks');
+            // The app passes its visible slot ids (dropped courses
+            // removed, hidden kept) so course deadlines only reach
+            // students who still take that course. Do the same, or
+            // dropped-course deadlines leak and normal course
+            // deadlines vanish for non-CR students.
+            let slotIds: string[] = [];
+            try {
+                const [schedule, { dropped }] = await Promise.all([
+                    must(ctx, 'GET', `/api/studenthub/schedule?${targetQuery(targetOf(ctx, {}))}`),
+                    coursePrefs(ctx),
+                ]);
+                slotIds = (schedule.slots ?? [])
+                    .filter((slot: any) => !codeIn(dropped, slot.course_code))
+                    .map((slot: any) => slot.id);
+            } catch { /* no schedule: section-wide deadlines still list */ }
+            const query = slotIds.length ? `?slotIds=${encodeURIComponent(slotIds.join(','))}` : '';
+            const data = await must(ctx, 'GET', `/api/studenthub/tasks${query}`);
             return { deadlines: (data.tasks ?? []).filter((t: any) => t.scope === 'section') };
         },
     },
@@ -258,7 +302,14 @@ const TOOLS: Tool[] = [
         name: 'list_exams', scope: 'exams:read',
         description: 'Exam datesheet for your section.',
         inputSchema: obj({ ...targetProps }),
-        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/exams?${targetQuery(targetOf(ctx, args))}`),
+        run: async (ctx, args) => {
+            const [data, { dropped }] = await Promise.all([
+                must(ctx, 'GET', `/api/studenthub/exams?${targetQuery(targetOf(ctx, args))}`),
+                coursePrefs(ctx),
+            ]);
+            // Hidden courses keep their exam in the app; dropped lose it.
+            return { ...data, exams: (data.exams ?? []).filter((e: any) => !codeIn(dropped, e.courseCode)) };
+        },
     },
     {
         name: 'get_gpa', scope: 'gpa:read',

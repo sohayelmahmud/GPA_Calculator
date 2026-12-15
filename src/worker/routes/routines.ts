@@ -268,6 +268,11 @@ function dropPhantomSectionChoice(choices: SectionRow[]): SectionRow[] {
 }
 
 async function getSessionUserId(c: Context<AppContext>): Promise<string | null> {
+    // MCP dispatch authenticates by token and sets c.user, with no
+    // session cookie; without this, routine-override drops were
+    // skipped for MCP and dropped courses leaked into get_schedule.
+    const contextUser = (c as any).get?.('user') as { id?: string } | undefined;
+    if (contextUser?.id) return contextUser.id;
     const sessionId = getCookie(c, 'session_id');
     if (!sessionId) return null;
     const row = await c.env.gpa_db

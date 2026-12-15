@@ -65,6 +65,9 @@ function fakeDb() {
     gradeScale: [{ id: 'gs-u1', user_id: 'u1', min_percent: 85, grade_point: 4, letter: 'A' }] as any[],
     previousSemesters: [{ id: 'prev-u1', user_id: 'u1', name: 'Semester 1', credits: 17, sgpa: 3.88 }] as any[],
     done: [] as any[],
+    removedCourses: [] as any[],
+    hiddenCourses: [] as any[],
+    overrides: [] as any[],
     nextTaskId: 100,
   };
   const stmt = (sql: string, args: any[] = []): any => ({
@@ -135,7 +138,15 @@ function fakeDb() {
         ] };
       }
       if (sql.includes('FROM course_templates')) return { results: [] };
-      if (sql.includes('FROM user_routine_overrides')) return { results: [] };
+      if (sql.includes('FROM user_routine_overrides')) {
+        return { results: state.overrides.filter((r) => r.user_id === args[0]) };
+      }
+      if (sql.includes('FROM user_removed_courses')) {
+        return { results: state.removedCourses.filter((r) => r.user_id === args[0]) };
+      }
+      if (sql.includes('FROM user_hidden_courses')) {
+        return { results: state.hiddenCourses.filter((r) => r.user_id === args[0]) };
+      }
       if (sql.includes('FROM task_tags')) return { results: [] };
       if (sql.includes('FROM tasks t')) {
         const withDone = (rows: any[], userId: any) => rows.map((t) => ({
@@ -1003,4 +1014,59 @@ test('GPA write: read-only and other-user rows are denied, state untouched', asy
     denied(await callTool(app, db, write.token, name, args), `${name} other user`);
   }
   assert.equal(JSON.stringify([state.semesters, state.courses, state.marks]), before);
+});
+
+test('dropped/hidden courses do not leak into schedule, exams, makeup or deadlines', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  // MTH092 dropped by u1 (Jim's Pre-Calculus case), CSC241 hidden.
+  state.slots.push({ id: 'slot-2b-math', program: 'BCS', semester: 2, section: '2B', course_code: 'MTH092', day_of_week: 'Sat', start_time: '08:30', end_time: '11:30', room: '207', teacher_name: 'Dr Tariq', slot_type: 'Lecture', course_name: 'Pre-Calculus II' });
+  state.exams.push({ term: 'FA26', program: 'BCS', semester_no: 2, section_short: 'BCS-2B', course_code: 'MTH092', course_title: 'Pre-Calculus II', teacher: 'Dr Tariq', date: '2027-01-09', start_time: '11:45', end_time: '14:45', rooms_json: '["G-06"]' });
+  state.makeups.push({ id: 'makeup-2b-math', program: 'BCS', semester: 2, section: '2B', course_code: 'MTH092', date: '2099-01-03', start_time: '10:00', end_time: '11:30', room: '207', teacher: 'Dr Tariq', type: 'Lecture', note: '', course_name: 'Pre-Calculus II' });
+  state.tasks.push(
+    { id: 15, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2B', title: 'Math assignment', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: 'MTH092', slot_ids_json: '["slot-2b-math"]', due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
+    { id: 16, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2B', title: 'OOP assignment', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: 'CSC241', slot_ids_json: '["slot-2b"]', due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
+  );
+  state.removedCourses.push({ user_id: 'u1', course_code: 'MTH092' }, { user_id: 'cr1', course_code: 'CSC241' });
+  state.hiddenCourses.push({ user_id: 'u1', course_code: 'CSC241' });
+
+  const { token } = await createToken(app, db, 'u1', ['schedule:read', 'deadlines:read', 'exams:read']);
+  const schedule = await callTool(app, db, token, 'get_schedule');
+  ok(schedule, 'get_schedule dropped/hidden');
+  // Dropped course gone entirely; hidden course stays, its slot/makeup go.
+  assert.deepEqual(schedule.body.result.structuredContent.courses.map((c: any) => c.code), ['CSC241']);
+  assert.deepEqual(schedule.body.result.structuredContent.slots, []);
+  assert.deepEqual(schedule.body.result.structuredContent.makeupClasses, []);
+
+  const exams = await callTool(app, db, token, 'list_exams');
+  ok(exams, 'list_exams dropped/hidden');
+  assert.deepEqual(exams.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC241']);
+
+  // Deadlines-only token (no schedule scope) still gets slot filtering:
+  // dropped-course deadline gone, hidden-course and section-wide stay.
+  const deadlinesOnly = await createToken(app, db, 'u1', ['deadlines:read']);
+  const deadlines = await callTool(app, db, deadlinesOnly.token, 'list_deadlines');
+  ok(deadlines, 'list_deadlines dropped/hidden');
+  assert.deepEqual(
+    deadlines.body.result.structuredContent.deadlines.map((t: any) => t.title).sort(),
+    ['OOP assignment', 'Quiz 4'],
+  );
+
+  // Another user's dropped list does not affect the CR's own view,
+  // and CR tools stay unfiltered (CR manages the whole section).
+  const cr = await createToken(app, db, 'cr1', ['cr:deadlines:write', 'cr:exams:write']);
+  const crDeadlines = await callTool(app, db, cr.token, 'cr_list_deadlines');
+  ok(crDeadlines, 'cr_list_deadlines unfiltered');
+  assert.ok(crDeadlines.body.result.structuredContent.tasks.some((t: any) => t.title === 'Math assignment'));
+});
+
+test('routine-override drop applies over MCP (no session cookie)', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  state.overrides.push({ user_id: 'u1', course_code: 'CSC241', action: 'dropped', option_id: null });
+  const { token } = await createToken(app, db, 'u1', ['schedule:read']);
+  const schedule = await callTool(app, db, token, 'get_schedule');
+  ok(schedule, 'get_schedule override dropped');
+  assert.deepEqual(schedule.body.result.structuredContent.courses, []);
+  assert.deepEqual(schedule.body.result.structuredContent.slots, []);
 });
