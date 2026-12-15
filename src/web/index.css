@@ -468,3 +468,11 @@ html[data-mode="dark"] .field-invalid:focus { border-color: #ff7a6b !important; 
 html[data-mode="dark"] .char-counter-grey { color: #9aa6b8 !important; }
 html[data-mode="dark"] .char-counter-amber { color: #fcd34d !important; }
 html[data-mode="dark"] .char-counter-red { color: #ff8a7a !important; }
+
+/* Own-task entry surface: opaque in every theme/mode so the swipe
+   action layer underneath never shows through; tag tint rides on
+   top as a gradient overlay. */
+.own-task-entry { background-color: #ffffff; }
+html[data-theme="glass"] .own-task-entry { background-color: #f2f6fc; }
+html[data-mode="dark"] .own-task-entry { background-color: #1a2130; }
+html[data-theme="glass"][data-mode="dark"] .own-task-entry { background-color: #1c2739; }

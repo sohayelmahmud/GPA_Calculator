@@ -552,7 +552,7 @@ export default function StudentHub({
       return {
         id: op.tempId,
         scope: body.scope === 'section' ? 'section' : 'personal',
-        kind: body.scope === 'section' ? 'deadline' : body.kind === 'study' ? 'study' : 'personal',
+        kind: body.scope === 'section' ? 'deadline' : typeof body.kind === 'string' && body.kind ? body.kind : 'personal',
         program: typeof body.program === 'string' ? body.program : null,
         semester: typeof body.semester === 'number' ? body.semester : null,
         section: typeof body.section === 'string' ? body.section : null,
@@ -602,7 +602,7 @@ export default function StudentHub({
 
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;
-    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done } : x));
+    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done, doneAt: done ? new Date().toISOString() : null } : x));
     if (task.id < 0) {
       // Not on the server yet: fold into its queued create.
       if (user) enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });

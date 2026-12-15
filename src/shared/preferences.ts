@@ -13,6 +13,8 @@ export interface UserPreferences {
   mode?: AppModePref;
   onboardingSeen?: boolean;
   activeSemesterId?: string | null;
+  /** Custom own-task group names (Personal is the built-in default). */
+  taskGroups?: string[];
 }
 
 export function validateTheme(value: unknown): AppThemePref | null {
@@ -33,6 +35,21 @@ export function validateActiveSemesterId(value: unknown): string | null | undefi
   if (typeof value !== 'string') return undefined;
   const id = value.trim();
   return id && id.length <= 100 ? id : undefined;
+}
+
+/** Custom task group names: <=10, 1-24 chars, deduped, no Personal/deadline. */
+export function validateTaskGroups(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const seen = new Set<string>(); const groups: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') return null;
+    const name = item.trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 24) return null;
+    const key = name.toLowerCase();
+    if (key === 'personal' || key === 'deadline') return null;
+    if (!seen.has(key)) { seen.add(key); groups.push(name); }
+  }
+  return groups;
 }
 
 /**
@@ -70,6 +87,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (id === undefined) return null;
     prefs.activeSemesterId = id;
   }
+  if ('taskGroups' in input) {
+    const groups = validateTaskGroups(input.taskGroups);
+    if (!groups) return null;
+    prefs.taskGroups = groups;
+  }
   return prefs;
 }
 
@@ -92,5 +114,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (seen !== null) prefs.onboardingSeen = seen;
   const semesterId = validateActiveSemesterId(input.activeSemesterId);
   if (semesterId !== undefined) prefs.activeSemesterId = semesterId;
+  const taskGroups = validateTaskGroups(input.taskGroups);
+  if (taskGroups) prefs.taskGroups = taskGroups;
   return prefs;
 }

@@ -334,16 +334,16 @@ const TOOLS: Tool[] = [
     {
         name: 'create_task', scope: 'tasks:write',
         description: 'Create one of your own Study or Personal tasks.',
-        inputSchema: obj({ ...taskProps, kind: { type: 'string', enum: ['study', 'personal'], description: 'Default personal' } }, ['title', 'dueAt']),
+        inputSchema: obj({ ...taskProps, kind: { type: 'string', description: 'Task group slug, e.g. personal (default), study, or a user-created group' } }, ['title', 'dueAt']),
         run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
-            scope: 'personal', kind: args.kind === 'study' ? 'study' : 'personal',
+            scope: 'personal', kind: typeof args.kind === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(args.kind.trim().toLowerCase()) && args.kind.trim().toLowerCase() !== 'deadline' ? args.kind.trim().toLowerCase() : 'personal',
             title: args.title, dueAt: args.dueAt, place: args.place, note: args.note, courseCode: args.courseCode, tags: args.tags ?? [],
         }),
     },
     {
         name: 'update_task', scope: 'tasks:write',
         description: 'Edit one of your own tasks by id. Omitted fields keep their value.',
-        inputSchema: obj({ id: num('Task id'), ...taskProps, kind: { type: 'string', enum: ['study', 'personal'] } }, ['id']),
+        inputSchema: obj({ id: num('Task id'), ...taskProps, kind: { type: 'string', description: 'Task group slug' } }, ['id']),
         run: async (ctx, args) => {
             const data = await must(ctx, 'GET', '/api/studenthub/tasks');
             const existing = (data.tasks ?? []).find((t: any) => t.id === Number(args.id) && t.scope === 'personal');

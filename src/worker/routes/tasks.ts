@@ -95,7 +95,8 @@ function clean(body: any) {
   const scope = body.scope === 'section' ? 'section' : 'personal';
   // Own tasks split Study | Personal; section rows are deadlines.
   // Legacy personal rows have no kind and read as Personal.
-  const kind = scope === 'section' ? 'deadline' : body.kind === 'study' ? 'study' : 'personal';
+  const rawKind = typeof body.kind === 'string' ? body.kind.trim().toLowerCase() : '';
+  const kind = scope === 'section' ? 'deadline' : rawKind && rawKind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(rawKind) ? rawKind : 'personal';
   const title = norm(body.title)?.slice(0, 160);
   const rawTags = Array.isArray(body.tags) ? body.tags : (body.tag ? [{ title: body.tag, color: body.tag_color ?? body.tagColor }] : []);
   const seen = new Set<string>(); const tags: Array<{title:string;color:string;group:string}> = [];
@@ -116,7 +117,7 @@ function clean(body: any) {
 }
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : r.kind === 'study' ? 'study' : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done) }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -129,7 +130,7 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const tagAppointedSql = appointed.length ? ` OR (scope='section' AND (${appointed.map((a) => a.sql).join(' OR ')}))` : '';
   const [rows, tags] = await Promise.all([
     c.env.gpa_db.prepare(
-      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at FROM tasks t
        LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
        WHERE (t.scope='personal' AND t.created_by=?)
           OR (t.scope='section' AND t.created_by=?)
@@ -191,7 +192,7 @@ taskRoutes.get('/api/studenthub/cr/deadlines', async (c) => {
     : 'section IS NULL';
   const [rows, tags] = await Promise.all([
     c.env.gpa_db.prepare(
-      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done FROM tasks t
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at FROM tasks t
        LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
        WHERE t.scope='section' AND UPPER(t.program)=? AND t.semester=? AND ${sectionSql.replace(/section/g, 't.section')}
        ORDER BY t.due_at ASC`).bind(user.id, program, semester, ...variants).all(),

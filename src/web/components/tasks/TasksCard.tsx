@@ -3,14 +3,6 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 
-export function isTodayTask(task: StudentHubTask) {
-  const due = new Date(task.dueAt); const now = new Date();
-  return due.getTime() <= new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59).getTime();
-}
-export function taskGroups(tasks: StudentHubTask[]) {
-  const open = tasks.filter((t) => !t.done).sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-  return { today: open.filter(isTodayTask), upcoming: open.filter((t) => !isTodayTask(t)), done: tasks.filter((t) => t.done) };
-}
 export function formatTaskWhen(task: StudentHubTask) {
   const due = new Date(task.dueAt); const now = new Date();
   const time = due.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -32,11 +24,13 @@ const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
   middle: '6px',
   last: '6px 6px 18px 18px',
 };
-export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip }: {
+export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip, ownTask = false }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;
   onToggle?: (t: StudentHubTask) => void;
   onEdit?: (t: StudentHubTask) => void; onDelete?: (t: StudentHubTask) => void;
   position?: TaskGroupPosition;
+  /** Own Study/Personal task: circle left, tap entry edits, no buttons. */
+  ownTask?: boolean;
   /** Chip text (the CR's tag) on the course/title line, immediately before the tick circle; omit for no chip. */
   tagChip?: string;
 }) {
@@ -45,6 +39,41 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const mainTag = tags.find((tag) => tag !== priority);
   const course = courses?.find((c) => c.code.toUpperCase() === task.courseCode?.toUpperCase());
   const courseName = course?.title ?? course?.name ?? task.courseCode ?? undefined;
+  const circle = onToggle && (
+    <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'}
+      onClick={(e) => { e.stopPropagation(); onToggle(task); }}
+      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+      <Icon name="check" className="h-4 w-4" />
+    </button>
+  );
+  const entryStyle = {
+    backgroundColor: task.done
+      ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
+      : mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
+    borderLeft: priority ? `4px solid ${task.done ? `color-mix(in srgb, ${priority.color} 35%, transparent)` : priority.color}` : '4px solid transparent',
+    borderRadius: GROUP_RADIUS[position],
+  };
+  if (ownTask) {
+    return (
+      <div role={onEdit ? 'button' : undefined} tabIndex={onEdit ? 0 : undefined}
+        aria-label={onEdit ? `Edit ${task.title}` : undefined}
+        onClick={() => onEdit?.(task)}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onEdit?.(task); } }}
+        className="own-task-entry relative flex cursor-pointer items-start gap-2.5 overflow-hidden px-3 py-2.5"
+        style={{ ...entryStyle, backgroundColor: undefined,
+          backgroundImage: task.done
+            ? `linear-gradient(rgba(128,128,128,0.24), rgba(128,128,128,0.24))`
+            : mainTag ? `linear-gradient(color-mix(in srgb, ${mainTag.color} 16%, transparent), color-mix(in srgb, ${mainTag.color} 16%, transparent))` : undefined }}>
+        <span className="pt-0.5">{circle}</span>
+        <span className="min-w-0 flex-1">
+          {courseName && <span className={`block break-words text-xs font-bold ${task.done ? 'opacity-55' : ''}`} style={{ color: '#d97706' }}>{courseName}</span>}
+          <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
+          <span className={`block break-words text-xs text-[#667085] ${task.done ? 'opacity-60' : ''}`}>{formatTaskWhen(task)}</span>
+        </span>
+        {mainTag && <span className={`shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider text-white ${task.done ? 'opacity-55' : ''}`} style={{ backgroundColor: mainTag.color }}>{mainTag.title}</span>}
+      </div>
+    );
+  }
   return (
     <div className="relative overflow-hidden px-3 py-2.5"
       style={{

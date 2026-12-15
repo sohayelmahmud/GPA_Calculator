@@ -121,3 +121,50 @@ test('own task kind persists; legacy section row reads as deadline', async () =>
   const forbidden = await appFor(student).request('/api/studenthub/cr/deadlines?program=BCS&semester=2&section=2B', {}, env(db));
   assert.equal(forbidden.status, 403);
 });
+
+test('own task groups: overdue/today/today-done/upcoming/done', async () => {
+  const { ownTaskGroups } = await import('../src/shared/deadlines.ts');
+  const t = (id: number, dueDay: number, done = false, doneDay?: number) => ({
+    id, scope: 'personal' as const, dueAt: at(dueDay, 18), done,
+    doneAt: doneDay ? at(doneDay, 10) : null,
+  });
+  const g = ownTaskGroups([
+    t(1, 13),            // overdue
+    t(2, 14),            // today pending
+    t(3, 14, true, 14),  // marked today -> bottom of Today
+    t(4, 12, true, 14),  // overdue task marked today -> Today too
+    t(5, 15),            // upcoming
+    t(6, 13, true, 13),  // done yesterday -> Done collapse
+    t(7, 14, true),      // legacy no doneAt, due today -> today-done
+  ], now);
+  assert.deepEqual(g.overdue.map((x) => x.id), [1]);
+  assert.deepEqual(g.today.map((x) => x.id), [2]);
+  assert.deepEqual(g.todayDone.map((x) => x.id).sort(), [3, 4, 7]);
+  assert.deepEqual(g.upcoming.map((x) => x.id), [5]);
+  assert.deepEqual(g.done.map((x) => x.id), [6]);
+  // Next day: today-done moves to Done, unfinished today to Overdue.
+  const next = ownTaskGroups([t(2, 14), t(3, 14, true, 14)], new Date(2026, 11, 15, 9, 0));
+  assert.deepEqual(next.overdue.map((x) => x.id), [2]);
+  assert.deepEqual(next.done.map((x) => x.id), [3]);
+  assert.equal(next.todayDone.length, 0);
+});
+
+test('task groups: slug mapping is backward compatible', async () => {
+  const { ownTaskKind: kind, taskGroupSlug, taskGroupName } = await import('../src/shared/deadlines.ts');
+  assert.equal(taskGroupSlug('Study'), 'study');
+  assert.equal(taskGroupSlug('My Work!'), 'my-work');
+  assert.equal(taskGroupName('study'), 'Study');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'study' }), 'study');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'my-work' }), 'my-work');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false }), 'personal');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'deadline' }), 'personal');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'BAD KIND!' }), 'personal');
+});
+
+test('taskGroups preference validates and round-trips', async () => {
+  const { validatePreferences, parseStoredPreferences } = await import('../src/shared/preferences.ts');
+  assert.deepEqual(validatePreferences({ taskGroups: ['Study', 'Work', 'study'] })?.taskGroups, ['Study', 'Work']);
+  assert.equal(validatePreferences({ taskGroups: ['Personal'] }), null);
+  assert.equal(validatePreferences({ taskGroups: 'Study' }), null);
+  assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskGroups: ['Study'] })).taskGroups, ['Study']);
+});

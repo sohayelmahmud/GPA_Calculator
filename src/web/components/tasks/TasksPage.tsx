@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
-import { ownTaskKind } from '@shared/deadlines';
+import { ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
-import { TaskEntry, taskGroupPosition, taskGroups } from './TasksCard';
+import { TaskEntry, taskGroupPosition } from './TasksCard';
+import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
+import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
 export type TaskTarget = { program: string; semester: number; section: string | null };
-type Draft = { scope: 'personal'; kind: 'study' | 'personal'; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string; target: TaskTarget | null };
+type Draft = { scope: 'personal'; kind: string; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string; target: TaskTarget | null };
 const PRIORITY: TaskTagSel[] = [
   { title: 'High', color: '#dc2626', group: 'Priority' },
   { title: 'Mid', color: '#d97706', group: 'Priority' },
@@ -16,6 +18,59 @@ const PALETTE = ['#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target: null });
+
+const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
+
+/** Swipe right = tomorrow, swipe left = delete, long-press = menu.
+ *  Vertical scroll stays native (touch-action pan-y). */
+function SwipeRow({ children, position, onSwipeLeft, onSwipeRight, onLongPress }: {
+  children: React.ReactNode; position: keyof typeof ROW_RADIUS;
+  onSwipeLeft: () => void; onSwipeRight: () => void; onLongPress: () => void;
+}) {
+  const [dx, setDx] = useState(0);
+  const state = useRef<{ x: number; y: number; dx: number; long: boolean; timer: number } | null>(null);
+  const suppress = useRef(false);
+  const end = (fire: boolean) => {
+    const st = state.current; state.current = null;
+    if (st) window.clearTimeout(st.timer);
+    if (fire && st && !st.long) {
+      if (st.dx > 70) onSwipeRight();
+      else if (st.dx < -70) onSwipeLeft();
+    }
+    setDx(0);
+  };
+  return (
+    <div className="relative overflow-hidden" style={{ borderRadius: ROW_RADIUS[position] }}>
+      <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
+        style={{ background: dx < 0 ? '#dc2626' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
+        <span className="pl-4">Tomorrow</span><span className="pr-4">Delete</span>
+      </div>
+      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
+        onPointerDown={(e) => {
+          suppress.current = false;
+          const timer = window.setTimeout(() => {
+            if (state.current) { state.current.long = true; suppress.current = true; setDx(0); onLongPress(); }
+          }, 550);
+          state.current = { x: e.clientX, y: e.clientY, dx: 0, long: false, timer };
+        }}
+        onPointerMove={(e) => {
+          const st = state.current; if (!st || st.long) return;
+          const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
+          if (Math.abs(moveX) > 10 || Math.abs(moveY) > 10) window.clearTimeout(st.timer);
+          if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
+          st.dx = Math.max(-96, Math.min(96, moveX));
+          if (Math.abs(st.dx) > 8) suppress.current = true;
+          setDx(st.dx);
+        }}
+        onPointerUp={() => end(true)}
+        onPointerCancel={() => end(false)}
+        onClickCapture={(e) => { if (suppress.current) { e.preventDefault(); e.stopPropagation(); suppress.current = false; } }}
+        onContextMenu={(e) => e.preventDefault()}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
@@ -27,7 +82,51 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   onUpdateTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
   onDeleteTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
 }) {
-  const [view, setView] = useState<'study' | 'personal'>('study');
+  const [view, setView] = useState<string>('personal');
+  const [customGroups, setCustomGroups] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    catch { return []; }
+  });
+  useEffect(() => {
+    if (!canUse) return;
+    let cancelled = false;
+    fetchPreferences().then((prefs) => {
+      if (cancelled || !prefs?.taskGroups) return;
+      setCustomGroups(prefs.taskGroups);
+      try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
+    }).catch(() => { /* local groups stay */ });
+    return () => { cancelled = true; };
+  }, [canUse]);
+  // Personal is the only built-in group. Custom groups come from
+  // preferences; any group already holding tasks (e.g. existing
+  // Study tasks) shows too, so nothing becomes unreachable.
+  const groupTabs = useMemo(() => {
+    const tabs = [{ slug: 'personal', name: 'Personal' }];
+    const seen = new Set(['personal']);
+    for (const name of customGroups) {
+      const slug = taskGroupSlug(name);
+      if (slug && !seen.has(slug)) { seen.add(slug); tabs.push({ slug, name }); }
+    }
+    for (const t of tasks) {
+      if (t.scope !== 'personal') continue;
+      const slug = ownTaskKind(t);
+      if (!seen.has(slug)) { seen.add(slug); tabs.push({ slug, name: taskGroupName(slug) }); }
+    }
+    return tabs;
+  }, [customGroups, tasks]);
+  const createGroup = async () => {
+    const name = await promptDialog('List name, e.g. Study', { title: 'New list', confirmLabel: 'Create' });
+    const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
+    const slug = taskGroupSlug(clean);
+    if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
+    if (!groupTabs.some((g) => g.slug === slug)) {
+      const next = [...customGroups, clean].slice(0, 10);
+      setCustomGroups(next);
+      try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
+      if (canUse) void updatePreferences({ taskGroups: next }).catch(() => { /* local copy kept */ });
+    }
+    setView(slug); setDraft(null);
+  };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | 'time' | null>(null);
@@ -44,10 +143,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(()=>{ if(openPanel) panelRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}); },[openPanel]);
   const [saving, setSaving] = useState(false);
+  const [overdueOpen, setOverdueOpen] = useState(false);
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [menuTask, setMenuTask] = useState<StudentHubTask | null>(null);
   // Own tasks only. Section deadlines live on Calendar/Home and are
   // managed from the CR profile card, never here.
   const visible = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === view);
-  const groups = taskGroups(visible);
+  const groups = ownTaskGroups(visible);
   const canAdd = canUse;
   const custom: TaskTagSel[] = tags.filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
     .filter((t) => !PRIORITY.some((d) => d.title.toLowerCase() === t.title.toLowerCase()))
@@ -107,50 +209,51 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     const start = new Date(first); start.setDate(1 - first.getDay());
     return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
   }, [calMonth]);
-  const section = (label: string, list: StudentHubTask[], tone: string) => {
-    if (!list.length) return null;
-    const sorted = [...list].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
-    const byDate: Array<{ key: string; label: string; tasks: StudentHubTask[] }> = [];
-    const now = new Date();
-    const dayMs = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    for (const t of sorted) {
-      const due = new Date(t.dueAt);
-      const key = dateStr(due);
-      const diff = Math.round((dayMs(due) - dayMs(now)) / 86400000);
-      const dateLabel = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow'
-        : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(due.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
-      const last = byDate[byDate.length - 1];
-      if (last?.key === key) last.tasks.push(t);
-      else byDate.push({ key, label: dateLabel, tasks: [t] });
-    }
-    const lineColor = '#98a2b3';
-    return (
-      <div className="mt-4">
-        <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
-        <div className="relative ml-1 mt-2 pl-5">
-          <span aria-hidden className="absolute bottom-2 left-[4px] top-2 w-[2px] rounded-full" style={{ backgroundColor: lineColor, opacity: 0.55 }} />
-          {byDate.map((g) => (
-            <div key={g.key} className="relative pb-2 last:pb-0">
-              <span aria-hidden className="absolute -left-5 top-1 h-[10px] w-[10px] rounded-full ring-2 ring-white/40" style={{ backgroundColor: lineColor }} />
-              <p className="text-xs font-extrabold" style={{ color: lineColor }}>{g.label}</p>
-              <div className="mt-1.5 flex flex-col gap-[3px]">
-                {g.tasks.map((t, i) => <TaskEntry key={t.id} task={t} courses={courses} position={taskGroupPosition(i, g.tasks.length)} onToggle={(task) => void onToggle(task)}
-                  onEdit={startEdit}
-                  onDelete={(task) => void onDelete(task)} />)}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
+  const rescheduleTomorrow = (task: StudentHubTask) => {
+    const due = new Date(task.dueAt);
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(due.getHours(), due.getMinutes(), 0, 0);
+    const draft: Draft = { scope: 'personal', kind: ownTaskKind(task), title: task.title,
+      tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
+      courseCode: task.courseCode ?? '', date: dateStr(tomorrow), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
+      place: task.place ?? '', target: null };
+    void onSave({ ...draft, dueAt: tomorrow.toISOString() }, task);
   };
+  const deleteWithConfirm = async (task: StudentHubTask) => {
+    if (await confirmDialog(`Delete "${task.title}"?`, { danger: true, confirmLabel: 'Delete' })) void onDelete(task);
+  };
+  const entry = (t: StudentHubTask, i: number, length: number) => (
+    <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
+      onSwipeRight={() => rescheduleTomorrow(t)}
+      onSwipeLeft={() => void deleteWithConfirm(t)}
+      onLongPress={() => setMenuTask(t)}>
+      <TaskEntry task={t} courses={courses} ownTask position={taskGroupPosition(i, length)}
+        onToggle={(task) => void onToggle(task)} onEdit={startEdit} />
+    </SwipeRow>
+  );
+  const list = (items: StudentHubTask[]) => (
+    <div className="flex flex-col gap-[3px]">{items.map((t, i) => entry(t, i, items.length))}</div>
+  );
+  const heading = (label: string, tone = 'text-[#667085]') => (
+    <p className={`mt-4 text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
+  );
+  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void) => items.length > 0 && (
+    <div className="mt-4 border-t border-[#e7e8e3] pt-3">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="flex w-full items-center justify-between text-left" style={{ minHeight: 0 }}>
+        <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{label} ({items.length})</span>
+        <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
+      </button>
+      {open && <div className="mt-2">{list(items)}</div>}
+    </div>
+  );
+  const todayList = [...groups.today, ...groups.todayDone];
   return (
     <div className="pb-24">
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
-          <p className="mt-1 text-sm text-[#667085]">Your study and personal tasks</p>
-        </div>
+                  </div>
         {canAdd && (
           <button type="button" aria-label="Edit tags" onClick={() => setTagEditOpen(!tagEditOpen)}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0 }}>
@@ -198,19 +301,23 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           )}
         </Card>
       )}
-      <div className="mt-4 flex items-center gap-2">
-        {(['study', 'personal'] as const).map((scope) => (
-          <button key={scope} type="button" onClick={() => { setView(scope); setDraft(null); }}
-            className={`rounded-full px-4 py-2 text-sm font-bold ${view === scope ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
-            {scope === 'study' ? 'Study' : 'Personal'}
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        {groupTabs.map((group) => (
+          <button key={group.slug} type="button" onClick={() => { setView(group.slug); setDraft(null); }}
+            className={`rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
+            {group.name}
           </button>
         ))}
+        <button type="button" onClick={() => void createGroup()}
+          className="rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+          + List
+        </button>
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
         <div className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
-          <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${draft.kind} task`}</h2>
+          <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`}</h2>
           <div className="mt-3 space-y-3">
             <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
@@ -360,9 +467,29 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       )}
       <Card compact dense className="mt-3">
         {visible.length === 0
-          ? <p className="py-4 text-center text-sm text-[#667085]">No {view} tasks yet.</p>
-          : <>{section('Today', groups.today, 'text-red-700')}{section('Upcoming', groups.upcoming, 'text-[#667085]')}{section('Done', groups.done, 'text-emerald-700')}</>}
+          ? <p className="py-4 text-center text-sm text-[#667085]">No {taskGroupName(view)} tasks yet.</p>
+          : <>
+              {collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
+              {todayList.length > 0 && <>{heading('Today', 'text-red-700')}<div className="mt-2">{list(todayList)}</div></>}
+              {groups.upcoming.length > 0 && <>{heading('Upcoming')}<div className="mt-2">{list(groups.upcoming)}</div></>}
+              {collapsed('Done', groups.done, doneOpen, setDoneOpen)}
+            </>}
       </Card>
+      {menuTask && (
+        <div className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center p-4" onClick={() => setMenuTask(null)}>
+          <div className="task-popup w-full max-w-md rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <p className="px-2 pb-2 pt-1 text-sm font-bold text-[#172235]">{menuTask.title}</p>
+            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}
+              onClick={() => { const t = menuTask; setMenuTask(null); startEdit(t); }}>Edit</button>
+            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}
+              onClick={() => { const t = menuTask; setMenuTask(null); rescheduleTomorrow(t); }}>Reschedule tomorrow</button>
+            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-red-600" style={{ minHeight: 0 }}
+              onClick={() => { const t = menuTask; setMenuTask(null); void deleteWithConfirm(t); }}>Delete</button>
+            <button type="button" className="block w-full rounded-xl px-3 py-3 text-left text-sm font-semibold text-[#667085]" style={{ minHeight: 0 }}
+              onClick={() => setMenuTask(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
       {canAdd && !formOpen && (
         <button type="button" aria-label="Add task" onClick={startAdd}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"

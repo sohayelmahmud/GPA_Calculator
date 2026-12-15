@@ -71,8 +71,27 @@ export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()
 }
 
 /** Own-task portion a personal row belongs to. Legacy rows: Personal. */
-export function ownTaskKind(task: DeadlineLike): 'study' | 'personal' {
-  return task.kind === 'study' ? 'study' : 'personal';
+export const TASK_GROUP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * Own-task group slug stored in tasks.kind. Personal is the
+ * default; Study and user-created groups are their slug, so
+ * existing study tasks land in a Study group unchanged. Legacy
+ * rows without a valid kind read as Personal.
+ */
+export function ownTaskKind(task: DeadlineLike): string {
+  const kind = typeof task.kind === 'string' ? task.kind.trim().toLowerCase() : '';
+  return kind && kind !== 'deadline' && TASK_GROUP_SLUG.test(kind) ? kind : 'personal';
+}
+
+/** Group display name -> kind slug ("Study" -> "study"). */
+export function taskGroupSlug(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+
+/** Kind slug -> display name when no saved group name is known. */
+export function taskGroupName(slug: string): string {
+  return slug.split('-').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || 'Personal';
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -103,4 +122,36 @@ export function calendarDeadlineDates(tasks: DeadlineLike[]): Set<string> {
     if (key) dates.add(key);
   }
   return dates;
+}
+
+export interface OwnTaskLike extends DeadlineLike { doneAt?: string | null }
+
+/**
+ * Own Tasks page groups (Jim, 16 Dec 2026): Overdue collapsed at
+ * top (ignored tasks stay out of the way), Today pending first
+ * with tasks marked done today at the bottom of Today (faded),
+ * Upcoming, then Done collapsed (previous days only). After
+ * today passes, today-done moves to Done and unfinished Today
+ * tasks move to Overdue — both fall out of the date checks.
+ */
+export function ownTaskGroups<T extends OwnTaskLike>(tasks: T[], now = new Date()) {
+  const todayStart = startOfLocalDay(now).getTime();
+  const tomorrowStart = todayStart + 86400000;
+  const dueDay = (t: T) => { const d = new Date(t.dueAt); return Number.isNaN(d.getTime()) ? todayStart : startOfLocalDay(d).getTime(); };
+  const doneToday = (t: T) => {
+    if (!t.done) return false;
+    const at = t.doneAt ? new Date(t.doneAt).getTime() : NaN;
+    if (!Number.isNaN(at)) return at >= todayStart && at < tomorrowStart;
+    // Legacy/cache rows without doneAt: due today counts as today.
+    return dueDay(t) === todayStart;
+  };
+  const byDue = (a: T, b: T) => a.dueAt.localeCompare(b.dueAt);
+  const open = tasks.filter((t) => !t.done);
+  return {
+    overdue: open.filter((t) => dueDay(t) < todayStart).sort(byDue),
+    today: open.filter((t) => dueDay(t) === todayStart).sort(byDue),
+    todayDone: tasks.filter(doneToday).sort((a, b) => String(a.doneAt ?? a.dueAt).localeCompare(String(b.doneAt ?? b.dueAt))),
+    upcoming: open.filter((t) => dueDay(t) > todayStart).sort(byDue),
+    done: tasks.filter((t) => t.done && !doneToday(t)).sort(byDue),
+  };
 }
