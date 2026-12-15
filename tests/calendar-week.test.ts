@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapWeekDirection, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
+import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, swipeDirection, weekDaysOf, dateKeyOf } from '../src/shared/calendarWeek.ts';
 
 test('mondayOfDate: Sunday belongs to week starting previous Monday', () => {
   assert.equal(dateKeyOf(mondayOfDate(new Date(2026, 11, 20))), '2026-12-14'); // Sun 20 Dec
@@ -55,4 +55,13 @@ test('snapDurationMs: bounded, faster flick settles quicker', () => {
   assert.ok(snapDurationMs(300, -3) < snapDurationMs(300, 0));
   assert.ok(snapDurationMs(10, -5) >= 140);
   assert.ok(snapDurationMs(1000, 0) <= 320);
+});
+
+test('snapTargetOffset: return-to-same-week settles at exactly 0 (Monday-aligned)', () => {
+  assert.equal(snapTargetOffset(0, 346), 0);
+  assert.equal(snapTargetOffset(1, 346), -346);
+  assert.equal(snapTargetOffset(-1, 346), 346);
+  // Slow drag released mid-week must snap back to 0, never stay partial.
+  assert.equal(snapTargetOffset(snapWeekDirection(140, 0, 346), 346), 0);
+  assert.equal(snapTargetOffset(snapWeekDirection(-140, 0, 346), 346), 0);
 });

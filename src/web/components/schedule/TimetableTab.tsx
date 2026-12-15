@@ -14,7 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
-import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
+import { clampDragOffset, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
 
@@ -262,6 +262,20 @@ export default function TimetableTab({
   const pageWidth = stripWidth ? stripWidth - 20 + 6 : 0;
   const baseX = stripWidth ? -pageWidth + 10 : 0;
   const pendingSnap = useRef<-1 | 0 | 1 | null>(null);
+  // The drag mutates the track transform directly on the DOM node, so
+  // React's style diff cannot be trusted to put it back: when a snap
+  // settles at offset 0 (slow drag returns to the same week) the style
+  // prop is unchanged and React never re-applies it, leaving the strip
+  // stuck mid-week. Every settle path therefore resets the DOM node
+  // explicitly to the Monday-aligned base offset.
+  const resetTrackDom = () => {
+    const el = trackRef.current;
+    if (!el) return;
+    const w = stripRef.current?.clientWidth || stripWidth;
+    const base = w ? -(w - 20 + 6) + 10 : 0;
+    el.style.transition = 'none';
+    el.style.transform = `translateX(${base}px)`;
+  };
   const commitSnap = () => {
     if (pendingSnap.current === null) return;
     const dir = pendingSnap.current;
@@ -272,13 +286,20 @@ export default function TimetableTab({
     if (dir) setVisibleMonday((m) => shiftWeek(m, dir));
     setSnapMs(0);
     setSnapOffset(0);
+    resetTrackDom();
   };
   const cancelSnap = () => {
     pendingSnap.current = null;
     if (snapTimer.current !== null) { window.clearTimeout(snapTimer.current); snapTimer.current = null; }
     setSnapMs(0);
     setSnapOffset(0);
+    resetTrackDom();
   };
+  // Safety net: whenever no drag/snap is in flight, the track must sit
+  // exactly at the Monday-aligned base offset.
+  useEffect(() => {
+    if (!drag.current && pendingSnap.current === null && snapOffset === 0) resetTrackDom();
+  });
   const selectDate = (date: Date) => {
     cancelSnap();
     setSelectedDate(dateKey(date));
@@ -288,7 +309,7 @@ export default function TimetableTab({
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const finishSwipe = (dx: number, velocity: number) => {
     const dir = snapWeekDirection(dx, velocity, pageWidth);
-    const target = dir ? -dir * pageWidth : 0;
+    const target = snapTargetOffset(dir, pageWidth);
     if (reducedMotion || !pageWidth) {
       if (dir) setVisibleMonday((m) => shiftWeek(m, dir));
       setSnapMs(0);
@@ -298,6 +319,14 @@ export default function TimetableTab({
     }
     const duration = snapDurationMs(target - dx, velocity);
     pendingSnap.current = dir;
+    // Drive the DOM node directly too: for dir 0 the target equals the
+    // current snapOffset state, so React would not re-apply the
+    // transform and the strip would stay at the dragged offset.
+    if (trackRef.current) {
+      trackRef.current.style.transition = `transform ${duration}ms cubic-bezier(0.22,1,0.36,1)`;
+      void trackRef.current.offsetWidth;
+      trackRef.current.style.transform = `translateX(${baseX + target}px)`;
+    }
     setSnapMs(duration);
     setSnapOffset(target);
     // Fallback if transitionend never fires (already at target, unmounted).
@@ -669,7 +698,10 @@ export default function TimetableTab({
           className="mb-4 select-none overflow-hidden"
           style={{ touchAction: 'pan-y' }}
           onPointerDown={(e) => {
-            if (drag.current || pendingSnap.current !== null) return;
+            if (drag.current) return;
+            // Rapid flicks: settle any in-flight snap instantly
+            // (Monday-aligned) instead of swallowing this touch.
+            if (pendingSnap.current !== null) commitSnap();
             drag.current = {
               pointerId: e.pointerId, startX: e.clientX, startY: e.clientY,
               lastX: e.clientX, lastT: e.timeStamp, velocity: 0, dx: 0, locked: false,

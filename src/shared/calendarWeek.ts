@@ -34,3 +34,5 @@ export function snapDurationMs(distancePx: number, velocityPxPerMs: number): num
   const speed = Math.max(0.9, Math.abs(velocityPxPerMs)); // px per ms floor
   return Math.round(Math.max(140, Math.min(320, Math.abs(distancePx) / speed)));
 }
+/** Track offset a snap settles at: 0 = back to the Monday-aligned centre week. */
+export const snapTargetOffset = (dir: -1 | 0 | 1, pageWidth: number) => (dir ? -dir * pageWidth : 0);
