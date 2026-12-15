@@ -115,6 +115,20 @@ test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid kno
   assert.equal(validatePreferences('x'), null);
   assert.deepEqual(parseStoredPreferences('{bad json'), {});
   assert.deepEqual(parseStoredPreferences('{"theme":"primary","mode":"nope"}'), { theme: 'primary' });
+  assert.deepEqual(
+    validatePreferences({ onboardingSeen: true, activeSemesterId: ' sem-1 ' }),
+    { onboardingSeen: true, activeSemesterId: 'sem-1' },
+  );
+  assert.deepEqual(validatePreferences({ onboardingSeen: false, activeSemesterId: null }),
+    { onboardingSeen: false, activeSemesterId: null });
+  assert.equal(validatePreferences({ onboardingSeen: 'yes' }), null);
+  assert.equal(validatePreferences({ activeSemesterId: '' }), null);
+  assert.equal(validatePreferences({ activeSemesterId: 42 }), null);
+  assert.equal(validatePreferences({ activeSemesterId: 'x'.repeat(101) }), null);
+  assert.deepEqual(
+    parseStoredPreferences('{"onboardingSeen":true,"activeSemesterId":"s1","mode":"nope"}'),
+    { onboardingSeen: true, activeSemesterId: 's1' },
+  );
 });
 
 test('preferences: PUT merges keys without wiping others, per user', async () => {
@@ -153,4 +167,25 @@ test('preferences: legacy user_nav_tabs migrates into prefs on first read', asyn
   assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'You'] });
   res = await app.request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'You'] } });
+});
+
+test('preferences: onboardingSeen + activeSemesterId merge without wiping, per user', async () => {
+  const e = env();
+  const app = appFor({ id: 'u1' });
+  const putPrefs = (preferences: unknown) => app.request('/api/user/preferences', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preferences }),
+  }, e);
+  let res = await putPrefs({ theme: 'glass', onboardingSeen: true });
+  assert.equal(res.status, 200);
+  res = await putPrefs({ activeSemesterId: 'sem-2' });
+  assert.deepEqual((await res.json()).preferences,
+    { theme: 'glass', onboardingSeen: true, activeSemesterId: 'sem-2' });
+  res = await putPrefs({ activeSemesterId: null });
+  assert.deepEqual((await res.json()).preferences,
+    { theme: 'glass', onboardingSeen: true, activeSemesterId: null });
+  res = await putPrefs({ onboardingSeen: 'yes' });
+  assert.equal(res.status, 400);
+  res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
+  assert.deepEqual(await res.json(), { preferences: null });
 });

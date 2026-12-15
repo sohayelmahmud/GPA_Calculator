@@ -28,6 +28,10 @@ const TAB_BAR_STORAGE_KEY = 'studenthub_tab_bar_tabs_v1';
 const TAB_BAR_OWNER_KEY = 'studenthub_tab_bar_owner_v1';
 const TAB_BAR_PENDING_SYNC_KEY = 'studenthub_tab_bar_pending_sync_v1';
 const LAST_TAB_STORAGE_KEY = 'studenthub_last_tab_v1';
+const ONBOARDING_SEEN_KEY = 'studenthub_onboarding_seen_v1';
+const ONBOARDING_OWNER_KEY = 'studenthub_onboarding_owner_v1';
+const PREF_PENDING_SYNC_KEY = 'studenthub_preferences_pending_sync_v1';
+export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
 const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'You'];
 
 export function loadStudentHubTabs(): StudentHubTab[] {
@@ -132,6 +136,85 @@ export async function updatePreferences(patch: UserPreferences): Promise<UserPre
   const saved = validatePreferences(result.preferences);
   if (!saved) throw new Error('The preference response is invalid.');
   return saved;
+}
+
+
+// --- Onboarding + active GPA semester local cache ---
+// Same pattern as tabs/theme: local renders instantly (guest stays
+// local-only), account copy in user_preferences wins on sign-in,
+// per-user pending flag retries an offline change on reconnect.
+export function loadOnboardingSeen(): boolean {
+  try { return localStorage.getItem(ONBOARDING_SEEN_KEY) === '1'; } catch { return true; }
+}
+export function saveOnboardingSeen(seen: boolean, ownerId?: string | null): void {
+  try {
+    if (seen) localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
+    else localStorage.removeItem(ONBOARDING_SEEN_KEY);
+    if (ownerId !== undefined) {
+      if (ownerId) localStorage.setItem(ONBOARDING_OWNER_KEY, ownerId);
+      else localStorage.removeItem(ONBOARDING_OWNER_KEY);
+    }
+  } catch { /* storage unavailable */ }
+  try { window.dispatchEvent(new CustomEvent(ONBOARDING_CHANGE_EVENT, { detail: { seen } })); } catch {}
+}
+export function loadOnboardingOwner(): string | null {
+  try { return localStorage.getItem(ONBOARDING_OWNER_KEY); } catch { return null; }
+}
+
+export function activeSemesterStorageKey(userId?: string | null): string {
+  return `gpa_calc_active_semester_v1_${userId ?? 'guest'}`;
+}
+export function loadActiveSemesterId(userId?: string | null): string | null {
+  try { return localStorage.getItem(activeSemesterStorageKey(userId)); } catch { return null; }
+}
+export function saveActiveSemesterId(userId: string | null | undefined, id: string | null): void {
+  try {
+    if (id) localStorage.setItem(activeSemesterStorageKey(userId), id);
+    else localStorage.removeItem(activeSemesterStorageKey(userId));
+  } catch { /* storage unavailable */ }
+}
+
+export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId';
+export function hasPendingPreferenceSync(userId: string, key: PreferenceSyncKey): boolean {
+  try { return localStorage.getItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`) === 'true'; } catch { return false; }
+}
+export function setPendingPreferenceSync(userId: string, key: PreferenceSyncKey, pending: boolean): void {
+  try {
+    if (pending) localStorage.setItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`, 'true');
+    else localStorage.removeItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`);
+  } catch { /* next sign-in fetch reconciles */ }
+}
+
+let preferenceSyncChain: Promise<unknown> = Promise.resolve();
+/**
+ * Push one preference key to the account, serialized with other
+ * preference pushes. Pending flag clears only when the local value
+ * still matches what was sent (isCurrent), so a newer offline
+ * change is never marked synced by an older request.
+ */
+export function syncPreferenceKey(
+  ownerId: string,
+  key: PreferenceSyncKey,
+  patch: UserPreferences,
+  isCurrent: () => boolean,
+): Promise<void> {
+  setPendingPreferenceSync(ownerId, key, true);
+  const request = preferenceSyncChain.then(async () => {
+    await updatePreferences(patch);
+    if (isCurrent()) setPendingPreferenceSync(ownerId, key, false);
+  });
+  preferenceSyncChain = request.catch(() => undefined);
+  return request;
+}
+
+export function syncOnboardingSeen(ownerId: string, seen: boolean): Promise<void> {
+  return syncPreferenceKey(ownerId, 'onboardingSeen', { onboardingSeen: seen },
+    () => loadOnboardingSeen() === seen && loadOnboardingOwner() === ownerId);
+}
+
+export function syncActiveSemesterId(ownerId: string, id: string | null): Promise<void> {
+  return syncPreferenceKey(ownerId, 'activeSemesterId', { activeSemesterId: id },
+    () => loadActiveSemesterId(ownerId) === id);
 }
 
 async function parseJsonResponse<T>(response: Response, fallbackMessage: string): Promise<T> {

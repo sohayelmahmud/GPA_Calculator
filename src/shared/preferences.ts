@@ -11,6 +11,8 @@ export interface UserPreferences {
   navTabs?: NavTab[];
   theme?: AppThemePref;
   mode?: AppModePref;
+  onboardingSeen?: boolean;
+  activeSemesterId?: string | null;
 }
 
 export function validateTheme(value: unknown): AppThemePref | null {
@@ -19,6 +21,18 @@ export function validateTheme(value: unknown): AppThemePref | null {
 
 export function validateMode(value: unknown): AppModePref | null {
   return value === 'light' || value === 'dark' ? value : null;
+}
+
+export function validateOnboardingSeen(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+/** Semester id, or null to clear it (e.g. semester deleted). */
+export function validateActiveSemesterId(value: unknown): string | null | undefined {
+  if (value === null) return null;
+  if (typeof value !== 'string') return undefined;
+  const id = value.trim();
+  return id && id.length <= 100 ? id : undefined;
 }
 
 /**
@@ -46,6 +60,16 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!mode) return null;
     prefs.mode = mode;
   }
+  if ('onboardingSeen' in input) {
+    const seen = validateOnboardingSeen(input.onboardingSeen);
+    if (seen === null) return null;
+    prefs.onboardingSeen = seen;
+  }
+  if ('activeSemesterId' in input) {
+    const id = validateActiveSemesterId(input.activeSemesterId);
+    if (id === undefined) return null;
+    prefs.activeSemesterId = id;
+  }
   return prefs;
 }
 
@@ -64,5 +88,9 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (theme) prefs.theme = theme;
   const mode = validateMode(input.mode);
   if (mode) prefs.mode = mode;
+  const seen = validateOnboardingSeen(input.onboardingSeen);
+  if (seen !== null) prefs.onboardingSeen = seen;
+  const semesterId = validateActiveSemesterId(input.activeSemesterId);
+  if (semesterId !== undefined) prefs.activeSemesterId = semesterId;
   return prefs;
 }

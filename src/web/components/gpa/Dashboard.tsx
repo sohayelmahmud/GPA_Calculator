@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   AppData,
   Course,
@@ -12,6 +12,10 @@ import { classifySemesters } from '@shared/semesterCompletion';
 import CourseForm from '@/components/gpa/CourseForm';
 import { DetailedCourseCard } from '@/components/gpa/CourseCards';
 import { GpaSummaryCard, PreviousSemesterCard } from '@/components/gpa/StatCards';
+import {
+  fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId,
+  saveActiveSemesterId, syncActiveSemesterId,
+} from '@/lib/studentHubApi';
 
 interface Props {
   program?: string | null;
@@ -65,15 +69,8 @@ export default function Dashboard({
   deleteMark,
   updatePreviousSemesters,
 }: Props) {
-  const activeSemesterKey = `gpa_calc_active_semester_v1_${userId ?? 'guest'}`;
   const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(
-    () => {
-      try {
-        return localStorage.getItem(activeSemesterKey) ?? data.semesters[0]?.id ?? null;
-      } catch {
-        return data.semesters[0]?.id ?? null;
-      }
-    },
+    () => loadActiveSemesterId(userId) ?? data.semesters[0]?.id ?? null,
   );
   const [newSemName, setNewSemName] = useState('');
   const [showSemForm, setShowSemForm] = useState(false);
@@ -88,23 +85,60 @@ export default function Dashboard({
     data.semesters.find((s) => s.id === selectedSemesterId) ?? data.semesters[0] ?? null;
 
   useEffect(() => {
-    try {
-      const storedId = localStorage.getItem(activeSemesterKey);
-      if (storedId && data.semesters.some((semester) => semester.id === storedId)) {
-        setSelectedSemesterId(storedId);
-      }
-    } catch (error) {
-      console.error('Unable to read selected GPA semester:', error);
+    const storedId = loadActiveSemesterId(userId);
+    if (storedId && data.semesters.some((semester) => semester.id === storedId)) {
+      setSelectedSemesterId(storedId);
     }
-  }, [data.semesters]);
+  }, [data.semesters, userId]);
 
-  const selectSemester = (id: string) => {
+  // Active semester follows the account: DB copy wins on sign-in,
+  // local per-user cache renders instantly, guest stays local-only.
+  // The local key is already per-user, so another account's choice
+  // on this device is never read or migrated.
+  const semesterSyncForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || data.semesters.length === 0) return;
+    const signature = `${userId}:${data.semesters.map((s) => s.id).join(',')}`;
+    if (semesterSyncForRef.current === signature) return;
+    semesterSyncForRef.current = signature;
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (hasPendingPreferenceSync(userId, 'activeSemesterId')) {
+          await syncActiveSemesterId(userId, loadActiveSemesterId(userId));
+          return;
+        }
+        const localAtStart = loadActiveSemesterId(userId);
+        const prefs = await fetchPreferences();
+        if (cancelled || loadActiveSemesterId(userId) !== localAtStart) return;
+        if (prefs && 'activeSemesterId' in prefs) {
+          const serverId = prefs.activeSemesterId ?? null;
+          if (serverId && data.semesters.some((s) => s.id === serverId)) {
+            saveActiveSemesterId(userId, serverId);
+            setSelectedSemesterId(serverId);
+          } else {
+            // Saved semester was deleted: fall back and correct account.
+            const fallback = data.semesters[0]?.id ?? null;
+            saveActiveSemesterId(userId, fallback);
+            setSelectedSemesterId(fallback);
+            await syncActiveSemesterId(userId, fallback);
+          }
+        } else if (localAtStart && data.semesters.some((s) => s.id === localAtStart)) {
+          // First save for this account: migrate the local choice up.
+          await syncActiveSemesterId(userId, localAtStart);
+        }
+      } catch {
+        // Offline: local cache keeps working, pending flag retries.
+        semesterSyncForRef.current = null;
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [userId, data.semesters]);
+
+  const selectSemester = (id: string | null) => {
     setSelectedSemesterId(id);
-    try {
-      localStorage.setItem(activeSemesterKey, id);
-    } catch (error) {
-      console.error('Unable to save selected GPA semester:', error);
-    }
+    saveActiveSemesterId(userId, id);
+    if (userId) void syncActiveSemesterId(userId, id).catch(() => undefined);
   };
 
   // Current CGPA depends on which semesters are actually completed
@@ -392,7 +426,7 @@ export default function Dashboard({
                   const remaining = data.semesters.filter((s) => s.id !== targetId);
                   deleteSemester(targetId);
                   if (selectedSemesterId === targetId) {
-                    setSelectedSemesterId(remaining[0]?.id ?? null);
+                    selectSemester(remaining[0]?.id ?? null);
                   }
                   setConfirmDeleteSem(null);
                 }}

@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../shared';
 
-const SEEN_KEY = 'studenthub_onboarding_seen_v1';
+import { loadOnboardingSeen, saveOnboardingSeen, syncOnboardingSeen, ONBOARDING_CHANGE_EVENT } from '@/lib/studentHubApi';
 
 const steps = [
   { icon: 'calendar', title: 'Calendar, exams & deadlines', text: 'Your classes, exams and deadlines for any date in one place.' },
@@ -11,17 +11,24 @@ const steps = [
   { icon: 'star', title: 'GPA calculator', text: 'SGPA, CGPA and marks, calculated for you.' },
 ] as const;
 
-export default function OnboardingTour({ isGuest }: { isGuest: boolean }) {
-  const [seen, setSeen] = useState(() => {
-    try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return true; }
-  });
+export default function OnboardingTour({ isGuest, userId, waitForSync }: { isGuest: boolean; userId?: string | null; waitForSync?: boolean }) {
+  const [seen, setSeen] = useState(loadOnboardingSeen);
+  // Account copy applied on sign-in (DB wins) updates the tour live.
+  useEffect(() => {
+    const onChange = (event: Event) => setSeen(Boolean((event as CustomEvent).detail?.seen));
+    window.addEventListener(ONBOARDING_CHANGE_EVENT, onChange);
+    return () => window.removeEventListener(ONBOARDING_CHANGE_EVENT, onChange);
+  }, []);
   const [step, setStep] = useState(-1); // -1 = welcome
 
-  if (seen) return null;
+  if (seen || waitForSync) return null;
 
   const finish = () => {
-    try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* ignore */ }
+    saveOnboardingSeen(true, userId ?? null);
     setSeen(true);
+    // Guest stays local-only; signed-in remembers on the account
+    // (pending flag retries offline).
+    if (userId) void syncOnboardingSeen(userId, true).catch(() => undefined);
   };
 
   const current = step >= 0 ? steps[step] : null;

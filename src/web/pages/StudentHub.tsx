@@ -46,6 +46,9 @@ import {
   hasPendingNavTabsSync,
   setPendingNavTabsSync,
   loadStudentHubTabsOwner,
+  loadOnboardingSeen, loadOnboardingOwner, saveOnboardingSeen, syncOnboardingSeen,
+  loadActiveSemesterId, saveActiveSemesterId, syncActiveSemesterId,
+  hasPendingPreferenceSync,
   updateHiddenCourseCodes,
   getStoredFlag,
   installPromptStore,
@@ -318,6 +321,7 @@ export default function StudentHub({
     else setOpenPaper(null);
   };
   const [navigationError, setNavigationError] = useState('');
+  const [onboardingSyncReady, setOnboardingSyncReady] = useState(false);
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
   const hiddenCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
@@ -1127,6 +1131,7 @@ export default function StudentHub({
     if (!user) return;
     const ownerId = user.id;
     let cancelled = false;
+    setOnboardingSyncReady(false);
     const sync = async () => {
       try {
         await navTabsSyncRef.current;
@@ -1136,15 +1141,24 @@ export default function StudentHub({
         }
         if (hasPendingThemeSync(ownerId)) {
           await syncTheme(ownerId);
-          return;
         }
-        if (hasPendingNavTabsSync(ownerId)) return;
+        if (hasPendingPreferenceSync(ownerId, 'onboardingSeen')) {
+          await syncOnboardingSeen(ownerId, loadOnboardingSeen());
+        }
+        if (hasPendingPreferenceSync(ownerId, 'activeSemesterId')) {
+          await syncActiveSemesterId(ownerId, loadActiveSemesterId(ownerId));
+        }
+        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)) return;
         const localAtStart = loadStudentHubTabs();
         const themeAtStart = loadTheme();
         const modeAtStart = loadMode();
+        const onboardingAtStart = loadOnboardingSeen();
+        const semesterAtStart = loadActiveSemesterId(ownerId);
         const prefs = await fetchPreferences();
         if (cancelled || userIdRef.current !== ownerId) return;
-        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)) return;
+        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)
+          || hasPendingPreferenceSync(ownerId, 'onboardingSeen')
+          || hasPendingPreferenceSync(ownerId, 'activeSemesterId')) return;
         if (JSON.stringify(loadStudentHubTabs()) !== JSON.stringify(localAtStart)) return;
         if (loadTheme() !== themeAtStart || loadMode() !== modeAtStart) return;
         const serverTabs = prefs?.navTabs ?? null;
@@ -1181,9 +1195,34 @@ export default function StudentHub({
           setPendingThemeSync(ownerId, true);
           await syncTheme(ownerId);
         }
+        if (cancelled || userIdRef.current !== ownerId) return;
+        // Onboarding: DB wins; migrate local seen up on first save;
+        // another account's seen flag never hides this user's tour.
+        if (prefs && 'onboardingSeen' in prefs) {
+          if (loadOnboardingSeen() === onboardingAtStart) {
+            saveOnboardingSeen(Boolean(prefs.onboardingSeen), ownerId);
+          }
+        } else if (onboardingAtStart
+          && (loadOnboardingOwner() === null || loadOnboardingOwner() === ownerId)) {
+          saveOnboardingSeen(true, ownerId);
+          await syncOnboardingSeen(ownerId, true);
+        } else if (loadOnboardingOwner() !== null && loadOnboardingOwner() !== ownerId) {
+          saveOnboardingSeen(false, ownerId);
+        }
+        // Active semester: DB wins into the per-user local cache
+        // (Dashboard reads it); migrate local choice up if unsaved.
+        if (prefs && 'activeSemesterId' in prefs) {
+          if (loadActiveSemesterId(ownerId) === semesterAtStart) {
+            saveActiveSemesterId(ownerId, prefs.activeSemesterId ?? null);
+          }
+        } else if (semesterAtStart) {
+          await syncActiveSemesterId(ownerId, semesterAtStart);
+        }
       } catch {
         // Offline or server error: local cache keeps working, the
         // pending flag (if any) retries on reconnect.
+      } finally {
+        if (!cancelled && userIdRef.current === ownerId) setOnboardingSyncReady(true);
       }
     };
     const handleOnline = () => { void sync(); };
@@ -1283,7 +1322,7 @@ export default function StudentHub({
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
-      <OnboardingTour isGuest={!user} />
+      <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
       {activeTab === 'Today' && (
         <TodayTab
