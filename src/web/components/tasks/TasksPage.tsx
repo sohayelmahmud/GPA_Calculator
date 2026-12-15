@@ -4,6 +4,7 @@ import { ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@share
 import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroupPosition } from './TasksCard';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
+import BottomSheet from '../shared/BottomSheet';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
@@ -481,11 +482,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
-        <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={()=>{setFormOpen(false);setOpenPanel(null);}}>
-        <div className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
+        <BottomSheet label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={()=>{setFormOpen(false);setOpenPanel(null);}}>
           <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`}</h2>
           <div className="mt-3 space-y-3">
-            <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
+            <input data-autofocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             <div className="flex flex-wrap items-center gap-1.5">
               {draft.tags.map((t) => (
@@ -628,8 +628,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
             </div>
           </div>
-        </div>
-        </div>
+        </BottomSheet>
       )}
       <div className="-mx-3">
         {visible.length === 0

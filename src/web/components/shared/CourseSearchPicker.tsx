@@ -7,8 +7,10 @@ import { Icon } from '../shared';
 // tap a result to select it. Results overlay the page anchored just
 // under the field (solid .picker-overlay background, never pushes
 // content down). Free text alone never changes the selected course.
-export default function CourseSearchPicker({ label = 'Course', value, valueName, onChange }: {
+export default function CourseSearchPicker({ label = 'Course', value, valueName, onChange, autoFocus = false }: {
   label?: string;
+  /** Bottom-sheet forms autofocus the course field on open. */
+  autoFocus?: boolean;
   value: string;
   valueName?: string;
   onChange: (code: string, name: string) => void;
@@ -92,6 +94,7 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
       <div className="relative z-[61] mt-1.5">
         <input
           ref={inputRef}
+          data-autofocus={autoFocus || undefined}
           value={open ? query : selectedLabel}
           onFocus={focus}
           onChange={(event) => { setQuery(event.target.value); setOpen(true); }}

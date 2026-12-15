@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CharCounter } from '../shared/FieldError';
+import BottomSheet from '../shared/BottomSheet';
 import {
   createCrExam,
   createStudentHubTask,
@@ -159,11 +160,10 @@ function PageShell({ title, subtitle, onBack, children }: {
   );
 }
 
-// Add/edit form as a popup over the page (same pattern as the task
-// form), so tapping edit on the last entry opens the form right there
-// instead of expanding unseen at the top of the page. Backdrop tap or
-// Cancel closes. Picker overlays inside use z-[59]+, above this z-50
-// backdrop, so course/day/type pickers still overlay the popup.
+// Add/edit form as a bottom sheet (same pattern as the task form):
+// slides up, autofocuses the title, rides above the keyboard.
+// Backdrop tap or Cancel closes. Picker overlays inside use z-[59]+,
+// above this z-50 backdrop, so pickers still overlay the sheet.
 function FormPopup({ title, error, onClose, children }: {
   title: string;
   error: string;
@@ -171,19 +171,11 @@ function FormPopup({ title, error, onClose, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div className="task-popup-backdrop fixed inset-0 z-50 overflow-y-auto p-4" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className="task-popup mx-auto mt-10 max-w-md rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <p className="text-sm font-bold text-[#172235]">{title}</p>
-        {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
-        <div className="mt-3 space-y-3">{children}</div>
-      </div>
-    </div>
+    <BottomSheet label={title} onClose={onClose}>
+      <p className="text-sm font-bold text-[#172235]">{title}</p>
+      {error && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
+      <div className="mt-3 space-y-3">{children}</div>
+    </BottomSheet>
   );
 }
 
@@ -297,6 +289,7 @@ export function CrTimetablePage(props: PageProps) {
       {draft && target && (
         <FormPopup title={draft.id ? 'Edit class' : 'Add class'} error={error} onClose={() => setDraft(null)}>
             <CourseSearchPicker
+              autoFocus
               value={draft.courseCode}
               valueName={draft.courseName}
               onChange={(courseCode, courseName) => setDraft({ ...draft, courseCode, courseName })}
@@ -509,6 +502,7 @@ export function CrMakeupPage(props: PageProps) {
       {makeupDraft && target && (
         <FormPopup title={makeupDraft.id ? 'Edit makeup class' : 'Add makeup class'} error={error} onClose={() => setMakeupDraft(null)}>
             <CourseSearchPicker
+              autoFocus
               value={makeupDraft.courseCode}
               valueName={makeupDraft.courseName}
               onChange={(courseCode, courseName) => setMakeupDraft({ ...makeupDraft, courseCode, courseName })}
@@ -706,6 +700,7 @@ export function CrExamsPage(props: PageProps) {
       {draft && target && (
         <FormPopup title={draft.originalCourseCode ? 'Edit exam' : 'Add exam'} error={error} onClose={() => setDraft(null)}>
             <CourseSearchPicker
+              autoFocus
               value={draft.courseCode}
               valueName={draft.courseName}
               onChange={(courseCode, courseName) => setDraft({ ...draft, courseCode, courseName })}
@@ -954,7 +949,7 @@ export function CrDeadlinesPage(props: PageProps) {
       {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
         <FormPopup title={draft.id ? 'Edit deadline' : 'Add deadline'} error={error} onClose={() => setDraft(null)}>
-          <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Title, e.g. EW Assignment 4" className={inputClass} />
+          <input data-autofocus value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="Title, e.g. EW Assignment 4" className={inputClass} />
           <CourseSearchPicker
             label="Course (optional)"
             value={draft.courseCode}
