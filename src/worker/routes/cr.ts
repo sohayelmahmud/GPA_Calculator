@@ -665,6 +665,43 @@ async function activeExamTerm(c: any): Promise<string | null> {
     return row ? String(row.name) : null;
 }
 
+// CR exam list is appointment-gated like every other CR area; the
+// student datesheet route is public and must not double as this.
+crRoutes.get('/api/studenthub/cr/exams', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const target = parseTarget({
+        program: c.req.query('program'),
+        semester: c.req.query('semester'),
+        section: c.req.query('section'),
+    });
+    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    const term = await activeExamTerm(c);
+    if (!term) return c.json({ term: null, exams: [] });
+    const rows = await c.env.gpa_db
+        .prepare(
+            `SELECT course_code, course_title, teacher, date, start_time, end_time, rooms_json
+             FROM exam_slots
+             WHERE term = ? AND program = ? AND semester_no = ? AND section_short = ?
+             ORDER BY date, start_time`,
+        )
+        .bind(term, target.program, target.semester, sectionShort(target))
+        .all<{ course_code: string; course_title: string; teacher: string; date: string; start_time: string; end_time: string; rooms_json: string }>();
+    return c.json({
+        term,
+        exams: rows.results.map((row) => ({
+            courseCode: row.course_code,
+            courseTitle: row.course_title,
+            teacher: row.teacher,
+            date: row.date,
+            startTime: row.start_time,
+            endTime: row.end_time,
+            rooms: JSON.parse(row.rooms_json || '[]') as string[],
+        })),
+    });
+});
+
 crRoutes.post('/api/studenthub/cr/exams', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);

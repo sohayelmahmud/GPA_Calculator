@@ -396,7 +396,7 @@ const TOOLS: Tool[] = [
         name: 'cr_list_exams', scope: 'cr:exams:write',
         description: 'CR: exam datesheet of a section you manage.',
         inputSchema: obj({ ...targetProps }),
-        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/exams?${targetQuery(targetOf(ctx, args))}`),
+        run: (ctx, args) => must(ctx, 'GET', `/api/studenthub/cr/exams?${targetQuery(targetOf(ctx, args))}`),
     },
     {
         name: 'cr_create_exam', scope: 'cr:exams:write',

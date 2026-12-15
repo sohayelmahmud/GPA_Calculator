@@ -6,10 +6,12 @@ import { authRoutes } from '../src/worker/routes/auth.ts';
 import { taskRoutes } from '../src/worker/routes/tasks.ts';
 import { crRoutes } from '../src/worker/routes/cr.ts';
 import { examRoutes } from '../src/worker/routes/exams.ts';
+import { academicRoutes } from '../src/worker/routes/academic.ts';
+import { routineRoutes } from '../src/worker/routes/routines.ts';
 import { paperRoutes } from '../src/worker/routes/papers.ts';
 import { mcpRoutes, setMcpDispatcher } from '../src/worker/routes/mcp.ts';
 import { hashMcpToken } from '../src/worker/mcpTokens.ts';
-import { parseMcpScopes } from '../src/shared/mcpScopes.ts';
+import { parseMcpScopes, MCP_SCOPE_IDS } from '../src/shared/mcpScopes.ts';
 
 // MCP: token scopes gate tools, CR appointment still gates CR
 // writes, revoked/expired tokens die, and a token alone cannot
@@ -28,13 +30,45 @@ function fakeDb() {
     tasks: [
       { id: 11, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2B', title: 'Quiz 4', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
       { id: 12, scope: 'personal', kind: 'study', program: null, semester: null, section: null, title: 'Revise DS', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-21T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
+      { id: 13, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2A', title: 'Quiz 2A', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'other-cr', done: 0 },
+      { id: 14, scope: 'personal', kind: 'personal', program: null, semester: null, section: null, title: 'Stu task', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-22T00:00:00.000Z', place: null, created_by: 'u1', done: 0 },
     ] as any[],
-    slots: [] as any[],
-    exams: [] as any[],
-    makeups: [] as any[],
+    slots: [
+      { id: 'slot-2b', program: 'BCS', semester: 2, section: '2B', course_code: 'CSC241', day_of_week: 'Thu', start_time: '14:30', end_time: '16:00', room: '107', teacher_name: 'Dr Yasir', slot_type: 'Lecture', course_name: 'Object Oriented Programming' },
+      { id: 'slot-2a', program: 'BCS', semester: 2, section: '2A', course_code: 'CSC102', day_of_week: 'Sat', start_time: '11:30', end_time: '13:00', room: '111', teacher_name: 'Mr Haseeb', slot_type: 'Lecture', course_name: 'Discrete Structures' },
+    ] as any[],
+    exams: [
+      { term: 'FA26', program: 'BCS', semester_no: 2, section_short: 'BCS-2B', course_code: 'CSC241', course_title: 'Object Oriented Programming', teacher: 'Dr Yasir', date: '2027-01-08', start_time: '08:30', end_time: '11:30', rooms_json: '["106"]' },
+      { term: 'FA26', program: 'BCS', semester_no: 2, section_short: 'BCS-2A', course_code: 'CSC102', course_title: 'Discrete Structures', teacher: 'Mr Haseeb', date: '2027-01-13', start_time: '08:30', end_time: '11:30', rooms_json: '["107"]' },
+    ] as any[],
+    makeups: [
+      { id: 'makeup-2b', program: 'BCS', semester: 2, section: '2B', course_code: 'CSC241', date: '2099-01-01', start_time: '10:00', end_time: '11:30', room: '107', teacher: 'Dr Yasir', type: 'Lecture', note: '', course_name: 'Object Oriented Programming' },
+      { id: 'makeup-2a', program: 'BCS', semester: 2, section: '2A', course_code: 'CSC102', date: '2099-01-02', start_time: '10:00', end_time: '11:30', room: '111', teacher: 'Mr Haseeb', type: 'Lecture', note: '', course_name: 'Discrete Structures' },
+    ] as any[],
+    papers: [
+      { id: 1, course_code: 'CSC241', term: 'FA25', type: 'Mid', title: null, size_bytes: 123 },
+      { id: 2, course_code: 'CSC102', term: 'FA25', type: 'Final', title: null, size_bytes: 456 },
+    ] as any[],
+    savedPapers: [
+      { user_id: 'u1', paper_id: 1 },
+      { user_id: 'cr1', paper_id: 2 },
+    ] as any[],
+    semesters: [
+      { id: 'sem-u1', user_id: 'u1', name: 'Semester 2', sort_order: 1 },
+      { id: 'sem-cr', user_id: 'cr1', name: 'Semester 2', sort_order: 1 },
+    ] as any[],
+    courses: [
+      { id: 'course-u1', user_id: 'u1', semester_id: 'sem-u1', code: 'CSC241', name: 'OOP', credits: 4, has_lab: 1, scheme: '{}' },
+      { id: 'course-cr', user_id: 'cr1', semester_id: 'sem-cr', code: 'CSC102', name: 'DS', credits: 3, has_lab: 0, scheme: '{}' },
+    ] as any[],
+    marks: [{ id: 'mark-u1', user_id: 'u1', course_id: 'course-u1', sort_order: 1, obtained: 80 }] as any[],
+    gradeScale: [{ id: 'gs-u1', user_id: 'u1', min_percent: 85, grade_point: 4, letter: 'A' }] as any[],
+    previousSemesters: [{ id: 'prev-u1', user_id: 'u1', name: 'Semester 1', credits: 17, sgpa: 3.88 }] as any[],
+    done: [] as any[],
     nextTaskId: 100,
   };
   const stmt = (sql: string, args: any[] = []): any => ({
+    sql, args,
     bind: (...a: any[]) => stmt(sql, a),
     first: async () => {
       if (sql.includes('FROM sessions')) {
@@ -54,16 +88,21 @@ function fakeDb() {
         return state.tokens.find((t) => t.id === args[0] && t.user_id === args[1]) ?? null;
       }
       if (sql.includes('FROM mcp_tokens WHERE id')) return state.tokens.find((t) => t.id === args[0]) ?? null;
-      if (sql.includes('FROM preset_courses')) return { code: 'CSC241', name: 'Object Oriented Programming', credits: 4 };
+      if (sql.includes('FROM preset_courses')) {
+        const code = String(args[0] ?? 'CSC241').toUpperCase();
+        return { code, name: code === 'CSC102' ? 'Discrete Structures' : 'Object Oriented Programming', credits: 4 };
+      }
       if (sql.includes('FROM routine_terms')) return null;
       if (sql.includes('FROM exam_terms')) return { name: 'FA26' };
       if (sql.includes('FROM routine_option_slots')) return null;
       if (sql.includes('FROM routine_slots WHERE id')) return state.slots.find((s) => s.id === args[0]) ?? null;
-      if (sql.includes('FROM routine_slots')) return state.slots[0] ?? { id: 'known' };
+      if (sql.includes('FROM routine_slots')) {
+        return state.slots.find((x) => !args[0] || x.course_code === String(args[0]).toUpperCase()) ?? null;
+      }
       if (sql.includes('SELECT scope FROM tasks')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM makeup_classes WHERE id')) return state.makeups.find((m) => m.id === args[0]) ?? null;
-      if (sql.includes('FROM task_done')) return null;
+      if (sql.includes('FROM task_done')) return state.done.find((d) => d.task_id === args[0] && d.user_id === args[1]) ?? null;
       return null;
     },
     all: async () => {
@@ -74,10 +113,69 @@ function fakeDb() {
       if (sql.includes('FROM cr_permissions')) {
         return { results: state.crs.filter((r) => r.user_id === args[0] || r.email.toLowerCase() === String(args[1]).toLowerCase()) };
       }
-      if (sql.includes('FROM tasks t')) return { results: state.tasks };
-      if (sql.includes('FROM exam_slots')) return { results: state.exams };
-      if (sql.includes('FROM makeup_classes m')) return { results: state.makeups };
-      if (sql.includes('FROM routine_slots s')) return { results: state.slots };
+      if (sql.includes('DISTINCT program')) return { results: [{ program: 'BCS' }] };
+      if (sql.includes('DISTINCT semester')) return { results: [{ semester: 2 }] };
+      if (sql.includes('FROM programs') || sql.includes('FROM program_sections')) return { results: [] };
+      if (sql.includes('FROM routine_sections')) return { results: [] };
+      if (sql.includes('DISTINCT section')) {
+        const sections = [...new Set(state.slots
+          .filter((x) => x.program === args[0] && x.semester === args[1])
+          .map((x) => x.section))];
+        return { results: sections.map((section) => ({ section })) };
+      }
+      if (sql.includes('FROM preset_courses')) {
+        return { results: [
+          { code: 'CSC241', name: 'Object Oriented Programming', credits: 4, aliases: null },
+          { code: 'CSC102', name: 'Discrete Structures', credits: 3, aliases: null },
+        ] };
+      }
+      if (sql.includes('FROM course_templates')) return { results: [] };
+      if (sql.includes('FROM user_routine_overrides')) return { results: [] };
+      if (sql.includes('FROM task_tags')) return { results: [] };
+      if (sql.includes('FROM tasks t')) {
+        const withDone = (rows: any[], userId: any) => rows.map((t) => ({
+          ...t, done: state.done.some((d) => d.task_id === t.id && d.user_id === userId) ? 1 : 0,
+        }));
+        if (sql.includes("t.scope='section' AND UPPER(t.program)")) {
+          const variants = args.slice(3).map((v: any) => String(v).toUpperCase());
+          return { results: withDone(state.tasks.filter((t) =>
+            t.scope === 'section' && t.program === args[1] && t.semester === args[2]
+            && variants.includes(String(t.section).toUpperCase())), args[0]) };
+        }
+        return { results: withDone(state.tasks.filter((t) =>
+          t.scope === 'section' || t.created_by === args[0]), args[0]) };
+      }
+      if (sql.includes('FROM exam_slots')) {
+        return { results: state.exams.filter((e) =>
+          e.term === args[0] && e.program === args[1] && e.semester_no === args[2]
+          && e.section_short === args[3]) };
+      }
+      if (sql.includes('FROM makeup_classes m')) {
+        return { results: state.makeups.filter((m) => m.program === args[0] && m.semester === args[1]) };
+      }
+      if (sql.includes('FROM routine_slots s')) {
+        const variants = args.slice(2).map((v: any) => String(v).toUpperCase());
+        return { results: state.slots.filter((x) =>
+          x.program === args[0] && x.semester === args[1]
+          && variants.includes(String(x.section).toUpperCase())) };
+      }
+      if (sql.includes('FROM routine_slots')) return { results: state.slots };
+      if (sql.includes('GROUP BY course_code')) {
+        const counts = new Map<string, number>();
+        for (const paper of state.papers) counts.set(paper.course_code, (counts.get(paper.course_code) ?? 0) + 1);
+        return { results: [...counts].map(([course_code, n]) => ({ course_code, n })) };
+      }
+      if (sql.includes('FROM papers WHERE course_code IN')) {
+        return { results: state.papers.filter((paper) => args.includes(paper.course_code)) };
+      }
+      if (sql.includes('FROM user_saved_papers')) {
+        return { results: state.savedPapers.filter((r) => r.user_id === args[0]) };
+      }
+      if (sql.includes('FROM semesters')) return { results: state.semesters.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM courses')) return { results: state.courses.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM marks')) return { results: state.marks.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM grade_scale')) return { results: state.gradeScale.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM previous_semesters')) return { results: state.previousSemesters.filter((r) => r.user_id === args[0]) };
       return { results: [] };
     },
     run: async () => {
@@ -96,12 +194,60 @@ function fakeDb() {
         state.tasks.push({ id: state.nextTaskId, scope: args[0], kind: args[1], program: args[2], semester: args[3], section: args[4], title: args[5], tag: args[6], tag_color: args[7], tags_json: args[8], course_code: args[9], slot_ids_json: args[10], due_at: args[11], place: args[12], created_by: args[13], done: 0 });
         return { meta: { last_row_id: state.nextTaskId++, changes } };
       } else if (sql.startsWith('UPDATE tasks SET')) {
-        const t = state.tasks.find((x) => x.id === args[args.length - 1]); if (t) t.title = args[0]; else changes = 0;
+        const t = state.tasks.find((x) => x.id === args[args.length - 1]);
+        if (t) {
+          [t.title, t.tag, t.tag_color, t.tags_json, t.course_code, t.slot_ids_json,
+            t.due_at, t.place, t.program, t.semester, t.section, t.kind] = args;
+        } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM task_done')) {
+        const before = state.done.length;
+        state.done = state.done.filter((d) => !(d.task_id === args[0] && (args[1] === undefined || d.user_id === args[1])));
+        changes = before - state.done.length;
+      } else if (sql.startsWith('INSERT OR IGNORE INTO task_done') || sql.startsWith('INSERT INTO task_done')) {
+        if (!state.done.some((d) => d.task_id === args[0] && d.user_id === args[1])) {
+          state.done.push({ task_id: args[0], user_id: args[1], done_at: args[2] });
+        } else changes = 0;
       } else if (sql.startsWith('DELETE FROM tasks')) {
+        const before = state.tasks.length;
         state.tasks = state.tasks.filter((x) => x.id !== args[0]);
+        changes = before - state.tasks.length;
+      } else if (sql.startsWith('UPDATE routine_slots SET')) {
+        const slot = state.slots.find((x) => x.id === args[args.length - 1]);
+        if (slot) {
+          [slot.program, slot.semester, slot.section, slot.course_code, slot.day_of_week,
+            slot.start_time, slot.end_time, slot.room, slot.teacher_name, slot.slot_type] = args;
+        } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM routine_slots')) {
+        const before = state.slots.length;
+        state.slots = state.slots.filter((x) => x.id !== args[0]);
+        changes = before - state.slots.length;
+      } else if (sql.startsWith('UPDATE makeup_classes SET')) {
+        const makeup = state.makeups.find((x) => x.id === args[args.length - 1]);
+        if (makeup) {
+          [makeup.program, makeup.semester, makeup.section, makeup.course_code, makeup.date,
+            makeup.start_time, makeup.end_time, makeup.room, makeup.teacher, makeup.type, makeup.note] = args;
+        } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM makeup_classes')) {
+        const before = state.makeups.length;
+        state.makeups = state.makeups.filter((x) => x.id !== args[0]);
+        changes = before - state.makeups.length;
+      } else if (sql.startsWith('UPDATE exam_slots SET')) {
+        const exam = state.exams.find((x) => x.term === args[7] && x.section_short === args[8]
+          && x.course_code === args[9] && x.date === args[10]);
+        if (exam) {
+          [exam.course_code, exam.course_title, exam.teacher, exam.date,
+            exam.start_time, exam.end_time, exam.rooms_json] = args;
+        } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM exam_slots')) {
+        const before = state.exams.length;
+        state.exams = state.exams.filter((x) => !(x.term === args[0] && x.section_short === args[1]
+          && x.course_code === args[2] && x.date === args[3]));
+        changes = before - state.exams.length;
       } else if (sql.startsWith('INSERT INTO routine_slots')) {
         state.slots.push({ id: args[0], program: args[1], semester: args[2], section: args[3], course_code: args[4], day_of_week: args[5], start_time: args[6], end_time: args[7], room: args[8], teacher_name: args[9], slot_type: args[10] });
       } else if (sql.startsWith('INSERT INTO exam_slots')) {
+        state.exams = state.exams.filter((x) => !(x.term === args[0] && x.section_short === args[3]
+          && x.course_code === args[4] && x.date === args[7]));
         state.exams.push({ term: args[0], program: args[1], semester_no: args[2], section_short: args[3], course_code: args[4], course_title: args[5], teacher: args[6], date: args[7], start_time: args[8], end_time: args[9], rooms_json: args[10] });
       } else if (sql.startsWith('INSERT INTO makeup_classes')) {
         state.makeups.push({ id: args[0], program: args[1], semester: args[2], section: args[3], course_code: args[4], date: args[5], start_time: args[6], end_time: args[7], room: args[8], teacher: args[9], type: args[10], note: args[11] });
@@ -111,7 +257,13 @@ function fakeDb() {
   });
   const db = {
     prepare: (sql: string) => stmt(sql),
-    batch: async (stmts: any[]) => { for (const s of stmts) await s.run(); return []; },
+    batch: async (stmts: any[]) => {
+      const out = [];
+      for (const s of stmts) {
+        out.push(/^\s*(SELECT|PRAGMA)/i.test(s.sql) ? await s.all() : await s.run());
+      }
+      return out;
+    },
   };
   return { db, state };
 }
@@ -124,6 +276,8 @@ function makeApp() {
   app.route('/', crRoutes);
   app.route('/', examRoutes);
   app.route('/', paperRoutes);
+  app.route('/', academicRoutes);
+  app.route('/', routineRoutes);
   app.route('/', mcpRoutes);
   setMcpDispatcher((request, env) => app.request(request, undefined, env));
   return app;
@@ -309,4 +463,389 @@ test('unknown tool and bad expiry are rejected', async () => {
     body: JSON.stringify({ name: 'X', scopes: [], expiryDays: 9999 }),
   }, env(db));
   assert.equal(bad.status, 400);
+});
+
+// ─── Full tool coverage: every tool, every area ───
+
+const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:read', 'exams:read', 'gpa:read', 'papers:read'];
+const ALL_TOOLS = [
+  'get_profile', 'get_schedule', 'list_deadlines', 'list_tasks',
+  'create_task', 'update_task', 'delete_task', 'mark_task_done',
+  'list_exams', 'get_gpa', 'list_papers',
+  'cr_list_deadlines', 'cr_create_deadline', 'cr_update_deadline', 'cr_delete_deadline',
+  'cr_list_makeup', 'cr_create_makeup', 'cr_update_makeup', 'cr_delete_makeup',
+  'cr_list_timetable', 'cr_create_timetable_slot', 'cr_update_timetable_slot', 'cr_delete_timetable_slot',
+  'cr_list_exams', 'cr_create_exam', 'cr_update_exam', 'cr_delete_exam',
+];
+const OWN = { program: 'BCS', semester: 2, section: '2B' };
+const OTHER = { program: 'BCS', semester: 2, section: '2A' };
+const ok = (res: any, label: string) =>
+  assert.equal(res.body.result.isError, undefined, `${label}: ${JSON.stringify(res.body)}`);
+const denied = (res: any, label: string) =>
+  assert.equal(res.body.result.isError, true, `${label} should be denied: ${JSON.stringify(res.body)}`);
+
+test('tools/list with every scope lists every tool; no scopes lists none', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const all = await createToken(app, db, 'u1', [...MCP_SCOPE_IDS]);
+  const list = await rpc(app, db, all.token, 'tools/list');
+  assert.deepEqual(list.body.result.tools.map((t: any) => t.name), ALL_TOOLS);
+  const none = await createToken(app, db, 'u1', []);
+  const empty = await rpc(app, db, none.token, 'tools/list');
+  assert.deepEqual(empty.body.result.tools, []);
+});
+
+test('every read tool: happy path with scope, denied without', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'u1', READ_SCOPES);
+  const noScope = await createToken(app, db, 'u1', []);
+
+  const profile = await callTool(app, db, token, 'get_profile');
+  ok(profile, 'get_profile');
+  assert.equal(profile.body.result.structuredContent.email, 'u1@x.test');
+  assert.equal(profile.body.result.structuredContent.section, '2B');
+  assert.equal(profile.body.result.structuredContent.hasPassword, undefined);
+
+  const schedule = await callTool(app, db, token, 'get_schedule');
+  ok(schedule, 'get_schedule');
+  assert.deepEqual(schedule.body.result.structuredContent.slots.map((s: any) => s.course_code), ['CSC241']);
+  assert.deepEqual(schedule.body.result.structuredContent.makeupClasses.map((m: any) => m.id), ['makeup-2b']);
+
+  const deadlines = await callTool(app, db, token, 'list_deadlines');
+  ok(deadlines, 'list_deadlines');
+  assert.deepEqual(deadlines.body.result.structuredContent.deadlines.map((t: any) => t.title), ['Quiz 4']);
+
+  const tasks = await callTool(app, db, token, 'list_tasks');
+  ok(tasks, 'list_tasks');
+  assert.deepEqual(tasks.body.result.structuredContent.tasks.map((t: any) => t.title), ['Stu task']);
+
+  const exams = await callTool(app, db, token, 'list_exams');
+  ok(exams, 'list_exams');
+  assert.deepEqual(exams.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC241']);
+  assert.deepEqual(exams.body.result.structuredContent.exams[0].rooms, ['106']);
+
+  const gpa = await callTool(app, db, token, 'get_gpa');
+  ok(gpa, 'get_gpa');
+  assert.deepEqual(gpa.body.result.structuredContent.semesters.map((s: any) => s.id), ['sem-u1']);
+  assert.deepEqual(gpa.body.result.structuredContent.courses.map((c: any) => c.code), ['CSC241']);
+  assert.equal(gpa.body.result.structuredContent.marks.length, 1);
+  assert.equal(gpa.body.result.structuredContent.gradeScale[0].letter, 'A');
+  assert.equal(gpa.body.result.structuredContent.previousSemesters[0].sgpa, 3.88);
+
+  const papers = await callTool(app, db, token, 'list_papers', { courseCodes: ['CSC241'] });
+  ok(papers, 'list_papers');
+  assert.deepEqual(papers.body.result.structuredContent.papers.map((p: any) => p.id), [1]);
+  assert.deepEqual(papers.body.result.structuredContent.savedPaperIds, [1]);
+  assert.equal(papers.body.result.structuredContent.allCourses.length, 2);
+
+  for (const name of ['get_profile', 'get_schedule', 'list_deadlines', 'list_tasks', 'list_exams', 'get_gpa', 'list_papers']) {
+    const res = await callTool(app, db, noScope.token, name);
+    denied(res, `${name} without scope`);
+    assert.match(res.body.result.content[0].text, /permission/);
+  }
+});
+
+test('task lifecycle: create, update, mark done/undo, delete', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'u1', ['tasks:read', 'tasks:write']);
+
+  const made = await callTool(app, db, token, 'create_task',
+    { title: 'Draft', dueAt: '2026-12-24T00:00:00Z', kind: 'study' });
+  ok(made, 'create_task');
+  const id = made.body.result.structuredContent.task.id;
+
+  const updated = await callTool(app, db, token, 'update_task',
+    { id, title: 'Draft v2', dueAt: '2026-12-25T00:00:00Z' });
+  ok(updated, 'update_task');
+  assert.equal(state.tasks.find((t) => t.id === id).title, 'Draft v2');
+
+  const done = await callTool(app, db, token, 'mark_task_done', { id, done: true });
+  ok(done, 'mark_task_done true');
+  assert.equal(done.body.result.structuredContent.done, true);
+  let list = await callTool(app, db, token, 'list_tasks');
+  assert.equal(list.body.result.structuredContent.tasks.find((t: any) => t.id === id).done, true);
+
+  const undo = await callTool(app, db, token, 'mark_task_done', { id, done: false });
+  ok(undo, 'mark_task_done false');
+  list = await callTool(app, db, token, 'list_tasks');
+  assert.equal(list.body.result.structuredContent.tasks.find((t: any) => t.id === id).done, false);
+
+  // Marking a section deadline submitted is the student's own state.
+  const submitted = await callTool(app, db, token, 'mark_task_done', { id: 11, done: true });
+  ok(submitted, 'mark deadline submitted');
+
+  const deleted = await callTool(app, db, token, 'delete_task', { id });
+  ok(deleted, 'delete_task');
+  assert.equal(state.tasks.some((t) => t.id === id), false);
+});
+
+test('task edits without write scope, and on other people\u2019s rows, are denied', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const readOnly = await createToken(app, db, 'u1', ['tasks:read', 'deadlines:read']);
+  for (const [name, args] of [
+    ['create_task', { title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
+    ['update_task', { id: 14, title: 'Hacked' }],
+    ['delete_task', { id: 14 }],
+    ['mark_task_done', { id: 14, done: true }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, readOnly.token, name, args), `${name} read-only`);
+  }
+  assert.equal(state.tasks.find((t) => t.id === 14).title, 'Stu task');
+  assert.equal(state.done.length, 0);
+
+  // Write scope alone (no read) still edits own tasks…
+  const writeOnly = await createToken(app, db, 'u1', ['tasks:write']);
+  ok(await callTool(app, db, writeOnly.token, 'update_task', { id: 14, title: 'Stu task v2' }), 'write-only update');
+  denied(await callTool(app, db, writeOnly.token, 'list_tasks'), 'write-only list');
+
+  // …but never another user's personal task or a section deadline.
+  denied(await callTool(app, db, writeOnly.token, 'update_task', { id: 12, title: 'Hacked' }), 'update other personal');
+  denied(await callTool(app, db, writeOnly.token, 'delete_task', { id: 12 }), 'delete other personal');
+  denied(await callTool(app, db, writeOnly.token, 'mark_task_done', { id: 12, done: true }), 'mark other personal');
+  denied(await callTool(app, db, writeOnly.token, 'update_task', { id: 11, title: 'Hacked' }), 'update deadline via task tool');
+  denied(await callTool(app, db, writeOnly.token, 'delete_task', { id: 11 }), 'delete deadline via task tool');
+  assert.equal(state.tasks.find((t) => t.id === 12).title, 'Revise DS');
+  assert.equal(state.tasks.find((t) => t.id === 11).title, 'Quiz 4');
+});
+
+test('CR deadlines CRUD: own section works, other section and no-scope denied', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'cr1', ['cr:deadlines:write']);
+
+  const list = await callTool(app, db, token, 'cr_list_deadlines', OWN);
+  ok(list, 'cr_list_deadlines own');
+  assert.deepEqual(list.body.result.structuredContent.tasks.map((t: any) => t.title), ['Quiz 4']);
+  denied(await callTool(app, db, token, 'cr_list_deadlines', OTHER), 'cr_list_deadlines other');
+
+  const made = await callTool(app, db, token, 'cr_create_deadline',
+    { ...OWN, title: 'Quiz 5', dueAt: '2026-12-23T00:00:00Z' });
+  ok(made, 'cr_create_deadline own');
+  const id = made.body.result.structuredContent.task.id;
+  denied(await callTool(app, db, token, 'cr_create_deadline',
+    { ...OTHER, title: 'Quiz X', dueAt: '2026-12-23T00:00:00Z' }), 'cr_create_deadline other');
+
+  ok(await callTool(app, db, token, 'cr_update_deadline', { ...OWN, id, title: 'Quiz 5 v2' }), 'cr_update_deadline own');
+  assert.equal(state.tasks.find((t) => t.id === id).title, 'Quiz 5 v2');
+  denied(await callTool(app, db, token, 'cr_update_deadline', { ...OTHER, id, title: 'Moved' }), 'move deadline to other');
+  denied(await callTool(app, db, token, 'cr_update_deadline', { ...OWN, id: 13, title: 'Hacked' }), 'update other deadline');
+  assert.equal(state.tasks.find((t) => t.id === 13).title, 'Quiz 2A');
+
+  denied(await callTool(app, db, token, 'cr_delete_deadline', { id: 13 }), 'delete other deadline');
+  ok(await callTool(app, db, token, 'cr_delete_deadline', { id }), 'cr_delete_deadline own');
+  assert.equal(state.tasks.some((t) => t.id === id), false);
+
+  const noScope = await createToken(app, db, 'cr1', ['deadlines:read']);
+  for (const [name, args] of [
+    ['cr_list_deadlines', OWN],
+    ['cr_create_deadline', { ...OWN, title: 'X', dueAt: '2026-12-23T00:00:00Z' }],
+    ['cr_update_deadline', { ...OWN, id: 11, title: 'X' }],
+    ['cr_delete_deadline', { id: 11 }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, noScope.token, name, args), `${name} without scope`);
+  }
+});
+
+test('CR makeup CRUD: own section works, other section and no-scope denied', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'cr1', ['cr:makeup:write']);
+
+  const list = await callTool(app, db, token, 'cr_list_makeup', OWN);
+  ok(list, 'cr_list_makeup own');
+  assert.deepEqual(list.body.result.structuredContent.makeupClasses.map((m: any) => m.id), ['makeup-2b']);
+  denied(await callTool(app, db, token, 'cr_list_makeup', OTHER), 'cr_list_makeup other');
+
+  const made = await callTool(app, db, token, 'cr_create_makeup',
+    { ...OWN, courseCode: 'CSC102', date: '2099-01-03', start: '10:00', end: '11:30', type: 'Lab', room: 'CL-8' });
+  ok(made, 'cr_create_makeup own');
+  const id = made.body.result.structuredContent.id;
+  denied(await callTool(app, db, token, 'cr_create_makeup',
+    { ...OTHER, courseCode: 'CSC102', date: '2099-01-03', start: '10:00', end: '11:30' }), 'cr_create_makeup other');
+
+  ok(await callTool(app, db, token, 'cr_update_makeup', { ...OWN, id, room: 'CL-14' }), 'cr_update_makeup own');
+  assert.equal(state.makeups.find((m) => m.id === id).room, 'CL-14');
+  denied(await callTool(app, db, token, 'cr_update_makeup', { ...OTHER, id, room: 'X' }), 'move makeup to other');
+  denied(await callTool(app, db, token, 'cr_update_makeup', { ...OWN, id: 'makeup-2a', room: 'X' }), 'update other makeup');
+  assert.equal(state.makeups.find((m) => m.id === 'makeup-2a').room, '111');
+
+  denied(await callTool(app, db, token, 'cr_delete_makeup', { id: 'makeup-2a' }), 'delete other makeup');
+  ok(await callTool(app, db, token, 'cr_delete_makeup', { id }), 'cr_delete_makeup own');
+  assert.equal(state.makeups.some((m) => m.id === id), false);
+
+  const noScope = await createToken(app, db, 'cr1', ['schedule:read']);
+  for (const [name, args] of [
+    ['cr_list_makeup', OWN],
+    ['cr_create_makeup', { ...OWN, courseCode: 'CSC241', date: '2099-01-03', start: '10:00', end: '11:30' }],
+    ['cr_update_makeup', { ...OWN, id: 'makeup-2b', room: 'X' }],
+    ['cr_delete_makeup', { id: 'makeup-2b' }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, noScope.token, name, args), `${name} without scope`);
+  }
+});
+
+test('CR timetable CRUD: own section works, other section and no-scope denied', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'cr1', ['cr:timetable:write']);
+
+  const list = await callTool(app, db, token, 'cr_list_timetable', OWN);
+  ok(list, 'cr_list_timetable own');
+  assert.deepEqual(list.body.result.structuredContent.slots.map((s: any) => s.id), ['slot-2b']);
+  denied(await callTool(app, db, token, 'cr_list_timetable', OTHER), 'cr_list_timetable other');
+
+  const made = await callTool(app, db, token, 'cr_create_timetable_slot',
+    { ...OWN, courseCode: 'CSC102', day: 'Tue', start: '08:30', end: '10:00', type: 'Lecture', room: '107' });
+  ok(made, 'cr_create_timetable_slot own');
+  const id = made.body.result.structuredContent.id;
+  denied(await callTool(app, db, token, 'cr_create_timetable_slot',
+    { ...OTHER, courseCode: 'CSC102', day: 'Tue', start: '08:30', end: '10:00', type: 'Lecture' }), 'create slot other');
+
+  ok(await callTool(app, db, token, 'cr_update_timetable_slot', { ...OWN, id, room: '110' }), 'update slot own');
+  assert.equal(state.slots.find((s) => s.id === id).room, '110');
+  denied(await callTool(app, db, token, 'cr_update_timetable_slot', { ...OTHER, id, room: 'X' }), 'move slot to other');
+  denied(await callTool(app, db, token, 'cr_update_timetable_slot', { ...OWN, id: 'slot-2a', room: 'X' }), 'update other slot');
+  assert.equal(state.slots.find((s) => s.id === 'slot-2a').room, '111');
+
+  denied(await callTool(app, db, token, 'cr_delete_timetable_slot', { id: 'slot-2a' }), 'delete other slot');
+  ok(await callTool(app, db, token, 'cr_delete_timetable_slot', { id }), 'delete slot own');
+  assert.equal(state.slots.some((s) => s.id === id), false);
+
+  const noScope = await createToken(app, db, 'cr1', ['schedule:read']);
+  for (const [name, args] of [
+    ['cr_list_timetable', OWN],
+    ['cr_create_timetable_slot', { ...OWN, courseCode: 'CSC241', day: 'Tue', start: '08:30', end: '10:00', type: 'Lecture' }],
+    ['cr_update_timetable_slot', { ...OWN, id: 'slot-2b', room: 'X' }],
+    ['cr_delete_timetable_slot', { id: 'slot-2b' }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, noScope.token, name, args), `${name} without scope`);
+  }
+});
+
+test('CR exams CRUD: own section works, other section and no-scope denied', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'cr1', ['cr:exams:write']);
+
+  const list = await callTool(app, db, token, 'cr_list_exams', OWN);
+  ok(list, 'cr_list_exams own');
+  assert.deepEqual(list.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC241']);
+  denied(await callTool(app, db, token, 'cr_list_exams', OTHER), 'cr_list_exams other');
+
+  ok(await callTool(app, db, token, 'cr_create_exam',
+    { ...OWN, courseCode: 'CSC102', date: '2027-01-13', start: '08:30', end: '11:30', rooms: ['107'] }), 'create exam own');
+  denied(await callTool(app, db, token, 'cr_create_exam',
+    { ...OTHER, courseCode: 'CSC241', date: '2027-01-08', start: '08:30', end: '11:30' }), 'create exam other');
+
+  ok(await callTool(app, db, token, 'cr_update_exam',
+    { ...OWN, courseCode: 'CSC102', date: '2027-01-13', start: '09:00', end: '12:00', rooms: ['110'],
+      originalCourseCode: 'CSC102', originalDate: '2027-01-13' }), 'update exam own');
+  assert.equal(state.exams.find((e) => e.section_short === 'BCS-2B' && e.course_code === 'CSC102').start_time, '09:00');
+  denied(await callTool(app, db, token, 'cr_update_exam',
+    { ...OTHER, courseCode: 'CSC102', date: '2027-01-13', start: '09:00', end: '12:00',
+      originalCourseCode: 'CSC102', originalDate: '2027-01-13' }), 'update exam other');
+  // Moving own exam to a new date must not touch the other
+  // section's same-course exam on the original date.
+  ok(await callTool(app, db, token, 'cr_update_exam',
+    { ...OWN, courseCode: 'CSC102', date: '2027-01-14', start: '09:00', end: '12:00',
+      originalCourseCode: 'CSC102', originalDate: '2027-01-13' }), 'move own exam date');
+  assert.equal(state.exams.find((e) => e.section_short === 'BCS-2A').start_time, '08:30');
+
+  denied(await callTool(app, db, token, 'cr_delete_exam',
+    { ...OTHER, courseCode: 'CSC102', date: '2027-01-13' }), 'delete exam other');
+  ok(await callTool(app, db, token, 'cr_delete_exam',
+    { ...OWN, courseCode: 'CSC102', date: '2027-01-14' }), 'delete exam own');
+  assert.equal(state.exams.some((e) => e.section_short === 'BCS-2B' && e.course_code === 'CSC102'), false);
+  assert.equal(state.exams.some((e) => e.section_short === 'BCS-2A'), true);
+
+  const noScope = await createToken(app, db, 'cr1', ['exams:read']);
+  for (const [name, args] of [
+    ['cr_list_exams', OWN],
+    ['cr_create_exam', { ...OWN, courseCode: 'CSC102', date: '2027-01-13', start: '08:30', end: '11:30' }],
+    ['cr_update_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08', start: '09:00', end: '12:00', originalCourseCode: 'CSC241', originalDate: '2027-01-08' }],
+    ['cr_delete_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08' }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, noScope.token, name, args), `${name} without scope`);
+  }
+});
+
+test('every write tool is denied on a read-only token, state untouched', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'cr1', READ_SCOPES);
+  const before = JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done]);
+  const attempts: Array<[string, any]> = [
+    ['create_task', { title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
+    ['update_task', { id: 12, title: 'X' }],
+    ['delete_task', { id: 12 }],
+    ['mark_task_done', { id: 12, done: true }],
+    ['cr_list_deadlines', OWN],
+    ['cr_create_deadline', { ...OWN, title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
+    ['cr_update_deadline', { ...OWN, id: 11, title: 'X' }],
+    ['cr_delete_deadline', { id: 11 }],
+    ['cr_list_makeup', OWN],
+    ['cr_create_makeup', { ...OWN, courseCode: 'CSC241', date: '2099-01-03', start: '10:00', end: '11:30' }],
+    ['cr_update_makeup', { ...OWN, id: 'makeup-2b', room: 'X' }],
+    ['cr_delete_makeup', { id: 'makeup-2b' }],
+    ['cr_list_timetable', OWN],
+    ['cr_create_timetable_slot', { ...OWN, courseCode: 'CSC241', day: 'Tue', start: '08:30', end: '10:00', type: 'Lecture' }],
+    ['cr_update_timetable_slot', { ...OWN, id: 'slot-2b', room: 'X' }],
+    ['cr_delete_timetable_slot', { id: 'slot-2b' }],
+    ['cr_list_exams', OWN],
+    ['cr_create_exam', { ...OWN, courseCode: 'CSC102', date: '2027-01-13', start: '08:30', end: '11:30' }],
+    ['cr_update_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08', start: '09:00', end: '12:00', originalCourseCode: 'CSC241', originalDate: '2027-01-08' }],
+    ['cr_delete_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08' }],
+  ];
+  for (const [name, args] of attempts) {
+    const res = await callTool(app, db, token, name, args);
+    denied(res, `${name} on read-only token`);
+    assert.match(res.body.result.content[0].text, /permission/, name);
+  }
+  assert.equal(JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done]), before);
+});
+
+test('normal user with every CR scope still cannot use any CR tool', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'u1', CR_SCOPES);
+  const before = JSON.stringify([state.tasks, state.slots, state.exams, state.makeups]);
+  const attempts: Array<[string, any]> = [
+    ['cr_list_deadlines', OWN],
+    ['cr_create_deadline', { ...OWN, title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
+    ['cr_update_deadline', { ...OWN, id: 11, title: 'X' }],
+    ['cr_delete_deadline', { id: 11 }],
+    ['cr_list_makeup', OWN],
+    ['cr_create_makeup', { ...OWN, courseCode: 'CSC241', date: '2099-01-03', start: '10:00', end: '11:30' }],
+    ['cr_update_makeup', { ...OWN, id: 'makeup-2b', room: 'X' }],
+    ['cr_delete_makeup', { id: 'makeup-2b' }],
+    ['cr_list_timetable', OWN],
+    ['cr_create_timetable_slot', { ...OWN, courseCode: 'CSC241', day: 'Tue', start: '08:30', end: '10:00', type: 'Lecture' }],
+    ['cr_update_timetable_slot', { ...OWN, id: 'slot-2b', room: 'X' }],
+    ['cr_delete_timetable_slot', { id: 'slot-2b' }],
+    ['cr_list_exams', OWN],
+    ['cr_create_exam', { ...OWN, courseCode: 'CSC102', date: '2027-01-13', start: '08:30', end: '11:30' }],
+    ['cr_update_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08', start: '09:00', end: '12:00', originalCourseCode: 'CSC241', originalDate: '2027-01-08' }],
+    ['cr_delete_exam', { ...OWN, courseCode: 'CSC241', date: '2027-01-08' }],
+  ];
+  for (const [name, args] of attempts) {
+    denied(await callTool(app, db, token, name, args), `${name} as normal user`);
+  }
+  assert.equal(JSON.stringify([state.tasks, state.slots, state.exams, state.makeups]), before);
+});
+
+test('owner CR tools work on any section, list included', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'own1', CR_SCOPES);
+  const deadlines = await callTool(app, db, token, 'cr_list_deadlines', OTHER);
+  ok(deadlines, 'owner cr_list_deadlines other');
+  assert.deepEqual(deadlines.body.result.structuredContent.tasks.map((t: any) => t.title), ['Quiz 2A']);
+  const exams = await callTool(app, db, token, 'cr_list_exams', OTHER);
+  ok(exams, 'owner cr_list_exams other');
+  assert.deepEqual(exams.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC102']);
+  ok(await callTool(app, db, token, 'cr_delete_makeup', { id: 'makeup-2a' }), 'owner delete makeup other');
+  ok(await callTool(app, db, token, 'cr_delete_timetable_slot', { id: 'slot-2a' }), 'owner delete slot other');
 });

@@ -74,7 +74,9 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
     const { method, path } = { method: c.req.method, path: c.req.path };
     if (method === 'GET' && path === '/api/auth/me') return has('profile:read');
     if (method === 'GET' && path === '/api/studenthub/schedule') return has('schedule:read');
-    if (method === 'GET' && path === '/api/studenthub/tasks') return has('tasks:read', 'deadlines:read');
+    // tasks:write included: update_task reads the existing row first.
+    // The list_tasks tool itself still requires tasks:read.
+    if (method === 'GET' && path === '/api/studenthub/tasks') return has('tasks:read', 'deadlines:read', 'tasks:write');
     if (method === 'GET' && path === '/api/studenthub/cr/deadlines') return has('cr:deadlines:write');
     if (method === 'GET' && path === '/api/studenthub/exams') return has('exams:read', 'cr:exams:write');
     if (method === 'GET' && path === '/api/data') return has('gpa:read');

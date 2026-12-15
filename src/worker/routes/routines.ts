@@ -2,10 +2,10 @@ import { getCookie } from 'hono/cookie';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../types';
-import { ensureProgramSchedule } from '../utils/programSchedule';
-import { CUI_BCS_COURSES } from '../../shared/cuiCourses';
-import { canonSection } from '../../shared/crSections';
-import { ensureCrTables } from '../cr';
+import { ensureProgramSchedule } from '../utils/programSchedule.ts';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
+import { canonSection } from '../../shared/crSections.ts';
+import { ensureCrTables } from '../cr.ts';
 
 export const routineRoutes = new Hono<AppContext>();
 
