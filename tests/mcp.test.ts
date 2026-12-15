@@ -31,8 +31,14 @@ function fakeDb() {
       { id: 11, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2B', title: 'Quiz 4', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
       { id: 12, scope: 'personal', kind: 'study', program: null, semester: null, section: null, title: 'Revise DS', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-21T00:00:00.000Z', place: null, created_by: 'cr1', done: 0 },
       { id: 13, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2A', title: 'Quiz 2A', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'other-cr', done: 0 },
-      { id: 14, scope: 'personal', kind: 'personal', program: null, semester: null, section: null, title: 'Stu task', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: null, slot_ids_json: null, due_at: '2026-12-22T00:00:00.000Z', place: null, created_by: 'u1', done: 0 },
+      { id: 14, scope: 'personal', kind: 'personal', program: null, semester: null, section: null, title: 'Stu task', tag: 'Focus', tag_color: '#7c3aed', tags_json: '[{"title":"Focus","color":"#7c3aed","group":"Personal"}]', course_code: null, slot_ids_json: null, due_at: '2026-12-22T00:00:00.000Z', place: null, created_by: 'u1', done: 0 },
     ] as any[],
+    tags: [
+      { id: 21, scope: 'personal', program: null, semester: null, section: null, title: 'Focus', color: '#7c3aed', base_title: null, deleted: 0, created_by: 'u1' },
+      { id: 22, scope: 'personal', program: null, semester: null, section: null, title: 'Secret', color: '#db2777', base_title: null, deleted: 0, created_by: 'cr1' },
+      { id: 23, scope: 'section', program: 'BCS', semester: 2, section: '2B', title: 'Quiz', color: '#2563eb', base_title: null, deleted: 0, created_by: 'cr1' },
+    ] as any[],
+    nextTagId: 30,
     slots: [
       { id: 'slot-2b', program: 'BCS', semester: 2, section: '2B', course_code: 'CSC241', day_of_week: 'Thu', start_time: '14:30', end_time: '16:00', room: '107', teacher_name: 'Dr Yasir', slot_type: 'Lecture', course_name: 'Object Oriented Programming' },
       { id: 'slot-2a', program: 'BCS', semester: 2, section: '2A', course_code: 'CSC102', day_of_week: 'Sat', start_time: '11:30', end_time: '13:00', room: '111', teacher_name: 'Mr Haseeb', slot_type: 'Lecture', course_name: 'Discrete Structures' },
@@ -105,6 +111,11 @@ function fakeDb() {
       if (sql.includes('SELECT scope FROM tasks')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM makeup_classes WHERE id')) return state.makeups.find((m) => m.id === args[0]) ?? null;
+      if (sql.includes('FROM task_tags WHERE id')) return state.tags.find((t) => t.id === args[0]) ?? null;
+      if (sql.includes('FROM task_tags') && sql.includes('base_title')) {
+        return state.tags.find((t) => t.scope === 'personal' && t.created_by === args[0]
+          && String(t.base_title).toLowerCase() === String(args[1]).toLowerCase()) ?? null;
+      }
       if (sql.includes('FROM task_done')) return state.done.find((d) => d.task_id === args[0] && d.user_id === args[1]) ?? null;
       if (sql.includes('COUNT(*) as cnt FROM semesters')) return { cnt: state.semesters.filter((r) => r.user_id === args[0]).length };
       if (sql.includes('FROM semesters WHERE id')) return state.semesters.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
@@ -147,7 +158,16 @@ function fakeDb() {
       if (sql.includes('FROM user_hidden_courses')) {
         return { results: state.hiddenCourses.filter((r) => r.user_id === args[0]) };
       }
-      if (sql.includes('FROM task_tags')) return { results: [] };
+      if (sql.includes('FROM task_tags')) {
+        return { results: state.tags
+          .filter((t) => (t.scope === 'personal' && t.created_by === args[0])
+            || (t.scope === 'section' && t.program === args[1] && t.semester === args[2]))
+          .map((t) => ({ ...t, baseTitle: t.base_title })) };
+      }
+      if (sql.includes('SELECT id,tag,tag_color,tags_json FROM tasks')) {
+        return { results: state.tasks.filter((t) => sql.includes("scope='personal'")
+          ? t.scope === 'personal' && t.created_by === args[0] : t.scope === 'section') };
+      }
       if (sql.includes('FROM tasks t')) {
         const withDone = (rows: any[], userId: any) => rows.map((t) => ({
           ...t, done: state.done.some((d) => d.task_id === t.id && d.user_id === userId) ? 1 : 0,
@@ -209,6 +229,26 @@ function fakeDb() {
       } else if (sql.startsWith('INSERT INTO tasks')) {
         state.tasks.push({ id: state.nextTaskId, scope: args[0], kind: args[1], program: args[2], semester: args[3], section: args[4], title: args[5], tag: args[6], tag_color: args[7], tags_json: args[8], course_code: args[9], slot_ids_json: args[10], due_at: args[11], place: args[12], created_by: args[13], done: 0 });
         return { meta: { last_row_id: state.nextTaskId++, changes } };
+      } else if (sql.startsWith('INSERT OR IGNORE INTO task_tags')) {
+        if (!state.tags.some((t) => t.scope === args[0] && t.created_by === args[6]
+          && t.title.toLowerCase() === String(args[4]).toLowerCase())) {
+          state.tags.push({ id: state.nextTagId++, scope: args[0], program: args[1], semester: args[2], section: args[3], title: args[4], color: args[5], base_title: null, deleted: 0, created_by: args[6] });
+        } else changes = 0;
+      } else if (sql.startsWith('INSERT INTO task_tags')) {
+        state.tags.push({ id: state.nextTagId++, scope: args[0], program: args[1], semester: args[2], section: args[3], title: args[4], color: args[5], created_by: args[6], base_title: args[7], deleted: args[8] });
+      } else if (sql.startsWith('UPDATE task_tags SET title')) {
+        const t = state.tags.find((x) => x.id === args[2]);
+        if (t) { t.title = args[0]; t.color = args[1]; t.deleted = 0; } else changes = 0;
+      } else if (sql.startsWith('UPDATE task_tags SET deleted')) {
+        const t = state.tags.find((x) => x.id === args[0]);
+        if (t) t.deleted = 1; else changes = 0;
+      } else if (sql.startsWith('DELETE FROM task_tags')) {
+        const before = state.tags.length;
+        state.tags = state.tags.filter((x) => x.id !== args[0]);
+        changes = before - state.tags.length;
+      } else if (sql.includes('UPDATE tasks SET tag=?,tag_color=?,tags_json=?')) {
+        const t = state.tasks.find((x) => x.id === args[3]);
+        if (t) { t.tag = args[0]; t.tag_color = args[1]; t.tags_json = args[2]; } else changes = 0;
       } else if (sql.startsWith('UPDATE tasks SET')) {
         const t = state.tasks.find((x) => x.id === args[args.length - 1]);
         if (t) {
@@ -390,7 +430,7 @@ test('initialize + tools/list only shows scoped tools; no token is 401', async (
   const init = await rpc(app, db, token, 'initialize', { protocolVersion: '2025-03-26' });
   assert.equal(init.body.result.serverInfo.name, 'studenthub');
   const list = await rpc(app, db, token, 'tools/list');
-  assert.deepEqual(list.body.result.tools.map((t: any) => t.name), ['list_deadlines', 'list_tasks']);
+  assert.deepEqual(list.body.result.tools.map((t: any) => t.name), ['list_deadlines', 'list_tasks', 'list_tags']);
   const anon = await rpc(app, db, null, 'tools/list');
   assert.equal(anon.status, 401);
 });
@@ -525,6 +565,7 @@ const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:r
 const ALL_TOOLS = [
   'get_profile', 'get_schedule', 'list_deadlines', 'list_tasks',
   'create_task', 'update_task', 'delete_task', 'mark_task_done',
+  'list_tags', 'create_tag', 'update_tag', 'delete_tag',
   'list_exams', 'get_gpa',
   'create_semester', 'update_semester', 'delete_semester',
   'create_course', 'update_course', 'delete_course',
@@ -582,6 +623,12 @@ test('every read tool: happy path with scope, denied without', async () => {
   ok(tasks, 'list_tasks');
   assert.deepEqual(tasks.body.result.structuredContent.tasks.map((t: any) => t.title), ['Stu task']);
 
+  const tags = await callTool(app, db, token, 'list_tags');
+  ok(tags, 'list_tags');
+  assert.deepEqual(tags.body.result.structuredContent.tags.map((t: any) => [t.title, t.group, t.editable]),
+    [['High', 'Priority', false], ['Mid', 'Priority', false], ['Low', 'Priority', false], ['Focus', 'Personal', true]]);
+  assert.equal(tags.body.result.structuredContent.tags[3].id, 21);
+
   const exams = await callTool(app, db, token, 'list_exams');
   ok(exams, 'list_exams');
   assert.deepEqual(exams.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC241']);
@@ -601,7 +648,7 @@ test('every read tool: happy path with scope, denied without', async () => {
   assert.deepEqual(papers.body.result.structuredContent.savedPaperIds, [1]);
   assert.equal(papers.body.result.structuredContent.allCourses.length, 2);
 
-  for (const name of ['get_profile', 'get_schedule', 'list_deadlines', 'list_tasks', 'list_exams', 'get_gpa', 'list_papers']) {
+  for (const name of ['get_profile', 'get_schedule', 'list_deadlines', 'list_tasks', 'list_tags', 'list_exams', 'get_gpa', 'list_papers']) {
     const res = await callTool(app, db, noScope.token, name);
     denied(res, `${name} without scope`);
     assert.match(res.body.result.content[0].text, /permission/);
@@ -1150,4 +1197,53 @@ test('note field: returned as note+place, accepted on create/update, tags settab
   const dl = deadlines.body.result.structuredContent.deadlines.find((t: any) => t.id === dlId);
   assert.equal(dl.note, 'MS Teams instead');
   assert.equal(dl.place, 'MS Teams instead');
+});
+
+test('tag CRUD: own tags only, priority fixed, scopes enforced', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'u1', ['tasks:read', 'tasks:write']);
+
+  const made = await callTool(app, db, token, 'create_tag', { title: 'Revision', color: '#0891b2' });
+  ok(made, 'create_tag');
+  const id = made.body.result.structuredContent.tag.id;
+  assert.equal(made.body.result.structuredContent.tag.group, 'Personal');
+  let list = await callTool(app, db, token, 'list_tags');
+  assert.deepEqual(list.body.result.structuredContent.tags.map((t: any) => t.title),
+    ['High', 'Mid', 'Low', 'Focus', 'Revision']);
+  // Other user's and section tags never listed.
+  assert.equal(list.body.result.structuredContent.tags.some((t: any) => t.title === 'Secret' || t.title === 'Quiz'), false);
+
+  // Rename own tag: tasks carrying it are retagged.
+  ok(await callTool(app, db, token, 'update_tag', { id: 21, title: 'Deep focus' }), 'update_tag own');
+  assert.equal(state.tags.find((t: any) => t.id === 21).title, 'Deep focus');
+  assert.match(state.tasks.find((t: any) => t.id === 14).tags_json, /Deep focus/);
+
+  ok(await callTool(app, db, token, 'delete_tag', { id }), 'delete_tag own');
+  assert.equal(state.tags.some((t: any) => t.id === id), false);
+
+  // Priority tags are fixed: cannot create, rename to, or delete.
+  denied(await callTool(app, db, token, 'create_tag', { title: 'High' }), 'create priority');
+  denied(await callTool(app, db, token, 'update_tag', { id: 21, title: 'Low' }), 'rename to priority');
+  denied(await callTool(app, db, token, 'create_tag', { title: 'Bad', color: 'red' }), 'bad colour');
+
+  // Other user's tag and section tag: update/delete denied, unchanged.
+  denied(await callTool(app, db, token, 'update_tag', { id: 22, title: 'Hacked' }), 'update other tag');
+  denied(await callTool(app, db, token, 'delete_tag', { id: 22 }), 'delete other tag');
+  denied(await callTool(app, db, token, 'update_tag', { id: 23, title: 'Hacked' }), 'update section tag');
+  denied(await callTool(app, db, token, 'delete_tag', { id: 23 }), 'delete section tag');
+  assert.equal(state.tags.find((t: any) => t.id === 22).title, 'Secret');
+  assert.equal(state.tags.find((t: any) => t.id === 23).title, 'Quiz');
+
+  // Read-only: list works, writes denied. Write-only: writes work, list denied.
+  const readOnly = await createToken(app, db, 'u1', ['tasks:read']);
+  ok(await callTool(app, db, readOnly.token, 'list_tags'), 'read-only list_tags');
+  denied(await callTool(app, db, readOnly.token, 'create_tag', { title: 'Nope' }), 'read-only create_tag');
+  denied(await callTool(app, db, readOnly.token, 'update_tag', { id: 21, title: 'Nope' }), 'read-only update_tag');
+  denied(await callTool(app, db, readOnly.token, 'delete_tag', { id: 21 }), 'read-only delete_tag');
+  const writeOnly = await createToken(app, db, 'u1', ['tasks:write']);
+  denied(await callTool(app, db, writeOnly.token, 'list_tags'), 'write-only list_tags');
+  ok(await callTool(app, db, writeOnly.token, 'create_tag', { title: 'WriteOnly' }), 'write-only create_tag');
+  list = await callTool(app, db, token, 'list_tags');
+  assert.equal(list.body.result.structuredContent.tags.some((t: any) => t.title === 'WriteOnly'), true);
 });

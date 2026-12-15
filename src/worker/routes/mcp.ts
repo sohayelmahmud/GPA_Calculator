@@ -205,6 +205,36 @@ async function coursePrefs(ctx: ToolContext): Promise<{ dropped: Set<string>; hi
 }
 const codeIn = (set: Set<string>, code: unknown) => set.has(String(code ?? '').toUpperCase());
 
+
+// Own task tags: fixed Priority tags live only in the app UI, custom
+// Personal tags are task_tags rows. list_tags exposes both so an
+// assistant never guesses tag names/colours. Section (CR) tags are
+// deliberately not here — own tags only.
+const PRIORITY_TAGS = [
+    { title: 'High', color: '#dc2626', group: 'Priority', fixed: true, editable: false },
+    { title: 'Mid', color: '#d97706', group: 'Priority', fixed: true, editable: false },
+    { title: 'Low', color: '#059669', group: 'Priority', fixed: true, editable: false },
+];
+const isPriorityTitle = (title: unknown) =>
+    PRIORITY_TAGS.some((t) => t.title.toLowerCase() === String(title ?? '').trim().toLowerCase());
+async function ownTags(ctx: ToolContext) {
+    const data = await must(ctx, 'GET', '/api/studenthub/tasks');
+    return (data.tags ?? [])
+        .filter((t: any) => t.scope === 'personal' && !t.deleted && !t.baseTitle && !isPriorityTitle(t.title))
+        .map((t: any) => ({
+            id: t.id, title: t.title, color: t.color,
+            group: 'Personal', fixed: false, editable: true,
+        }));
+}
+function cleanTagInput(args: any, existing?: any) {
+    const title = String(args?.title ?? existing?.title ?? '').trim().slice(0, 40);
+    const color = args?.color ?? existing?.color ?? '#16336d';
+    if (!title) throw new ToolError('Tag title required');
+    if (isPriorityTitle(title)) throw new ToolError('Priority tags (High/Mid/Low) are fixed and cannot be created or renamed to');
+    if (!/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb');
+    return { title, color: String(color) };
+}
+
 const TOOLS: Tool[] = [
     {
         name: 'get_profile', scope: 'profile:read',
@@ -321,6 +351,54 @@ const TOOLS: Tool[] = [
         description: 'Mark a task or deadline done/submitted (done=true) or undo it (done=false).',
         inputSchema: obj({ id: num('Task or deadline id'), done: { type: 'boolean' } }, ['id', 'done']),
         run: (ctx, args) => must(ctx, 'POST', `/api/studenthub/tasks/${Number(args.id)}/done`, { done: Boolean(args.done) }),
+    },
+    {
+        name: 'list_tags', scope: 'tasks:read',
+        description: 'Tags you can put on your own tasks: fixed Priority tags (High/Mid/Low, editable=false, no id) plus your own Personal tags (with id, editable=true). Use these exact titles/colours/groups when tagging tasks.',
+        inputSchema: obj({}),
+        run: async (ctx) => ({ tags: [...PRIORITY_TAGS, ...(await ownTags(ctx))] }),
+    },
+    {
+        name: 'create_tag', scope: 'tasks:write',
+        description: 'Create one of your own Personal task tags. Priority titles (High/Mid/Low) are fixed and cannot be created.',
+        inputSchema: obj({
+            title: str('Tag title'), color: str('Hex colour #rrggbb (optional, default navy)'),
+        }, ['title']),
+        run: async (ctx, args) => {
+            const tag = cleanTagInput(args);
+            await must(ctx, 'POST', '/api/studenthub/tasks/tags', { scope: 'personal', ...tag });
+            const created = (await ownTags(ctx))
+                .find((t: any) => t.title.toLowerCase() === tag.title.toLowerCase());
+            return { tag: created ?? { ...tag, group: 'Personal', fixed: false, editable: true } };
+        },
+    },
+    {
+        name: 'update_tag', scope: 'tasks:write',
+        description: 'Rename/recolour one of your own Personal tags by id (from list_tags). Tasks carrying it are retagged. Fixed Priority tags cannot be edited.',
+        inputSchema: obj({
+            id: num('Tag id'), title: str('New title (optional)'), color: str('Hex colour #rrggbb (optional)'),
+        }, ['id']),
+        run: async (ctx, args) => {
+            const existing = (await ownTags(ctx)).find((t: any) => t.id === Number(args.id));
+            if (!existing) throw new ToolError('Tag not found', 404);
+            const tag = cleanTagInput(args, existing);
+            await must(ctx, 'PUT', '/api/studenthub/tasks/tags', { id: existing.id, scope: 'personal', ...tag });
+            const updated = (await ownTags(ctx)).find((t: any) => t.id === existing.id);
+            return { tag: updated ?? { ...existing, ...tag } };
+        },
+    },
+    {
+        name: 'delete_tag', scope: 'tasks:write',
+        description: 'Delete one of your own Personal tags by id (from list_tags); it is removed from your tasks. Fixed Priority tags cannot be deleted.',
+        inputSchema: obj({ id: num('Tag id') }, ['id']),
+        run: async (ctx, args) => {
+            const existing = (await ownTags(ctx)).find((t: any) => t.id === Number(args.id));
+            if (!existing) throw new ToolError('Tag not found', 404);
+            await must(ctx, 'DELETE', '/api/studenthub/tasks/tags', {
+                id: existing.id, scope: 'personal', title: existing.title, color: existing.color,
+            });
+            return { ok: true, tag: existing };
+        },
     },
     {
         name: 'list_exams', scope: 'exams:read',

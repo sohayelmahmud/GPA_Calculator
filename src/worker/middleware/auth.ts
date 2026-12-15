@@ -96,6 +96,11 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
         const body = await c.req.raw.clone().json().catch(() => ({})) as { scope?: string };
         return body.scope === 'section' ? has('cr:deadlines:write') : has('tasks:write');
     }
+    // Own-tag CRUD. The MCP tools verify the id is the user's own
+    // Personal tag before dispatch, so this cannot reach section tags.
+    if (path === '/api/studenthub/tasks/tags') {
+        return (method === 'POST' || method === 'PUT' || method === 'DELETE') && has('tasks:write');
+    }
     const taskMatch = path.match(/^\/api\/studenthub\/tasks\/(\d+)(\/done)?$/);
     if (taskMatch) {
         if (taskMatch[2]) return method === 'POST' && has('tasks:write');
