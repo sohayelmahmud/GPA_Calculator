@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubPaper } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
-import { loadBookmarks, rememberPageCount, toggleBookmark, toggleSavedPaper } from './paperStore';
+import { applyBookmarkToggle, loadBookmarks, rememberPageCount } from './paperStore';
 
 // Renders PDF pages directly (pdf.js) — an <iframe> on Android Chrome
 // shows an extra "Open" tap instead of the document.
@@ -98,9 +98,8 @@ export default function PaperViewer({
             type="button"
             aria-label="Bookmark paper"
             onClick={() => {
-              const on = toggleBookmark(paper.id);
+              const on = applyBookmarkToggle(paper.id, Boolean(canBookmark));
               setBookmarked(on);
-              if (canBookmark) void toggleSavedPaper(paper.id);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}

@@ -732,3 +732,22 @@ test('local bookmarks merge up on first signed-in Papers open', async () => {
   const after = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, cookie);
   assert.deepEqual([...(await after.json()).saved].sort(), [7, 8], 'both bookmarks now in DB, 8 not toggled off');
 });
+
+test('desired-state save is idempotent: repeated unbook stays removed', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push({ id: 'good-session', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  const cookie = 'session_id=good-session';
+  state.savedPapers.push({ user_id: 'u1', paper_id: 7, created_at: new Date().toISOString() });
+  for (let i = 0; i < 2; i++) {
+    const off = await call(app, db, 'POST', '/api/studenthub/papers/7/save', { saved: false }, cookie);
+    assert.deepEqual(await off.json(), { saved: false });
+  }
+  assert.equal(state.savedPapers.length, 0, 'second unbook must not re-add');
+  for (let i = 0; i < 2; i++) {
+    const on = await call(app, db, 'POST', '/api/studenthub/papers/7/save', { saved: true }, cookie);
+    assert.deepEqual(await on.json(), { saved: true });
+  }
+  assert.equal(state.savedPapers.length, 1);
+});

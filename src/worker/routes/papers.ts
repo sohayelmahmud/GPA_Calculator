@@ -170,11 +170,15 @@ paperRoutes.post('/api/studenthub/papers/:id/save', async (c) => {
     await c.env.gpa_db.prepare(`CREATE TABLE IF NOT EXISTS user_saved_papers (
       user_id TEXT NOT NULL, paper_id INTEGER NOT NULL, created_at TEXT NOT NULL,
       PRIMARY KEY (user_id, paper_id))`).run();
+    const body = await c.req.json().catch(() => null) as { saved?: boolean } | null;
     const existing = await c.env.gpa_db
         .prepare('SELECT paper_id FROM user_saved_papers WHERE user_id = ? AND paper_id = ?')
         .bind(user.id, id).first();
-    if (existing) {
-        await c.env.gpa_db.prepare('DELETE FROM user_saved_papers WHERE user_id = ? AND paper_id = ?')
+    // Desired-state when body given (idempotent; blind toggle could
+    // resurrect an unbook when merge-up raced it). No body = legacy toggle.
+    const wantSaved = typeof body?.saved === 'boolean' ? body.saved : !existing;
+    if (!wantSaved) {
+        if (existing) await c.env.gpa_db.prepare('DELETE FROM user_saved_papers WHERE user_id = ? AND paper_id = ?')
             .bind(user.id, id).run();
         return c.json({ saved: false });
     }
