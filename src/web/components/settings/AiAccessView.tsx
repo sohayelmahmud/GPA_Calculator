@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { type McpScope } from '@shared/mcpScopes';
+import { historyStateWith } from '@shared/backNavigation';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
@@ -151,16 +152,27 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const selected = tokens.find((t) => t.id === selectedId) ?? null;
 
   // Phone/browser back from a token detail returns to the list,
-  // not out of Settings: detail gets its own history entry.
+  // not out of Settings: detail gets its own history entry. The
+  // entry keeps the router state and the settings page marker, or
+  // the pop reads as an entry with no tab and lands on app Home.
   useEffect(() => {
     if (!selectedId) return;
-    const onPop = () => setSelectedId(null);
+    const onPop = (event: PopStateEvent) => {
+      const state = event.state as { mcpToken?: string } | null;
+      if (!state?.mcpToken) {
+        setSelectedId(null);
+        setEditing(false);
+      }
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [selectedId]);
 
   const openToken = (token: Token) => {
-    window.history.pushState({ mcpToken: token.id }, '');
+    window.history.pushState(
+      historyStateWith(window.history.state, { settingsPage: 'aiAccess', mcpToken: token.id }),
+      '',
+    );
     setSelectedId(token.id);
     setEditing(false);
     setActivity([]);

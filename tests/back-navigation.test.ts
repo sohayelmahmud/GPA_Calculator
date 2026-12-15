@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backAction, homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '../src/shared/backNavigation.ts';
+import { backAction, historyStateWith, homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '../src/shared/backNavigation.ts';
 
 test('subpage back goes to parent', () => {
   assert.equal(backAction({ tab: 'You', subpage: 'cr-exams' }), 'parent');
@@ -36,6 +36,22 @@ test('navbar Home tap pops to the bottom entry', () => {
   assert.equal(homeTapDelta(0, 0), 0);
   // Bottom unknown (first paint): pop one, the old behaviour.
   assert.equal(homeTapDelta(1, null), -1);
+});
+
+test('subview history entry keeps router state', () => {
+  // Regression: MCP token detail pushed { mcpToken } alone, dropping
+  // the router usr/idx/key. Popping back then read as no-tab = Home,
+  // so back from a token went to app Home, not the token list.
+  const routerState = { usr: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true }, idx: 2, key: 'abc' };
+  const detail = historyStateWith(routerState, { settingsPage: 'aiAccess', mcpToken: 'tok1' });
+  assert.deepEqual(detail.usr, routerState.usr);
+  assert.equal(detail.idx, 2);
+  assert.equal(detail.key, 'abc');
+  assert.equal(detail.settingsPage, 'aiAccess');
+  assert.equal(detail.mcpToken, 'tok1');
+  // No prior state (first load) still yields just the marker.
+  assert.deepEqual(historyStateWith(null, { settingsPage: 'aiAccess' }), { settingsPage: 'aiAccess' });
+  assert.deepEqual(historyStateWith(undefined, { mcpToken: 'tok1' }), { mcpToken: 'tok1' });
 });
 
 test('history entry with no tab state is Home', () => {

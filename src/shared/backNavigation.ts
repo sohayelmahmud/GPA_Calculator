@@ -37,3 +37,18 @@ export function homeTapDelta(currentIdx: number, bottomIdx: number | null): numb
   if (bottomIdx === null) return -1;
   return Math.min(0, bottomIdx - currentIdx);
 }
+
+// Raw pushState entries for in-page subviews (Settings pages, MCP
+// token detail) must keep the router's own state (usr/idx/key).
+// Replacing it with only our marker makes the router read the pop
+// as an entry with no tab — Home — so back from a token detail
+// landed on the app Home instead of the token list.
+export function historyStateWith(
+  current: unknown,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const base = current && typeof current === 'object'
+    ? current as Record<string, unknown>
+    : {};
+  return { ...base, ...patch };
+}
