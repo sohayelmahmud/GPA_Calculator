@@ -132,21 +132,26 @@ test('own task groups: overdue/today/today-done/upcoming/done', async () => {
     t(1, 13),            // overdue
     t(2, 14),            // today pending
     t(3, 14, true, 14),  // marked today -> bottom of Today
-    t(4, 12, true, 14),  // overdue task marked today -> Today too
+    t(4, 12, true, 14),  // scheduled day passed -> Done collapse, even marked today
     t(5, 15),            // upcoming
     t(6, 13, true, 13),  // done yesterday -> Done collapse
     t(7, 14, true),      // legacy no doneAt, due today -> today-done
+    t(8, 15, true, 14),  // tomorrow's task marked done today -> stays tomorrow, faded bottom
+    t(9, 16, true, 14),  // day after, also done early
+    t(10, 16),           // day after pending -> above its done task
   ], now);
   assert.deepEqual(g.overdue.map((x) => x.id), [1]);
   assert.deepEqual(g.today.map((x) => x.id), [2]);
-  assert.deepEqual(g.todayDone.map((x) => x.id).sort(), [3, 4, 7]);
-  assert.deepEqual(g.upcoming.map((x) => x.id), [5]);
-  assert.deepEqual(g.done.map((x) => x.id), [6]);
-  // Next day: today-done moves to Done, unfinished today to Overdue.
-  const next = ownTaskGroups([t(2, 14), t(3, 14, true, 14)], new Date(2026, 11, 15, 9, 0));
+  assert.deepEqual(g.todayDone.map((x) => x.id).sort(), [3, 7]);
+  assert.deepEqual(g.upcoming.map((x) => x.id), [5, 8, 10, 9]); // done at bottom of its own day
+  assert.deepEqual(g.done.map((x) => x.id).sort(), [4, 6]);
+  // Next day: scheduled day passed -> Done collapse; unfinished
+  // today -> Overdue; tomorrow's early-done task is now today-done.
+  const next = ownTaskGroups([t(2, 14), t(3, 14, true, 14), t(8, 15, true, 14)], new Date(2026, 11, 15, 9, 0));
   assert.deepEqual(next.overdue.map((x) => x.id), [2]);
   assert.deepEqual(next.done.map((x) => x.id), [3]);
-  assert.equal(next.todayDone.length, 0);
+  assert.deepEqual(next.todayDone.map((x) => x.id), [8]);
+  assert.equal(next.upcoming.length, 0);
 });
 
 test('task groups: slug mapping is backward compatible', async () => {
