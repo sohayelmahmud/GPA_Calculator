@@ -58,10 +58,10 @@ function fakeDb() {
       { id: 'sem-cr', user_id: 'cr1', name: 'Semester 2', sort_order: 1 },
     ] as any[],
     courses: [
-      { id: 'course-u1', user_id: 'u1', semester_id: 'sem-u1', code: 'CSC241', name: 'OOP', credits: 4, has_lab: 1, scheme: '{}' },
-      { id: 'course-cr', user_id: 'cr1', semester_id: 'sem-cr', code: 'CSC102', name: 'DS', credits: 3, has_lab: 0, scheme: '{}' },
+      { id: 'course-u1', user_id: 'u1', semester_id: 'sem-u1', code: 'CSC241', name: 'OOP', credits: 4, has_lab: 1, theory_credits: 3, lab_credits: 1, scheme: '{}' },
+      { id: 'course-cr', user_id: 'cr1', semester_id: 'sem-cr', code: 'CSC102', name: 'DS', credits: 3, has_lab: 0, theory_credits: null, lab_credits: null, scheme: '{}' },
     ] as any[],
-    marks: [{ id: 'mark-u1', user_id: 'u1', course_id: 'course-u1', sort_order: 1, obtained: 80 }] as any[],
+    marks: [{ id: 'mark-u1', user_id: 'u1', course_id: 'course-u1', part: 'theory', kind: 'mid', label: null, sort_order: 1, obtained: 80, max: 100 }, { id: 'mark-cr', user_id: 'cr1', course_id: 'course-cr', part: 'theory', kind: 'final', label: null, sort_order: 1, obtained: 70, max: 100 }] as any[],
     gradeScale: [{ id: 'gs-u1', user_id: 'u1', min_percent: 85, grade_point: 4, letter: 'A' }] as any[],
     previousSemesters: [{ id: 'prev-u1', user_id: 'u1', name: 'Semester 1', credits: 17, sgpa: 3.88 }] as any[],
     done: [] as any[],
@@ -103,6 +103,11 @@ function fakeDb() {
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM makeup_classes WHERE id')) return state.makeups.find((m) => m.id === args[0]) ?? null;
       if (sql.includes('FROM task_done')) return state.done.find((d) => d.task_id === args[0] && d.user_id === args[1]) ?? null;
+      if (sql.includes('COUNT(*) as cnt FROM semesters')) return { cnt: state.semesters.filter((r) => r.user_id === args[0]).length };
+      if (sql.includes('FROM semesters WHERE id')) return state.semesters.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
+      if (sql.includes('COUNT(*) as cnt FROM marks')) return { cnt: state.marks.filter((r) => r.course_id === args[0] && r.user_id === args[1]).length };
+      if (sql.includes('FROM courses WHERE id')) return state.courses.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
+      if (sql.includes('FROM marks WHERE id')) return state.marks.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
       return null;
     },
     all: async () => {
@@ -251,6 +256,44 @@ function fakeDb() {
         state.exams.push({ term: args[0], program: args[1], semester_no: args[2], section_short: args[3], course_code: args[4], course_title: args[5], teacher: args[6], date: args[7], start_time: args[8], end_time: args[9], rooms_json: args[10] });
       } else if (sql.startsWith('INSERT INTO makeup_classes')) {
         state.makeups.push({ id: args[0], program: args[1], semester: args[2], section: args[3], course_code: args[4], date: args[5], start_time: args[6], end_time: args[7], room: args[8], teacher: args[9], type: args[10], note: args[11] });
+      } else if (sql.startsWith('INSERT INTO semesters')) {
+        state.semesters.push({ id: args[0], user_id: args[1], name: args[2], sort_order: args[3] });
+      } else if (sql.startsWith('UPDATE semesters SET')) {
+        const row = state.semesters.find((x) => x.id === args[1] && x.user_id === args[2]);
+        if (row) row.name = args[0]; else changes = 0;
+      } else if (sql.startsWith('DELETE FROM semesters')) {
+        const row = state.semesters.find((x) => x.id === args[0] && x.user_id === args[1]);
+        if (!row) changes = 0;
+        else {
+          const courseIds = state.courses.filter((x) => x.semester_id === row.id).map((x) => x.id);
+          state.marks = state.marks.filter((x) => !courseIds.includes(x.course_id));
+          state.courses = state.courses.filter((x) => x.semester_id !== row.id);
+          state.semesters = state.semesters.filter((x) => x.id !== row.id);
+        }
+      } else if (sql.startsWith('INSERT INTO courses')) {
+        state.courses.push({ id: args[0], user_id: args[1], semester_id: args[2], code: args[3], name: args[4], credits: args[5], has_lab: args[6], theory_credits: args[7], lab_credits: args[8], scheme: args[9] });
+      } else if (sql.startsWith('UPDATE courses')) {
+        const row = state.courses.find((x) => x.id === args[8] && x.user_id === args[9]);
+        if (row) {
+          [row.semester_id, row.code, row.name, row.credits, row.has_lab,
+            row.theory_credits, row.lab_credits, row.scheme] = args;
+        } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM courses')) {
+        const row = state.courses.find((x) => x.id === args[0] && x.user_id === args[1]);
+        if (!row) changes = 0;
+        else {
+          state.marks = state.marks.filter((x) => x.course_id !== row.id);
+          state.courses = state.courses.filter((x) => x.id !== row.id);
+        }
+      } else if (sql.startsWith('INSERT INTO marks')) {
+        state.marks.push({ id: args[0], user_id: args[1], course_id: args[2], part: args[3], kind: args[4], label: args[5], obtained: args[6], max: args[7], sort_order: args[8] });
+      } else if (sql.startsWith('UPDATE marks SET')) {
+        const row = state.marks.find((x) => x.id === args[3] && x.user_id === args[4]);
+        if (row) { row.label = args[0]; row.obtained = args[1]; row.max = args[2]; } else changes = 0;
+      } else if (sql.startsWith('DELETE FROM marks')) {
+        const before = state.marks.length;
+        state.marks = state.marks.filter((x) => !(x.id === args[0] && x.user_id === args[1]));
+        changes = before - state.marks.length;
       }
       return { meta: { last_row_id: state.nextTaskId - 1, changes } };
     },
@@ -471,7 +514,11 @@ const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:r
 const ALL_TOOLS = [
   'get_profile', 'get_schedule', 'list_deadlines', 'list_tasks',
   'create_task', 'update_task', 'delete_task', 'mark_task_done',
-  'list_exams', 'get_gpa', 'list_papers',
+  'list_exams', 'get_gpa',
+  'create_semester', 'update_semester', 'delete_semester',
+  'create_course', 'update_course', 'delete_course',
+  'create_mark', 'update_mark', 'delete_mark',
+  'list_papers',
   'cr_list_deadlines', 'cr_create_deadline', 'cr_update_deadline', 'cr_delete_deadline',
   'cr_list_makeup', 'cr_create_makeup', 'cr_update_makeup', 'cr_delete_makeup',
   'cr_list_timetable', 'cr_create_timetable_slot', 'cr_update_timetable_slot', 'cr_delete_timetable_slot',
@@ -776,12 +823,21 @@ test('every write tool is denied on a read-only token, state untouched', async (
   const { db, state } = fakeDb();
   const app = makeApp();
   const { token } = await createToken(app, db, 'cr1', READ_SCOPES);
-  const before = JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done]);
+  const before = JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done, state.semesters, state.courses, state.marks]);
   const attempts: Array<[string, any]> = [
     ['create_task', { title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
     ['update_task', { id: 12, title: 'X' }],
     ['delete_task', { id: 12 }],
     ['mark_task_done', { id: 12, done: true }],
+    ['create_semester', { name: 'Semester 9' }],
+    ['update_semester', { id: 'sem-cr', name: 'Hacked' }],
+    ['delete_semester', { id: 'sem-cr' }],
+    ['create_course', { semesterId: 'sem-cr', name: 'X', credits: 3 }],
+    ['update_course', { id: 'course-cr', name: 'Hacked' }],
+    ['delete_course', { id: 'course-cr' }],
+    ['create_mark', { courseId: 'course-cr', part: 'theory', kind: 'quiz', obtained: 1, max: 10 }],
+    ['update_mark', { id: 'mark-cr', obtained: 0 }],
+    ['delete_mark', { id: 'mark-cr' }],
     ['cr_list_deadlines', OWN],
     ['cr_create_deadline', { ...OWN, title: 'X', dueAt: '2026-12-24T00:00:00Z' }],
     ['cr_update_deadline', { ...OWN, id: 11, title: 'X' }],
@@ -804,7 +860,7 @@ test('every write tool is denied on a read-only token, state untouched', async (
     denied(res, `${name} on read-only token`);
     assert.match(res.body.result.content[0].text, /permission/, name);
   }
-  assert.equal(JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done]), before);
+  assert.equal(JSON.stringify([state.tasks, state.slots, state.exams, state.makeups, state.done, state.semesters, state.courses, state.marks]), before);
 });
 
 test('normal user with every CR scope still cannot use any CR tool', async () => {
@@ -848,4 +904,103 @@ test('owner CR tools work on any section, list included', async () => {
   assert.deepEqual(exams.body.result.structuredContent.exams.map((e: any) => e.courseCode), ['CSC102']);
   ok(await callTool(app, db, token, 'cr_delete_makeup', { id: 'makeup-2a' }), 'owner delete makeup other');
   ok(await callTool(app, db, token, 'cr_delete_timetable_slot', { id: 'slot-2a' }), 'owner delete slot other');
+});
+
+test('GPA write: semester/course/mark lifecycle on own data only', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const { token } = await createToken(app, db, 'u1', ['gpa:read', 'gpa:write']);
+
+  const sem = await callTool(app, db, token, 'create_semester', { name: 'Semester 3' });
+  ok(sem, 'create_semester');
+  const semesterId = sem.body.result.structuredContent.id;
+  ok(await callTool(app, db, token, 'update_semester', { id: semesterId, name: 'Semester 3 v2' }), 'update_semester');
+  assert.equal(state.semesters.find((r) => r.id === semesterId).name, 'Semester 3 v2');
+
+  const course = await callTool(app, db, token, 'create_course', {
+    semesterId, name: 'Data Structures', code: 'CSC102', credits: 3,
+  });
+  ok(course, 'create_course');
+  const courseId = course.body.result.structuredContent.id;
+  const storedCourse = state.courses.find((r) => r.id === courseId);
+  assert.equal(storedCourse.user_id, 'u1');
+  assert.deepEqual(JSON.parse(storedCourse.scheme).theory, { assignment: 10, quiz: 15, mid: 25, final: 50 });
+
+  const labCourse = await callTool(app, db, token, 'create_course', {
+    semesterId, name: 'OOP', code: 'CSC241', credits: 4, hasLab: true, theoryCredits: 3, labCredits: 1,
+  });
+  ok(labCourse, 'create_course with lab');
+  assert.deepEqual(
+    JSON.parse(state.courses.find((r) => r.id === labCourse.body.result.structuredContent.id).scheme).lab,
+    { assignment: 25, quiz: 0, mid: 25, final: 50 },
+  );
+  denied(await callTool(app, db, token, 'create_course', {
+    semesterId, name: 'No split', credits: 4, hasLab: true,
+  }), 'lab course without credit split');
+  denied(await callTool(app, db, token, 'create_course', {
+    semesterId, name: 'Bad scheme', credits: 3,
+    scheme: { theory: { assignment: 10, quiz: 10, mid: 10, final: 10 } },
+  }), 'course scheme not adding to 100');
+
+  ok(await callTool(app, db, token, 'update_course', { id: courseId, name: 'DS v2', credits: 4 }), 'update_course');
+  assert.equal(state.courses.find((r) => r.id === courseId).name, 'DS v2');
+  assert.equal(state.courses.find((r) => r.id === courseId).code, 'CSC102');
+
+  const mark = await callTool(app, db, token, 'create_mark', {
+    courseId, part: 'theory', kind: 'quiz', label: 'Quiz 1', obtained: 8, max: 10,
+  });
+  ok(mark, 'create_mark');
+  const markId = mark.body.result.structuredContent.id;
+  ok(await callTool(app, db, token, 'update_mark', { id: markId, obtained: 9 }), 'update_mark');
+  assert.equal(state.marks.find((r) => r.id === markId).obtained, 9);
+  assert.equal(state.marks.find((r) => r.id === markId).label, 'Quiz 1');
+  denied(await callTool(app, db, token, 'update_mark', { id: markId, obtained: 11 }), 'obtained above max');
+
+  ok(await callTool(app, db, token, 'delete_mark', { id: markId }), 'delete_mark');
+  ok(await callTool(app, db, token, 'delete_course', { id: courseId }), 'delete_course');
+  ok(await callTool(app, db, token, 'delete_semester', { id: semesterId }), 'delete_semester');
+  assert.equal(state.semesters.some((r) => r.id === semesterId), false);
+  // Lab course inside the deleted semester cascaded away.
+  assert.equal(state.courses.some((r) => r.semester_id === semesterId), false);
+});
+
+test('GPA write: read-only and other-user rows are denied, state untouched', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const readOnly = await createToken(app, db, 'u1', ['gpa:read']);
+  const write = await createToken(app, db, 'u1', ['gpa:write']);
+  const before = JSON.stringify([state.semesters, state.courses, state.marks]);
+  const attempts: Array<[string, any]> = [
+    ['create_semester', { name: 'Semester 9' }],
+    ['update_semester', { id: 'sem-u1', name: 'Hacked' }],
+    ['delete_semester', { id: 'sem-u1' }],
+    ['create_course', { semesterId: 'sem-u1', name: 'X', credits: 3 }],
+    ['update_course', { id: 'course-u1', name: 'Hacked' }],
+    ['delete_course', { id: 'course-u1' }],
+    ['create_mark', { courseId: 'course-u1', part: 'theory', kind: 'quiz', obtained: 1, max: 10 }],
+    ['update_mark', { id: 'mark-u1', obtained: 0 }],
+    ['delete_mark', { id: 'mark-u1' }],
+  ];
+  for (const [name, args] of attempts) {
+    const res = await callTool(app, db, readOnly.token, name, args);
+    denied(res, `${name} read-only`);
+    assert.match(res.body.result.content[0].text, /gpa:write/, name);
+  }
+  // Write-only token cannot read GPA data.
+  denied(await callTool(app, db, write.token, 'get_gpa'), 'get_gpa write-only');
+  // Another user's semester/course/mark: create-into, update, delete all denied.
+  for (const [name, args] of [
+    ['update_semester', { id: 'sem-cr', name: 'Hacked' }],
+    ['delete_semester', { id: 'sem-cr' }],
+    ['create_course', { semesterId: 'sem-cr', name: 'X', credits: 3 }],
+    ['update_course', { id: 'course-cr', name: 'Hacked' }],
+    ['update_course', { id: 'course-u1', semesterId: 'sem-cr' }],
+    ['delete_course', { id: 'course-cr' }],
+    ['create_mark', { courseId: 'course-cr', part: 'theory', kind: 'quiz', obtained: 1, max: 10 }],
+    ['update_mark', { id: 'mark-cr', obtained: 0 }],
+    ['delete_mark', { id: 'mark-cr' }],
+  ] as Array<[string, any]>) {
+    denied(await callTool(app, db, write.token, name, args), `${name} other user`);
+  }
+  assert.equal(JSON.stringify([state.semesters, state.courses, state.marks]), before);
 });

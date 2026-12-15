@@ -80,6 +80,12 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
     if (method === 'GET' && path === '/api/studenthub/cr/deadlines') return has('cr:deadlines:write');
     if (method === 'GET' && path === '/api/studenthub/exams') return has('exams:read', 'cr:exams:write');
     if (method === 'GET' && path === '/api/data') return has('gpa:read');
+    // GPA writes: only semester/course/mark CRUD. Grade scale,
+    // previous semesters, guest sync stay unreachable by token.
+    if (/^\/api\/(semesters|courses|marks)(\/[^/]+)?$/.test(path)) {
+        return method === 'POST' ? !path.includes('/', 5) && has('gpa:write')
+            : (method === 'PUT' || method === 'DELETE') && path.split('/').length === 4 && has('gpa:write');
+    }
     if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) return has('papers:read');
     if (path === '/api/studenthub/cr/slots' || path.startsWith('/api/studenthub/cr/slots/')) return has('cr:timetable:write');
     if (path === '/api/studenthub/cr/exams') return has('cr:exams:write');

@@ -140,6 +140,17 @@ const taskProps = {
     courseCode: str('Course code, e.g. CSC241 (optional)'),
 };
 
+const schemePartSchema = obj({
+    assignment: num('Assignment weight percent'), quiz: num('Quiz weight percent'),
+    mid: num('Midterm weight percent'), final: num('Final weight percent'),
+}, ['assignment', 'quiz', 'mid', 'final']);
+const schemeSchema = {
+    type: 'object',
+    description: 'Grading scheme; each part weights must add up to 100',
+    properties: { theory: schemePartSchema, lab: schemePartSchema },
+    required: ['theory'], additionalProperties: false,
+};
+
 function targetOf(ctx: ToolContext, args: any) {
     const user = ctx.auth.user;
     return {
@@ -254,6 +265,119 @@ const TOOLS: Tool[] = [
         description: 'Your GPA data: semesters, courses, marks, grade scale, previous semesters.',
         inputSchema: obj({}),
         run: (ctx) => must(ctx, 'GET', '/api/data'),
+    },
+    // ─── GPA write tools (existing routes own validation/ownership;
+    // GPA calculation logic itself is untouched) ───
+    {
+        name: 'create_semester', scope: 'gpa:write',
+        description: 'Create a GPA semester.',
+        inputSchema: obj({ name: str('Semester name, e.g. Semester 3') }, ['name']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/semesters', { name: args.name }),
+    },
+    {
+        name: 'update_semester', scope: 'gpa:write',
+        description: 'Rename one of your GPA semesters by id.',
+        inputSchema: obj({ id: str('Semester id'), name: str('New semester name') }, ['id', 'name']),
+        run: (ctx, args) => must(ctx, 'PUT', `/api/semesters/${encodeURIComponent(String(args.id))}`, { name: args.name }),
+    },
+    {
+        name: 'delete_semester', scope: 'gpa:write',
+        description: 'Delete one of your GPA semesters by id. Its courses and marks are deleted too.',
+        inputSchema: obj({ id: str('Semester id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/semesters/${encodeURIComponent(String(args.id))}`),
+    },
+    {
+        name: 'create_course', scope: 'gpa:write',
+        description: 'Add a course to one of your GPA semesters. Scheme defaults to theory 10/15/25/50 (lab 25/0/25/50) when omitted.',
+        inputSchema: obj({
+            semesterId: str('Semester id'), name: str('Course name'), code: str('Course code (optional)'),
+            credits: num('Total credits'), hasLab: { type: 'boolean', description: 'Default false' },
+            theoryCredits: { type: ['number', 'null'], description: 'Required when hasLab is true' },
+            labCredits: { type: ['number', 'null'], description: 'Required when hasLab is true' },
+            scheme: schemeSchema,
+        }, ['semesterId', 'name', 'credits']),
+        run: (ctx, args) => {
+            const hasLab = Boolean(args.hasLab);
+            if (hasLab && (args.theoryCredits == null || args.labCredits == null)) {
+                throw new ToolError('theoryCredits and labCredits are required when hasLab is true');
+            }
+            return must(ctx, 'POST', '/api/courses', {
+                semester_id: args.semesterId, name: args.name, code: args.code ?? null,
+                credits: args.credits, has_lab: hasLab,
+                theory_credits: hasLab ? args.theoryCredits : null,
+                lab_credits: hasLab ? args.labCredits : null,
+                scheme: args.scheme ?? {
+                    theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
+                    ...(hasLab ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}),
+                },
+            });
+        },
+    },
+    {
+        name: 'update_course', scope: 'gpa:write',
+        description: 'Edit one of your GPA courses by id. Omitted fields keep their value.',
+        inputSchema: obj({
+            id: str('Course id'), semesterId: str('Move to this semester id'), name: str('Course name'),
+            code: { type: ['string', 'null'], description: 'Course code' }, credits: num('Total credits'),
+            hasLab: { type: 'boolean' },
+            theoryCredits: { type: ['number', 'null'] }, labCredits: { type: ['number', 'null'] },
+            scheme: schemeSchema,
+        }, ['id']),
+        run: (ctx, args) => {
+            const body: Record<string, unknown> = {};
+            if (args.semesterId !== undefined) body.semester_id = args.semesterId;
+            if (args.name !== undefined) body.name = args.name;
+            if (args.code !== undefined) body.code = args.code;
+            if (args.credits !== undefined) body.credits = args.credits;
+            if (args.hasLab !== undefined) body.has_lab = args.hasLab;
+            if (args.theoryCredits !== undefined) body.theory_credits = args.theoryCredits;
+            if (args.labCredits !== undefined) body.lab_credits = args.labCredits;
+            if (args.scheme !== undefined) body.scheme = args.scheme;
+            return must(ctx, 'PUT', `/api/courses/${encodeURIComponent(String(args.id))}`, body);
+        },
+    },
+    {
+        name: 'delete_course', scope: 'gpa:write',
+        description: 'Delete one of your GPA courses by id. Its marks are deleted too.',
+        inputSchema: obj({ id: str('Course id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/courses/${encodeURIComponent(String(args.id))}`),
+    },
+    {
+        name: 'create_mark', scope: 'gpa:write',
+        description: 'Add a mark entry to one of your GPA courses. obtained may be null when not taken yet.',
+        inputSchema: obj({
+            courseId: str('Course id'),
+            part: { type: 'string', enum: ['theory', 'lab'] },
+            kind: { type: 'string', enum: ['assignment', 'quiz', 'mid', 'final'] },
+            label: { type: ['string', 'null'], description: 'Optional label, e.g. Quiz 1' },
+            obtained: { type: ['number', 'null'], description: 'Obtained marks, or null' },
+            max: num('Maximum marks'),
+        }, ['courseId', 'part', 'kind', 'max']),
+        run: (ctx, args) => must(ctx, 'POST', '/api/marks', {
+            course_id: args.courseId, part: args.part, kind: args.kind,
+            label: args.label ?? null, obtained: args.obtained ?? null, max: args.max,
+        }),
+    },
+    {
+        name: 'update_mark', scope: 'gpa:write',
+        description: 'Edit a mark entry by id. Omitted fields keep their value; obtained may be null.',
+        inputSchema: obj({
+            id: str('Mark id'), label: { type: ['string', 'null'] },
+            obtained: { type: ['number', 'null'] }, max: num('Maximum marks'),
+        }, ['id']),
+        run: (ctx, args) => {
+            const body: Record<string, unknown> = {};
+            if (args.label !== undefined) body.label = args.label;
+            if (args.obtained !== undefined) body.obtained = args.obtained;
+            if (args.max !== undefined) body.max = args.max;
+            return must(ctx, 'PUT', `/api/marks/${encodeURIComponent(String(args.id))}`, body);
+        },
+    },
+    {
+        name: 'delete_mark', scope: 'gpa:write',
+        description: 'Delete a mark entry by id.',
+        inputSchema: obj({ id: str('Mark id') }, ['id']),
+        run: (ctx, args) => must(ctx, 'DELETE', `/api/marks/${encodeURIComponent(String(args.id))}`),
     },
     {
         name: 'list_papers', scope: 'papers:read',

@@ -11,6 +11,7 @@ export const MCP_SCOPES = [
     { id: 'gpa:read', label: 'GPA & courses', detail: 'Semesters, courses, marks, grade scale', group: 'read' },
     { id: 'papers:read', label: 'Past papers', detail: 'Paper list and your saved papers', group: 'read' },
     { id: 'tasks:write', label: 'Manage my tasks', detail: 'Create, edit, delete and mark tasks done', group: 'write' },
+    { id: 'gpa:write', label: 'Manage GPA & courses', detail: 'Create, edit and delete semesters, courses and marks', group: 'write' },
     { id: 'cr:deadlines:write', label: 'CR: section deadlines', detail: 'Create, edit and delete deadlines for your section', group: 'cr' },
     { id: 'cr:makeup:write', label: 'CR: makeup classes', detail: 'Create, edit and delete makeup classes', group: 'cr' },
     { id: 'cr:timetable:write', label: 'CR: timetable', detail: 'Create, edit and delete timetable slots', group: 'cr' },
