@@ -630,7 +630,11 @@ test('google callback: existing email account gets linked, not duplicated', asyn
   } finally { mock.restore(); }
 });
 
-// --- Public vs protected, saved papers current behaviour ---------------------
+// --- Public vs protected, saved papers (optional auth) -----------------------
+// /api/studenthub/papers is a public prefix: guests can list/read papers,
+// but requireAuth still loads the session when a valid cookie is present
+// (loadSessionUser), so saved/save handlers see the signed-in user and
+// answer 401 only for guests.
 
 test('public papers list works as guest', async () => {
   const { db } = fakeDb();
@@ -641,22 +645,90 @@ test('public papers list works as guest', async () => {
   assert.equal(data.allCourses[0].courseCode, 'CSC241');
 });
 
-// KNOWN BUG, documented as-is (fix planned separately, do not "fix" here):
-// /api/studenthub/papers is a public prefix, so requireAuth never loads the
-// session and the saved-papers handlers always see no user -> 401, even for
-// a signed-in student. Bookmarks therefore stay local-only. When the
-// optional-auth fix lands, these assertions must flip to 200.
-test('saved papers currently 401 even when signed in (known bug, as-is)', async () => {
+test('public papers list still works signed in and with a stale cookie', async () => {
   const { db, state } = fakeDb();
   const app = makeApp();
   await seedUser(state);
   state.sessions.push({ id: 'good-session', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  state.sessions.push({ id: 'dead-session', user_id: 'u1', expires_at: Date.now() - 60_000 });
+
+  const signedIn = await call(app, db, 'GET', '/api/studenthub/papers?codes=CSC241', undefined, 'session_id=good-session');
+  assert.equal(signedIn.status, 200, await signedIn.clone().text());
+  // Expired/unknown cookie on a public route is a guest, never a 401.
+  const stale = await call(app, db, 'GET', '/api/studenthub/papers?codes=CSC241', undefined, 'session_id=dead-session');
+  assert.equal(stale.status, 200, await stale.clone().text());
+  const unknown = await call(app, db, 'GET', '/api/studenthub/papers?codes=CSC241', undefined, 'session_id=nope');
+  assert.equal(unknown.status, 200, await unknown.clone().text());
+});
+
+test('saved papers: guest 401, signed-in 200', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push({ id: 'good-session', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  state.savedPapers.push({ user_id: 'u1', paper_id: 7, created_at: new Date().toISOString() });
 
   const guest = await call(app, db, 'GET', '/api/studenthub/papers/saved');
   assert.equal(guest.status, 401);
+  const guestSave = await call(app, db, 'POST', '/api/studenthub/papers/7/save', {});
+  assert.equal(guestSave.status, 401);
+  assert.equal(state.savedPapers.length, 1, 'guest save attempt changed nothing');
+
   const signedIn = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, 'session_id=good-session');
-  assert.equal(signedIn.status, 401, 'current behaviour: session never loaded under public prefix');
-  const save = await call(app, db, 'POST', '/api/studenthub/papers/7/save', {}, 'session_id=good-session');
-  assert.equal(save.status, 401);
+  assert.equal(signedIn.status, 200, await signedIn.clone().text());
+  assert.deepEqual((await signedIn.json()).saved, [7]);
+});
+
+test('save toggle round-trips per account', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push({ id: 'good-session', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  const cookie = 'session_id=good-session';
+
+  const on = await call(app, db, 'POST', '/api/studenthub/papers/7/save', {}, cookie);
+  assert.equal(on.status, 200, await on.clone().text());
+  assert.deepEqual(await on.json(), { saved: true });
+  assert.deepEqual(state.savedPapers.map((r: any) => [r.user_id, r.paper_id]), [['u1', 7]]);
+
+  const listed = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, cookie);
+  assert.deepEqual((await listed.json()).saved, [7]);
+
+  const off = await call(app, db, 'POST', '/api/studenthub/papers/7/save', {}, cookie);
+  assert.equal(off.status, 200, await off.clone().text());
+  assert.deepEqual(await off.json(), { saved: false });
   assert.equal(state.savedPapers.length, 0);
+
+  const empty = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, cookie);
+  assert.deepEqual((await empty.json()).saved, []);
+});
+
+test('local bookmarks merge up on first signed-in Papers open', async () => {
+  // Mirrors PapersPage: fetch server saved, toggle each local-only id up,
+  // merged list becomes the local copy. Local-only ids must land in DB;
+  // ids already on the server must NOT be toggled (that would unsave them).
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.papers.push({ id: 8, course_code: 'CSC102', term: 'FA25', type: 'Mid', title: 'DS', size_bytes: 10, file_key: 'k8' });
+  state.sessions.push({ id: 'good-session', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  state.savedPapers.push({ user_id: 'u1', paper_id: 8, created_at: new Date().toISOString() });
+  const cookie = 'session_id=good-session';
+  const localBookmarks = [7, 8]; // 7 local-only (pre-fix bookmark), 8 already synced
+
+  const res = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, cookie);
+  assert.equal(res.status, 200, await res.clone().text());
+  const saved: number[] = (await res.json()).saved;
+  const localOnly = localBookmarks.filter((id) => !saved.includes(id));
+  assert.deepEqual(localOnly, [7]);
+  for (const id of localOnly) {
+    const up = await call(app, db, 'POST', `/api/studenthub/papers/${id}/save`, {}, cookie);
+    assert.equal(up.status, 200, await up.clone().text());
+    assert.deepEqual(await up.json(), { saved: true });
+  }
+  const merged = [...saved, ...localOnly];
+  assert.deepEqual([...merged].sort(), [7, 8]);
+
+  const after = await call(app, db, 'GET', '/api/studenthub/papers/saved', undefined, cookie);
+  assert.deepEqual([...(await after.json()).saved].sort(), [7, 8], 'both bookmarks now in DB, 8 not toggled off');
 });
