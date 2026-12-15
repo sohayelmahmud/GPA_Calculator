@@ -2,9 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { APP_VERSION, GITHUB_REPO_URL, WHATS_NEW } from '../src/shared/appInfo.ts';
 
-test('about info: version, repo, whats new', () => {
+test('about info: version, repo, whats new releases', () => {
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/GPA_Calculator');
   assert.ok(WHATS_NEW.length >= 3);
-  assert.ok(WHATS_NEW.every((i) => i.title && i.detail));
+  assert.equal(WHATS_NEW[0].version, APP_VERSION);
+  for (const release of WHATS_NEW) {
+    assert.match(release.version, /^\d+\.\d+\.\d+$/);
+    assert.ok(release.date);
+    assert.ok(release.paragraphs.length >= 2);
+    assert.ok(release.paragraphs.every((p) => p.length > 80));
+  }
 });

@@ -20,19 +20,22 @@ export function WhatsNewView({ onBack }: { onBack: () => void }) {
           <p className="mt-0.5 text-xs text-[#667085]">Version {APP_VERSION} · {APP_UPDATED}</p>
         </div>
       </header>
-      <Card primary dense className="space-y-4 text-sm leading-6 text-[#5e6876]">
-        {WHATS_NEW.map((item) => (
-          <section key={item.title} className="flex gap-3">
+      {WHATS_NEW.map((release) => (
+        <Card key={release.version} primary dense className="space-y-3 text-sm leading-6 text-[#5e6876]">
+          <header className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#eef2fa] text-[#16336d]">
               <Icon name="sparkles" className="h-[18px] w-[18px]" />
             </span>
             <span>
-              <span className="block font-semibold text-[#172235]">{item.title}</span>
-              <span className="mt-0.5 block">{item.detail}</span>
+              <span className="block font-semibold text-[#172235]">Version {release.version}</span>
+              <span className="block text-xs">{release.date}</span>
             </span>
-          </section>
-        ))}
-      </Card>
+          </header>
+          {release.paragraphs.map((paragraph) => (
+            <p key={paragraph.slice(0, 32)}>{paragraph}</p>
+          ))}
+        </Card>
+      ))}
     </main>
   );
 }
