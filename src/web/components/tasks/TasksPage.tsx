@@ -22,8 +22,9 @@ const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, t
 
 const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
 
-/** Swipe right = tomorrow, swipe left = move (calendar sheet;
- *  delete lives in the edit form). Reorder is by the
+/** Swipe right = move (calendar sheet), swipe left = delete
+ *  (themed confirm). Move is for pending tasks only — done
+ *  tasks get delete only, no right swipe. Reorder is by the
  *  drag handle below the tag only: hold-anywhere fought the
  *  browser's own scroll/callout, so the handle carries
  *  touch-action:none and lifts the row after a ~250ms hold;
@@ -36,9 +37,10 @@ const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', 
 function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
   lifted: boolean; shift: number; showHandle: boolean;
-  // No onSwipeRight (Done section): right swipe is disabled entirely —
-  // the row does not move right and no Tomorrow label shows. Swipe
-  // left move, tap edit, circle and reorder stay.
+  // No onSwipeRight (done tasks / Done section): right swipe is
+  // disabled entirely — the row does not move right and no Move
+  // label shows. Swipe left delete, tap edit, circle and
+  // reorder stay.
   onSwipeLeft: () => void; onSwipeRight?: () => void;
   onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
   rowRef: (el: HTMLDivElement | null) => void;
@@ -115,8 +117,8 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
         transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
-        style={{ background: dx < 0 ? '#f97316' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
-        <span className="pl-4">{onSwipeRight ? 'Tomorrow' : ''}</span><span className="pr-4">Move</span>
+        style={{ background: dx < 0 ? '#dc2626' : '#f97316', opacity: dx === 0 ? 0 : 1 }}>
+        <span className="pl-4">{onSwipeRight ? 'Move' : ''}</span><span className="pr-4">Delete</span>
       </div>
       <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
@@ -388,10 +390,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       place: task.place ?? '', target: null };
     void onSave({ ...draft, dueAt }, task);
   };
-  const rescheduleTomorrow = (task: StudentHubTask) => {
-    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-    moveTask(task, dateStr(tomorrow));
-  };
+  // Swipe-right Tomorrow replaced by the Move calendar
+  // (Jim, 16 Dec 2026). Kept commented, not deleted, in
+  // case he changes his mind:
+  // const rescheduleTomorrow = (task: StudentHubTask) => {
+  //   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+  //   moveTask(task, dateStr(tomorrow));
+  // };
   const openMove = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setMove({ task, date: dateStr(due), month: new Date(due.getFullYear(), due.getMonth(), 1) });
@@ -414,13 +419,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
     if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
   };
-  const list = (items: StudentHubTask[], swipeRight = true) => (
+  const list = (items: StudentHubTask[], allowMove = true) => (
     <ReorderList items={items} onReorder={persistOrder}
       render={(t, i, length, drag) => (
         <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
           lifted={drag.lifted} shift={drag.shift} showHandle={length > 1}
-          onSwipeRight={swipeRight ? () => rescheduleTomorrow(t) : undefined}
-          onSwipeLeft={() => openMove(t)}
+          onSwipeRight={allowMove && !t.done ? () => openMove(t) : undefined}
+          onSwipeLeft={() => void deleteWithConfirm(t)}
           onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
           rowRef={drag.rowRef}>
           {(dragHandle) => (
@@ -435,14 +440,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
   );
   // Overdue / Done: each its own thin collapsed card, expanding in place.
-  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void, swipeRight = true) => items.length > 0 && (
+  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void, allowMove = true) => items.length > 0 && (
     <Card compact dense className="mt-3">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center justify-between py-0.5 text-left" style={{ minHeight: 0 }}>
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{label} ({items.length})</span>
         <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
       </button>
-      {open && <div className="mt-2">{list(items, swipeRight)}</div>}
+      {open && <div className="mt-2">{list(items, allowMove)}</div>}
     </Card>
   );
   const todayList = [...groups.today, ...groups.todayDone];
