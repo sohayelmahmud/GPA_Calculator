@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v7';
+const CACHE_NAME = 'studenthub-shell-v8';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 const APP_SHELL = [
   '/',
@@ -54,10 +54,25 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).catch(async () => {
-        const cachedPage = await caches.match(request);
-        return cachedPage ?? caches.match('/');
-      }),
+      (async () => {
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            // Keep the offline shell pointing at the latest deploy:
+            // without this, the cached index keeps referencing the
+            // previous build's hashed assets after an update.
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put('/', response.clone());
+            if (url.pathname !== '/') {
+              await cache.put(request, response.clone()).catch(() => {});
+            }
+          }
+          return response;
+        } catch {
+          const cachedPage = await caches.match(request);
+          return cachedPage ?? caches.match('/');
+        }
+      })(),
     );
     return;
   }
