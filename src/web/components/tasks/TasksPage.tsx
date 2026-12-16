@@ -277,6 +277,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0);
   const [timeMode, setTimeMode] = useState<'dial'|'keys'>('dial');
   const [timeBefore, setTimeBefore] = useState<string | null>(null);
   const [dialPart, setDialPart] = useState<'hour'|'minute'>('hour');
@@ -312,10 +313,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to delete tag'); }
   };
   const startAdd = () => {
-    setEditing(null);
-    if (!draft || draft.kind !== view) setDraft(emptyDraft(view));
-    setFormOpen(true); setOpenPanel(null); setError('');
+    // + always opens a completely blank new form, never the last
+    // edited/closed draft.
+    setEditing(null); setDraft(emptyDraft(view));
+    setOpenPanel(null); setTagEditOpen(false); setEditTag(null); setNewTag('');
+    const now = new Date(); setCalMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+    setTimeMode('dial'); setTimeBefore(null); setDialPart('hour');
+    setFormKey((k) => k + 1);
+    setFormOpen(true); setError('');
   };
+  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); setOpenPanel(null); };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task); setOpenPanel(null);
@@ -323,7 +330,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '',
       target: null });
-    setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError(''); setFormOpen(true);
+    setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError(''); setFormKey((k) => k + 1); setFormOpen(true);
   };
   const toggleTag = (tag: TaskTagSel) => {
     if (!draft) return;
@@ -490,7 +497,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       </div>
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
-        <BottomSheet label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={()=>{setFormOpen(false);setOpenPanel(null);}}>
+        <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
           <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`}</h2>
           <div className="mt-3 space-y-3">
             <input data-autofocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
