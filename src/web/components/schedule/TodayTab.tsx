@@ -284,8 +284,8 @@ export default function TodayTab({
               )}
               {heroSlot.room && (
                 <div className="mt-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
-                    <Icon name="pin" className="h-3.5 w-3.5 text-[#103274]" />
+                  <span className="hero-room-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-2xs">
+                    <Icon name="pin" className="h-3.5 w-3.5" />
                     {heroSlot.room}
                     {heroSlot.slot_type
                       ? ` (${heroSlot.slot_type.toLowerCase() === 'lecture' ? 'Class' : heroSlot.slot_type})`

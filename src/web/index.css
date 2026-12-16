@@ -397,6 +397,11 @@ html[data-mode="dark"] .cr-row-tile { background-color: rgba(212,175,55,.18); co
 html[data-theme="glass"] .papers-subcard { background-color: rgba(226,238,255,.82) !important; border-color: rgba(147,178,255,.6) !important; backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%); }
 html[data-mode="dark"] .papers-subcard { background-color: #1c2739 !important; border-color: rgba(147,178,255,.28) !important; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard { background-color: rgba(26,33,48,.42) !important; border-color: rgba(255,255,255,.14) !important; }
+/* Hero room chip sits on the navy hero in every theme/mode. Dedicated class
+   so the generic dark sweep can't turn its pale bg translucent while leaving
+   navy text/icon invisible on it (Glass-dark + Classic-dark). */
+.hero-room-chip { background-color: #eaedf3; color: #103274; }
+html[data-mode="dark"] .hero-room-chip { background-color: rgba(255,255,255,.16); color: #dce6ff; }
 .papers-subcard-tile { background-color: #ffffff; color: #16336d; }
 html[data-mode="dark"] .papers-subcard-tile { background-color: rgba(147,178,255,.16); color: #a9c2f5; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard-tile { background-color: rgba(26,33,48,.55); }
