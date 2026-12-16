@@ -72,7 +72,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           <span className={`block break-words text-sm font-semibold text-[#172235] ${task.done ? 'line-through opacity-55' : ''}`}>{task.title}</span>
           <span className={`block break-words text-xs text-[#667085] ${task.done ? 'opacity-60' : ''}`}>{formatTaskWhen(task)}</span>
         </span>
-        <span className="flex shrink-0 flex-col items-end gap-1">
+        <span className="flex shrink-0 flex-col items-end gap-1 self-stretch">
           {mainTag && <span className={`rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider text-white ${task.done ? 'opacity-55' : ''}`} style={{ backgroundColor: mainTag.color }}>{mainTag.title}</span>}
           {dragHandle}
         </span>

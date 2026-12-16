@@ -26,7 +26,12 @@ const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', 
  *  drag handle below the tag only: hold-anywhere fought the
  *  browser's own scroll/callout, so the handle carries
  *  touch-action:none and lifts the row the moment it is pressed,
- *  while the rest of the row keeps native vertical scrolling. */
+ *  while the rest of the row keeps native vertical scrolling.
+ *  The grip icon stays small, but its invisible hit area fills
+ *  the whole zone under the tag: from below the tag to the
+ *  bottom edge, and from well left of the grip (past where the
+ *  title/content text ends) to the far right edge, so holding
+ *  anywhere in that bottom-right zone triggers reorder. */
 function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
   lifted: boolean; shift: number; showHandle: boolean;
@@ -58,8 +63,8 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
   }, []);
   const dragHandle = showHandle ? (
     <button type="button" aria-label="Drag to reorder"
-      className={`flex h-7 w-8 items-center justify-center rounded-lg text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
-      style={{ minHeight: 0, minWidth: 0, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
+      className={`-mb-2.5 -mr-3 flex w-24 flex-1 items-center justify-end rounded-lg pr-3 text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
+      style={{ minHeight: 28, minWidth: 0, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
       onPointerDown={(e) => {
         e.stopPropagation();
         e.preventDefault();
@@ -75,7 +80,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
       onPointerCancel={() => end(false)}
       onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
       onContextMenu={(e) => e.preventDefault()}>
-      <Icon name="grip" className="h-4 w-4" />
+      <Icon name="grip" className="h-5 w-5" />
     </button>
   ) : undefined;
   return (
