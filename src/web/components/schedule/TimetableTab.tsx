@@ -267,9 +267,10 @@ export default function TimetableTab({
   // Own tasks join Calendar only when Show on Calendar is on in
   // Task settings (default off, Jim 16 Dec 2026).
   const { settings: taskSettings } = useTaskSettings(true);
-  const calendarTasks = taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines;
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
-  const deadlineDates = calendarDeadlineDates(calendarTasks, taskSettings.showOnCalendar);
+  const deadlineDates = calendarDeadlineDates(
+    taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines,
+    taskSettings.showOnCalendar);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   // Proportional cells: 7 x 1fr, square via aspect-ratio. Narrow
@@ -391,7 +392,11 @@ export default function TimetableTab({
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
   // Past days keep their deadlines on Calendar (faded below, toggle
   // still works); Home Next 24/Upcoming never shows past ones.
-  const selectedDeadlines = calendarDeadlinesOnDate(calendarTasks, selectedDate, taskSettings.showOnCalendar);
+  const selectedDeadlines = calendarDeadlinesOnDate(deadlines, selectedDate);
+  // Own tasks get their own Tasks section under Deadlines when
+  // Show on Calendar is on — never mixed in (Jim, 16 Dec 2026).
+  const selectedOwnTasks = taskSettings.showOnCalendar
+    ? calendarDeadlinesOnDate(ownTasks, selectedDate, true) : [];
   const selectedIsPast = selectedDate < todayKey;
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
@@ -965,7 +970,7 @@ export default function TimetableTab({
           </section>
 
           <section>
-            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{taskSettings.showOnCalendar ? 'Deadlines & tasks' : 'Deadlines'}</h2>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
             {selectedDeadlines.length ? (
               <div className="flex flex-col gap-[3px]">
                 {selectedDeadlines.map((deadline, index) => (
@@ -974,9 +979,8 @@ export default function TimetableTab({
                     task={deadline}
                     courses={courses}
                     onToggle={onToggleDeadline}
-                    ownTask={deadline.scope === 'personal'}
                     position={taskGroupPosition(index, selectedDeadlines.length)}
-                    tagChip={deadline.scope === 'section' ? deadlineTag(deadline) : undefined}
+                    tagChip={deadlineTag(deadline)}
                   />
                   </div>
                 ))}
@@ -985,6 +989,29 @@ export default function TimetableTab({
               <Card compact dense><EmptyState>No deadlines{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
             )}
           </section>
+
+          {taskSettings.showOnCalendar && (
+          <section>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Tasks</h2>
+            {selectedOwnTasks.length ? (
+              <div className="flex flex-col gap-[3px]">
+                {selectedOwnTasks.map((task, index) => (
+                  <div key={task.id} className={selectedIsPast ? 'opacity-60' : undefined}>
+                  <TaskEntry
+                    task={task}
+                    courses={courses}
+                    onToggle={onToggleDeadline}
+                    ownTask
+                    position={taskGroupPosition(index, selectedOwnTasks.length)}
+                  />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Card compact dense><EmptyState>No tasks{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
+            )}
+          </section>
+          )}
         </>
       )}
     </>

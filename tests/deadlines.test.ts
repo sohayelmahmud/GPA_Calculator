@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, movedDueAt, ownTaskKind } from '../src/shared/deadlines.ts';
+import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, homeTaskEntries, isNext24Hours, isPastDeadlineDate, movedDueAt, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -217,7 +217,7 @@ test('task settings: defaults overdue/done on, home/calendar/swipes off', async 
     await import('../src/shared/preferences.ts');
   assert.deepEqual(DEFAULT_TASK_SETTINGS, {
     defaultList: 'personal', showOverdue: true, showDone: true,
-    showOnHome: false, showOnCalendar: false, swipeLeft: 'none', swipeRight: 'none',
+    showOnHome: false, homeUpcomingCount: 5, showOnCalendar: false, swipeLeft: 'none', swipeRight: 'none',
   });
   assert.equal(resolveTaskSettings(null).swipeLeft, 'none');
   assert.equal(resolveTaskSettings({ swipeRight: 'move' }).swipeRight, 'move');
@@ -227,26 +227,37 @@ test('task settings: defaults overdue/done on, home/calendar/swipes off', async 
   assert.equal(validatePreferences({ taskSettings: { swipeLeft: 'fling' } }), null);
   assert.equal(validatePreferences({ taskSettings: { showDone: 'yes' } }), null);
   assert.equal(validatePreferences({ taskSettings: { defaultList: 'deadline' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { homeUpcomingCount: 0 } })?.taskSettings?.homeUpcomingCount, 0);
+  assert.equal(validatePreferences({ taskSettings: { homeUpcomingCount: 7 } }), null);
   assert.deepEqual(
     parseStoredPreferences('{"taskSettings":{"showOnCalendar":true}}').taskSettings,
     { showOnCalendar: true },
   );
 });
 
-test('show on home/calendar: own tasks join only when turned on', () => {
+test('home/calendar: deadlines and own tasks in separate sections', () => {
   const tasks = [
     { scope: 'section' as const, dueAt: at(15), done: false },
-    { scope: 'personal' as const, dueAt: at(15, 10, 0), done: false },
-    { scope: 'personal' as const, dueAt: at(15, 11, 0), done: true },
+    { scope: 'personal' as const, dueAt: at(14, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(14, 11, 0), done: true },
     { scope: 'personal' as const, dueAt: at(13, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(17, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(18, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(19, 10, 0), done: false },
   ];
-  const off = homeEntries(tasks, now);
-  assert.equal(off.next24.length + off.upcoming.length, 1); // deadline only
-  const on = homeEntries(tasks, now, true);
-  // deadline + pending own; done own and past own stay off Home
-  assert.equal(on.next24.length + on.upcoming.length, 2);
+  // Deadlines card never mixes own tasks in.
+  const deadlines = homeEntries(tasks, now);
+  assert.equal(deadlines.next24.length + deadlines.upcoming.length, 1);
+  // Tasks card: today always (pending only, overdue off),
+  // upcoming capped by picker count, 0 = Off.
+  assert.equal(homeTaskEntries(tasks, now, 5).today.length, 1);
+  assert.equal(homeTaskEntries(tasks, now, 5).upcoming.length, 3);
+  assert.equal(homeTaskEntries(tasks, now, 3).upcoming.length, 3);
+  assert.equal(homeTaskEntries(tasks, now, 0).upcoming.length, 0);
+  assert.equal(homeTaskEntries(tasks, now, 0).today.length, 1);
+  // Calendar sections split the same way.
   assert.equal(calendarDeadlinesOnDate(tasks, '2026-12-15').length, 1);
-  assert.equal(calendarDeadlinesOnDate(tasks, '2026-12-15', true).length, 3);
+  assert.equal(calendarDeadlinesOnDate(tasks.filter((t) => t.scope === 'personal'), '2026-12-14', true).length, 2);
   assert.deepEqual([...calendarDeadlineDates(tasks)].sort(), ['2026-12-15']);
-  assert.deepEqual([...calendarDeadlineDates(tasks, true)].sort(), ['2026-12-13', '2026-12-15']);
+  assert.deepEqual([...calendarDeadlineDates(tasks, true)].sort(), ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-19']);
 });

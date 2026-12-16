@@ -56,21 +56,34 @@ export function deadlineTag(task: DeadlineLike): string | undefined {
 }
 
 /**
- * Home card entries: ONLY CR-added section deadlines (Jim, 14 Dec
- * 2026) — no personal/study tasks. Marked deadlines stay in place
- * until their date passes.
+ * Home Deadlines card: ONLY CR-added section deadlines (Jim,
+ * 14 Dec 2026). Own tasks get their own Tasks card under it
+ * when Show on Home is on (Jim, 16 Dec 2026) — never mixed in.
  */
-export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date(), includeOwn = false) {
+export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()) {
   const visible = tasks
-    .filter((task) => isVisibleDeadline(task, now)
-      // Own tasks join only when the user turns on Show on Home
-      // (task settings, Jim 16 Dec 2026); done own tasks leave,
-      // unlike marked deadlines which stay until the date passes.
-      || (includeOwn && task.scope === 'personal' && !task.done && !isPastDeadlineDate(task.dueAt, now)))
+    .filter((task) => isVisibleDeadline(task, now))
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   return {
     next24: visible.filter((task) => isNext24Hours(task.dueAt, now)),
     upcoming: visible.filter((task) => !isNext24Hours(task.dueAt, now)),
+  };
+}
+
+/**
+ * Home Tasks card (Show on Home on): today's own pending tasks
+ * always show; upcoming (after today) capped at the user's
+ * picker count (0 = Off). Done and overdue own tasks stay off.
+ */
+export function homeTaskEntries<T extends DeadlineLike>(tasks: T[], now = new Date(), upcomingCount = 5) {
+  const todayStart = startOfLocalDay(now).getTime();
+  const dueDay = (t: T) => { const d = new Date(t.dueAt); return Number.isNaN(d.getTime()) ? -1 : startOfLocalDay(d).getTime(); };
+  const open = tasks
+    .filter((t) => t.scope === 'personal' && !t.done)
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  return {
+    today: open.filter((t) => dueDay(t) === todayStart),
+    upcoming: upcomingCount > 0 ? open.filter((t) => dueDay(t) > todayStart).slice(0, upcomingCount) : [],
   };
 }
 

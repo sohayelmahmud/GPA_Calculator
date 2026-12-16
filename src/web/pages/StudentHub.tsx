@@ -1366,6 +1366,7 @@ export default function StudentHub({
           paperCount={papers.length}
           showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => selectTab('Timetable')}
+          onOpenTasks={() => selectTab('Tasks')}
           tasks={tasks}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}

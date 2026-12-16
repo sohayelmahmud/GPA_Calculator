@@ -28,8 +28,10 @@ export interface TaskSettings {
   defaultList?: string;
   showOverdue?: boolean;
   showDone?: boolean;
-  /** Own tasks also appear in the Home deadlines card. */
+  /** Own tasks get their own Tasks card on Home, under Deadlines. */
   showOnHome?: boolean;
+  /** Upcoming own tasks shown on Home (0 = Off; today always). */
+  homeUpcomingCount?: number;
   /** Own tasks also appear on Calendar days (with dots). */
   showOnCalendar?: boolean;
   swipeLeft?: TaskSwipeAction;
@@ -45,6 +47,7 @@ export const DEFAULT_TASK_SETTINGS: ResolvedTaskSettings = {
   showOverdue: true,
   showDone: true,
   showOnHome: false,
+  homeUpcomingCount: 5,
   showOnCalendar: false,
   swipeLeft: 'none',
   swipeRight: 'none',
@@ -71,6 +74,10 @@ export function validateTaskSettings(value: unknown): TaskSettings | null {
       if (typeof input[key] !== 'boolean') return null;
       out[key] = input[key] as boolean;
     }
+  }
+  if ('homeUpcomingCount' in input) {
+    if (![0, 3, 4, 5, 6, 10].includes(input.homeUpcomingCount as number)) return null;
+    out.homeUpcomingCount = input.homeUpcomingCount as number;
   }
   for (const key of ['swipeLeft', 'swipeRight'] as const) {
     if (key in input) {

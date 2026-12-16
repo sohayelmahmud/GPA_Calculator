@@ -351,7 +351,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     if (!viewTouched.current) setView(loaded.defaultList);
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'swipeLeft' | 'swipeRight' | null>(null);
+  const [homePickerOpen, setHomePickerOpen] = useState(false);
+  // Default list sits leftmost in the tab row. Set instantly when
+  // settings close (Jim, 16 Dec 2026); starts from the cached
+  // default so the row opens that way too.
+  const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
+  const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
@@ -412,6 +417,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   // tasks, e.g. legacy Study). Managing one materializes the
   // whole set into preferences so order/names stick.
   const customNames = groupTabs.slice(1).map((g) => g.name);
+  const displayTabs = useMemo(() => {
+    const i = groupTabs.findIndex((g) => g.slug === pinnedDefault);
+    return i > 0 ? [groupTabs[i], ...groupTabs.filter((_, j) => j !== i)] : groupTabs;
+  }, [groupTabs, pinnedDefault]);
   const retagTask = (task: StudentHubTask, kind: string) => {
     const due = new Date(task.dueAt);
     const draft: Draft = { scope: 'personal', kind, title: task.title,
@@ -473,22 +482,20 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }, [view, groupTabs.length]);
   const closeSettings = () => {
-    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null);
-    // Default list moves to the most right (last tab, before
-    // + List) instantly on closing settings, and becomes the
-    // current view (Jim, 16 Dec 2026). Personal is built-in
-    // first, so only custom defaults reorder.
+    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null); setHomePickerOpen(false);
+    // Default list moves to the leftmost tab instantly on closing
+    // settings, and becomes the current view (Jim, 16 Dec 2026).
     const slug = settings.defaultList;
+    setPinnedDefault(slug);
     viewTouched.current = true; setView(slug); setDraft(null);
     if (slug !== 'personal') {
       const name = customNames.find((n) => taskGroupSlug(n) === slug);
-      if (name && customNames[customNames.length - 1] !== name) {
-        persistGroups([...customNames.filter((n) => n !== name), name]);
+      if (name && customNames[0] !== name) {
+        persistGroups([name, ...customNames.filter((n) => n !== name)]);
       }
     }
     requestAnimationFrame(() => {
-      tabRowRef.current?.querySelector('[data-active]')
-        ?.scrollIntoView({ behavior: 'auto', inline: 'end', block: 'nearest' });
+      if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
     });
   };
   const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
@@ -675,7 +682,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       <div className="mt-4 flex items-center gap-2">
         {/* One scrolling row: list tabs, then + List always last. */}
         <div ref={tabRowRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {groupTabs.map((group) => (
+          {displayTabs.map((group) => (
             <button key={group.slug} type="button" data-active={view === group.slug || undefined} onClick={() => { viewTouched.current = true; setView(group.slug); setDraft(null); }}
               className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
               {group.name}
@@ -858,8 +865,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             {([
               ['showOverdue', 'Show overdue'],
               ['showDone', 'Show done'],
-              ['showOnHome', 'Show on Home'],
-              ['showOnCalendar', 'Show on Calendar'],
             ] as const).map(([key, label]) => (
               <div key={key} className="flex items-center justify-between border-b border-[#e7e8e3] py-3.5">
                 <span className="text-sm font-semibold text-[#172235]">{label}</span>
@@ -871,6 +876,66 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 </button>
               </div>
             ))}
+            {/* Show on Home: expandable, On/Off visible collapsed.
+                Expanded: Home toggle + Upcoming simple picker
+                (up/down chevron, dropdown under it). Today tasks
+                always show when Home is on — note only, no row. */}
+            <button type="button" aria-expanded={settingsPanel === 'home'}
+              onClick={() => { setSettingsPanel(settingsPanel === 'home' ? null : 'home'); setHomePickerOpen(false); }}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Show on Home
+              <span className="flex items-center gap-1.5 text-sm font-bold">
+                <span className={settings.showOnHome ? 'text-emerald-600' : 'text-[#98a2b3]'}>{settings.showOnHome ? 'On' : 'Off'}</span>
+                <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'home' ? '-rotate-90' : 'rotate-90'}`} />
+              </span>
+            </button>
+            {settingsPanel === 'home' && (
+              <div className="border-b border-[#e7e8e3] pb-3 pl-3">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-sm font-semibold text-[#344054]">Home</span>
+                  <button type="button" role="switch" aria-checked={settings.showOnHome} aria-label="Show on Home"
+                    onClick={() => updateTaskSettings({ showOnHome: !settings.showOnHome })}
+                    className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnHome ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                    style={{ minHeight: 0, minWidth: 0 }}>
+                    <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnHome ? 'left-[22px]' : 'left-0.5'}`} />
+                  </button>
+                </div>
+                <div className="relative flex items-center justify-between py-2.5">
+                  <span className="text-sm font-semibold text-[#344054]">Upcoming</span>
+                  <button type="button" aria-expanded={homePickerOpen} aria-label="Upcoming tasks on Home"
+                    onClick={() => setHomePickerOpen(!homePickerOpen)}
+                    className="flex items-center gap-2 rounded-[10px] border border-[#d0d5dd] px-3 py-1.5 text-sm font-bold text-[#172235]" style={{ minHeight: 0 }}>
+                    {settings.homeUpcomingCount === 0 ? 'Off' : settings.homeUpcomingCount}
+                    <span className="flex flex-col items-center leading-none text-[#98a2b3]">
+                      <Icon name="chevron" className="h-3 w-3 -rotate-90" />
+                      <Icon name="chevron" className="h-3 w-3 rotate-90" />
+                    </span>
+                  </button>
+                  {homePickerOpen && (
+                    <div className="picker-overlay absolute right-0 top-full z-20 mt-1 w-24 overflow-hidden rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+                      {[0, 3, 4, 5, 6, 10].map((n) => (
+                        <button key={n} type="button" aria-pressed={settings.homeUpcomingCount === n}
+                          onClick={() => { updateTaskSettings({ homeUpcomingCount: n }); setHomePickerOpen(false); }}
+                          className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${settings.homeUpcomingCount === n ? 'bg-[#e8eefc] font-extrabold text-[#16336d]' : 'font-semibold text-[#344054]'}`} style={{ minHeight: 0 }}>
+                          {n === 0 ? 'Off' : n}
+                          {settings.homeUpcomingCount === n && <Icon name="check" className="h-4 w-4" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <p className="pt-1 text-xs text-[#667085]">Today tasks always show when Home is on.</p>
+              </div>
+            )}
+            <div className="flex items-center justify-between border-b border-[#e7e8e3] py-3.5">
+              <span className="text-sm font-semibold text-[#172235]">Show on Calendar</span>
+              <button type="button" role="switch" aria-checked={settings.showOnCalendar} aria-label="Show on Calendar"
+                onClick={() => updateTaskSettings({ showOnCalendar: !settings.showOnCalendar })}
+                className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnCalendar ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                style={{ minHeight: 0, minWidth: 0 }}>
+                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnCalendar ? 'left-[22px]' : 'left-0.5'}`} />
+              </button>
+            </div>
             <div aria-hidden className="h-5" />
             {([
               ['swipeLeft', 'Swipe left'],
