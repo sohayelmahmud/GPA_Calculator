@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
 
 /** Bottom sheet form: slides up from the bottom of the screen,
  *  autofocuses its title field so the keyboard opens, and rides
  *  above the keyboard — visualViewport reports how much of the
  *  layout viewport the keyboard covers, and the sheet is padded
  *  up by exactly that, so the keyboard pushes it instead of
- *  hiding it. Backdrop tap slides it back down before closing. */
+ *  hiding it. Backdrop tap slides it back down before closing.
+ *  Back layers (Jim): 1st back closes the keyboard (OS, never
+ *  reaches history), 2nd back closes only this form and stays on
+ *  the page, 3rd back leaves the page. One trap history entry
+ *  above the page implements the 2nd layer for every sheet form. */
 export default function BottomSheet({ label, onClose, children }: {
   label: string;
   onClose: () => void;
@@ -18,6 +23,10 @@ export default function BottomSheet({ label, onClose, children }: {
   const [keyboardInset, setKeyboardInset] = useState(0);
   const sheetRef = useRef<HTMLDivElement>(null);
   const closing = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const trapIdRef = useRef(`sheet-${Math.random().toString(36).slice(2)}`);
+  const trapPoppedRef = useRef(false);
 
   // Slide up on mount; lock page scroll behind the sheet.
   useEffect(() => {
@@ -63,8 +72,37 @@ export default function BottomSheet({ label, onClose, children }: {
     closing.current = true;
     setSettled(false);
     setShown(false);
-    window.setTimeout(onClose, 260);
+    window.setTimeout(() => onCloseRef.current(), 260);
   };
+
+  // Trap entry: push above the page (keeping router usr/idx/key,
+  // so the page underneath is unchanged). Phone back pops it ->
+  // close the form only. Closing any other way (backdrop, Cancel,
+  // Save) unmounts the sheet, and cleanup pops the trap so no dead
+  // entry is left for the next back to waste itself on.
+  useEffect(() => {
+    const trapId = trapIdRef.current;
+    window.history.pushState(
+      historyStateWith(window.history.state, { bottomSheetTrap: trapId }),
+      '',
+    );
+    const onPop = () => {
+      if (isBottomSheetTrapEntry(window.history.state, trapId)) return;
+      trapPoppedRef.current = true;
+      if (closing.current) return;
+      closing.current = true;
+      setSettled(false);
+      setShown(false);
+      window.setTimeout(() => onCloseRef.current(), 260);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (!trapPoppedRef.current && isBottomSheetTrapEntry(window.history.state, trapId)) {
+        window.history.back();
+      }
+    };
+  }, []);
 
   return (
     <div

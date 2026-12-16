@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode } from '../src/shared/backNavigation.ts';
+import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode, isBottomSheetTrapEntry } from '../src/shared/backNavigation.ts';
 
 test('subpage back goes to parent', () => {
   assert.equal(backAction({ tab: 'You', subpage: 'cr-exams' }), 'parent');
@@ -75,4 +75,19 @@ test('settings subpage survives refresh via URL', () => {
   assert.equal(settingsSearch('aiAccess', 'abc'), '?settings=aiAccess&token=abc');
   assert.equal(settingsSearch('contact'), '?settings=contact');
   assert.equal(settingsSearch('menu'), '');
+});
+
+test('bottom-sheet trap entry recognised only by its own id', () => {
+  // Back layers: keyboard (OS) -> pop trap closes form, stay on
+  // CR/Tasks page -> next back leaves the page. The trap must not
+  // be confused with the page entry underneath or another sheet.
+  const page = { usr: { activeTab: 'You', studentHubCrPage: 'exams' }, idx: 2, key: 'abc' };
+  const trap = historyStateWith(page, { bottomSheetTrap: 'sheet-1' });
+  assert.equal(isBottomSheetTrapEntry(trap, 'sheet-1'), true);
+  assert.equal(isBottomSheetTrapEntry(trap, 'sheet-2'), false);
+  assert.equal(isBottomSheetTrapEntry(page, 'sheet-1'), false);
+  assert.equal(isBottomSheetTrapEntry(null, 'sheet-1'), false);
+  // Router state survives, so popping the trap lands back on the
+  // same CR page, not Profile/Home.
+  assert.deepEqual(trap.usr, page.usr);
 });

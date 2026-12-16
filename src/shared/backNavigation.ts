@@ -77,3 +77,13 @@ export function settingsSearch(page: SettingsPageName, token?: string | null): s
   if (token) params.set('token', token);
   return `?${params.toString()}`;
 }
+
+// Bottom-sheet forms push one trap entry above their page: phone
+// back pops the trap and closes only the form, staying on the page
+// (CR deadlines/exam/timetable/makeup, Tasks); the next back then
+// leaves the page as usual. The first back with the keyboard open
+// is the OS closing the keyboard and never reaches history.
+export function isBottomSheetTrapEntry(state: unknown, trapId: string): boolean {
+    return Boolean(state && typeof state === 'object'
+        && (state as Record<string, unknown>).bottomSheetTrap === trapId);
+}
