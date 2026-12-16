@@ -315,7 +315,7 @@ function ListReorder({ names, render, onReorder }: {
           {render(name, {
             lifted: dragName === name,
             shift: shifts[i],
-            rowRef: () => {},
+            rowRef: () => { },
             handleProps: {
               style: { touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none', minHeight: 0, minWidth: 0 },
               onPointerDown: (e) => {
@@ -438,10 +438,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   }, [groupTabs, pinnedDefault]);
   const retagTask = (task: StudentHubTask, kind: string) => {
     const due = new Date(task.dueAt);
-    const draft: Draft = { scope: 'personal', kind, title: task.title,
+    const draft: Draft = {
+      scope: 'personal', kind, title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
-      place: task.place ?? '', target: null };
+      place: task.place ?? '', target: null
+    };
     void onSave({ ...draft, dueAt: task.dueAt }, task);
   };
   const renameGroup = () => {
@@ -480,11 +482,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
-  const [timeMode, setTimeMode] = useState<'dial'|'keys'>('dial');
+  const [timeMode, setTimeMode] = useState<'dial' | 'keys'>('dial');
   const [timeBefore, setTimeBefore] = useState<string | null>(null);
-  const [dialPart, setDialPart] = useState<'hour'|'minute'>('hour');
+  const [dialPart, setDialPart] = useState<'hour' | 'minute'>('hour');
   const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(()=>{ if(openPanel) panelRef.current?.scrollIntoView({behavior:'smooth',block:'nearest'}); },[openPanel]);
+  useEffect(() => { if (openPanel) panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [openPanel]);
   const [saving, setSaving] = useState(false);
   const [taskOrder, setTaskOrder] = useState<number[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
@@ -555,10 +557,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task); setOpenPanel(null);
-    setDraft({ scope: 'personal', kind: ownTaskKind(task), title: task.title,
+    setDraft({
+      scope: 'personal', kind: ownTaskKind(task), title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '',
-      target: null });
+      target: null
+    });
     setCalMonth(new Date(due.getFullYear(), due.getMonth(), 1)); setError(''); setFormKey((k) => k + 1); setFormOpen(true);
   };
   const toggleTag = (tag: TaskTagSel) => {
@@ -592,10 +596,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     const dueAt = movedDueAt(task.dueAt, dateKey);
     if (!dueAt) return;
     const due = new Date(dueAt);
-    const draft: Draft = { scope: 'personal', kind: ownTaskKind(task), title: task.title,
+    const draft: Draft = {
+      scope: 'personal', kind: ownTaskKind(task), title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
-      place: task.place ?? '', target: null };
+      place: task.place ?? '', target: null
+    };
     void onSave({ ...draft, dueAt }, task);
   };
   // Tomorrow was commented out when Move replaced it, then
@@ -686,7 +692,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
-                  </div>
+        </div>
         {/* Task settings: three horizontal lines, top-right, same
             design/colour as the old tag button (Jim, 16 Dec 2026).
             Manage lists + tags live inside the drawer now, so the
@@ -733,25 +739,25 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 {customNames.length === 0
                   ? <p className="py-2 text-xs text-[#98a2b3]">No custom lists yet.</p>
                   : <ListReorder names={customNames} onReorder={persistGroups}
-                      render={(name, drag) => (
-                        <div className="flex items-center gap-1 py-1">
-                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{name}</span>
-                          <button type="button" aria-label={`Rename ${name}`} title="Rename"
-                            onClick={() => { setEditListName(name); setListName(name); setListForm('edit'); }}
-                            className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
-                            <Icon name="pencil" className="h-5 w-5" />
-                          </button>
-                          <button type="button" aria-label={`Delete ${name}`} title="Delete"
-                            onClick={() => void deleteGroup(name)}
-                            className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
-                            <Icon name="trash" className="h-5 w-5" />
-                          </button>
-                          <button type="button" aria-label={`Drag ${name} to reorder`} {...drag.handleProps}
-                            className={`flex h-9 w-9 cursor-grab items-center justify-center rounded-full text-[#98a2b3] ${drag.lifted ? 'cursor-grabbing text-[#16336d]' : ''}`}>
-                            <Icon name="grip" className="h-5 w-5" />
-                          </button>
-                        </div>
-                      )} />}
+                    render={(name, drag) => (
+                      <div className="flex items-center gap-1 py-1">
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{name}</span>
+                        <button type="button" aria-label={`Rename ${name}`} title="Rename"
+                          onClick={() => { setEditListName(name); setListName(name); setListForm('edit'); }}
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+                          <Icon name="pencil" className="h-5 w-5" />
+                        </button>
+                        <button type="button" aria-label={`Delete ${name}`} title="Delete"
+                          onClick={() => void deleteGroup(name)}
+                          className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
+                          <Icon name="trash" className="h-5 w-5" />
+                        </button>
+                        <button type="button" aria-label={`Drag ${name} to reorder`} {...drag.handleProps}
+                          className={`flex h-9 w-9 cursor-grab items-center justify-center rounded-full text-[#98a2b3] ${drag.lifted ? 'cursor-grabbing text-[#16336d]' : ''}`}>
+                          <Icon name="grip" className="h-5 w-5" />
+                        </button>
+                      </div>
+                    )} />}
                 {listForm ? (
                   <div className="mt-3">
                     <p className="text-sm font-bold text-[#172235]">{listForm === 'edit' ? 'Edit' : 'New'}</p>
@@ -777,7 +783,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             <button type="button" aria-expanded={settingsPanel === 'tags'}
               onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
-              Tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
+              Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {settingsPanel === 'tags' && canAdd && (
               <div className="border-b border-[#e7e8e3] pb-3">
@@ -1020,47 +1026,47 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
             </div>
             {openPanel === 'tag' && (
-              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={()=>setOpenPanel(null)}>
-              <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e)=>e.stopPropagation()}>
-                {tagGroups.map((g) => (
-                  <div key={g.name} className="mb-2 last:mb-0">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
-                      {g.options.map((tag) => {
-                        const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
-                        return (
-                          <button key={tag.title} type="button" onClick={() => toggleTag(tag)}
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'} ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
-                            style={{ ...(isColorlessTag(tag.color) ? {} : { backgroundColor: tag.color }), minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
-                        );
-                      })}
+              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
+                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                  {tagGroups.map((g) => (
+                    <div key={g.name} className="mb-2 last:mb-0">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
+                        {g.options.map((tag) => {
+                          const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
+                          return (
+                            <button key={tag.title} type="button" onClick={() => toggleTag(tag)}
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'} ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                              style={{ ...(isColorlessTag(tag.color) ? {} : { backgroundColor: tag.color }), minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
               </div>
             )}
             {openPanel === 'course' && (
-              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={()=>setOpenPanel(null)}>
-              <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e)=>e.stopPropagation()}>
-                {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
-                {courses.map((c) => (
-                  <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}
-                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${draft.courseCode === c.code ? 'bg-[#16336d] text-white' : 'text-[#172235]'}`} style={{ minHeight: 0 }}>
-                    <span>{c.code} · {c.title}</span>{draft.courseCode === c.code && <Icon name="check" className="h-4 w-4" />}
-                  </button>
-                ))}
-              </div>
+              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
+                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                  {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
+                  {courses.map((c) => (
+                    <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${draft.courseCode === c.code ? 'bg-[#16336d] text-white' : 'text-[#172235]'}`} style={{ minHeight: 0 }}>
+                      <span>{c.code} · {c.title}</span>{draft.courseCode === c.code && <Icon name="check" className="h-4 w-4" />}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             <div className="flex gap-2">
               <button type="button" onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
-                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='date'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
+                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel === 'date' ? 'bg-[#16336d] text-white ring-2 ring-[#16336d]/30' : 'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Date · {new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
               </button>
               <button type="button" onClick={() => { if (openPanel === 'time') setOpenPanel(null); else { setTimeBefore(draft.time); setOpenPanel('time'); } }}
-                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel==='time'?'bg-[#16336d] text-white ring-2 ring-[#16336d]/30':'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
+                className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel === 'time' ? 'bg-[#16336d] text-white ring-2 ring-[#16336d]/30' : 'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
                 Time · {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
               </button>
             </div>
@@ -1087,57 +1093,60 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               </div>
             )}
             {openPanel === 'time' && (() => {
-              const h24=Number(draft.time.slice(0,2)), minute=Number(draft.time.slice(3));
-              const ampm=h24>=12?'PM':'AM'; const h12=h24%12===0?12:h24%12;
-              const setTime=(hh:number,mm:number,ap:string)=>{const H=ap==='PM'?(hh%12)+12:hh%12;setDraft({...draft,time:`${pad(H)}:${pad(mm)}`});};
-              const vals=dialPart==='hour'?[12,1,2,3,4,5,6,7,8,9,10,11]:[0,5,10,15,20,25,30,35,40,45,50,55];
-              const sel=dialPart==='hour'?h12:minute;
-              const dialAngle=(dialPart==='hour'?(h12%12)/12:minute/60)*Math.PI*2-Math.PI/2;
-              const knobX=50+38*Math.cos(dialAngle), knobY=50+38*Math.sin(dialAngle);
-              const pickFromPointer=(e:React.PointerEvent<HTMLDivElement>)=>{
-                const r=e.currentTarget.getBoundingClientRect();
-                const dx=e.clientX-(r.left+r.width/2), dy=e.clientY-(r.top+r.height/2);
-                let deg=Math.atan2(dy,dx)*180/Math.PI+90; if(deg<0)deg+=360;
-                if(dialPart==='hour'){const v=Math.round(deg/30)%12; setTime(v===0?12:v,minute,ampm);}
-                else setTime(h12,Math.round(deg/6)%60,ampm);
+              const h24 = Number(draft.time.slice(0, 2)), minute = Number(draft.time.slice(3));
+              const ampm = h24 >= 12 ? 'PM' : 'AM'; const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+              const setTime = (hh: number, mm: number, ap: string) => { const H = ap === 'PM' ? (hh % 12) + 12 : hh % 12; setDraft({ ...draft, time: `${pad(H)}:${pad(mm)}` }); };
+              const vals = dialPart === 'hour' ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+              const sel = dialPart === 'hour' ? h12 : minute;
+              const dialAngle = (dialPart === 'hour' ? (h12 % 12) / 12 : minute / 60) * Math.PI * 2 - Math.PI / 2;
+              const knobX = 50 + 38 * Math.cos(dialAngle), knobY = 50 + 38 * Math.sin(dialAngle);
+              const pickFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+                let deg = Math.atan2(dy, dx) * 180 / Math.PI + 90; if (deg < 0) deg += 360;
+                if (dialPart === 'hour') { const v = Math.round(deg / 30) % 12; setTime(v === 0 ? 12 : v, minute, ampm); }
+                else setTime(h12, Math.round(deg / 6) % 60, ampm);
               };
               return (
-              <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-4 transition-all duration-300">
-                <p className="text-sm text-[#667085]">Select time</p>
-                <div className="mt-2 flex items-stretch gap-2">
-                  {timeMode==='keys' ? <input autoFocus type="number" min={1} max={12} value={h12} onFocus={()=>setDialPart('hour')} onChange={e=>setTime(Math.min(12,Math.max(1,Number(e.target.value)||1)),minute,ampm)} className="w-full flex-1 rounded-2xl bg-red-100 py-3 text-center text-4xl font-bold text-red-600 outline-none" /> : <button type="button" onClick={()=>setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='hour'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(h12)}</button>}
-                  <span className="self-center text-3xl font-bold">:</span>
-                  {timeMode==='keys' ? <input type="number" min={0} max={59} value={minute} onFocus={()=>setDialPart('minute')} onChange={e=>setTime(h12,Math.min(59,Math.max(0,Number(e.target.value)||0)),ampm)} className="w-full flex-1 rounded-2xl bg-[#eef0ec] py-3 text-center text-4xl font-bold text-[#172235] outline-none focus:bg-red-100 focus:text-red-600" /> : <button type="button" onClick={()=>setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart==='minute'?'bg-red-100 text-red-600':'bg-[#eef0ec] text-[#172235]'}`} style={{minHeight:0}}>{pad(minute)}</button>}
-                  <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
-                    {(['AM','PM'] as const).map(ap=><button key={ap} type="button" onClick={()=>setTime(h12,minute,ap)} className={`flex-1 px-3 text-sm font-bold ${ampm===ap?'bg-[#e44332] text-white':'text-[#475467]'}`} style={{minHeight:0}}>{ap}</button>)}
+                <div ref={panelRef} className="rounded-2xl border border-[#e7e8e3] bg-white p-4 transition-all duration-300">
+                  <p className="text-sm text-[#667085]">Select time</p>
+                  <div className="mt-2 flex items-stretch gap-2">
+                    {timeMode === 'keys' ? <input autoFocus type="number" min={1} max={12} value={h12} onFocus={() => setDialPart('hour')} onChange={e => setTime(Math.min(12, Math.max(1, Number(e.target.value) || 1)), minute, ampm)} className="w-full flex-1 rounded-2xl bg-red-100 py-3 text-center text-4xl font-bold text-red-600 outline-none" /> : <button type="button" onClick={() => setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart === 'hour' ? 'bg-red-100 text-red-600' : 'bg-[#eef0ec] text-[#172235]'}`} style={{ minHeight: 0 }}>{pad(h12)}</button>}
+                    <span className="self-center text-3xl font-bold">:</span>
+                    {timeMode === 'keys' ? <input type="number" min={0} max={59} value={minute} onFocus={() => setDialPart('minute')} onChange={e => setTime(h12, Math.min(59, Math.max(0, Number(e.target.value) || 0)), ampm)} className="w-full flex-1 rounded-2xl bg-[#eef0ec] py-3 text-center text-4xl font-bold text-[#172235] outline-none focus:bg-red-100 focus:text-red-600" /> : <button type="button" onClick={() => setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart === 'minute' ? 'bg-red-100 text-red-600' : 'bg-[#eef0ec] text-[#172235]'}`} style={{ minHeight: 0 }}>{pad(minute)}</button>}
+                    <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
+                      {(['AM', 'PM'] as const).map(ap => <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#e44332] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>)}
+                    </div>
                   </div>
-                </div>
-                <div className={`relative mx-auto w-64 touch-none select-none overflow-hidden transition-all duration-300 ${timeMode==='dial'?'mt-4 h-64 opacity-100':'mt-0 h-0 opacity-0'}`} key={timeMode}
-                  onPointerDown={(e)=>{e.currentTarget.setPointerCapture(e.pointerId);pickFromPointer(e);}}
-                  onPointerMove={(e)=>{if(e.buttons>0)pickFromPointer(e);}}
-                  onPointerUp={()=>{if(dialPart==='hour')setDialPart('minute');}}>
-                  {timeMode==='dial' && (<>
-                    <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
-                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{transform:`translateX(-50%) rotate(${dialAngle*180/Math.PI-90}deg)`}} />
-                    {vals.map((v,i)=>{const a=(i/12)*Math.PI*2-Math.PI/2;const x=50+38*Math.cos(a),y=50+38*Math.sin(a);const active=v===sel;return (
-                      <span key={v} className={`pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold ${active?'text-white':'text-[#172235]'}`}
-                        style={{left:`${x}%`,top:`${y}%`,zIndex:2}}>{v}</span>);})}
-                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{left:`${knobX}%`,top:`${knobY}%`,zIndex:1}}></div>
-                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
-                  </>)}
-                </div>
-                <div className="mt-2 flex items-center justify-between">
-                  <button type="button" aria-label={timeMode==='dial'?'Type time':'Clock dial'} onClick={()=>setTimeMode(timeMode==='dial'?'keys':'dial')} className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{minHeight:0}}>
-                    {timeMode==='dial'
-                      ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/></svg>
-                      : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>}
-                  </button>
-                  <div className="flex items-center gap-5">
-                    <button type="button" onClick={()=>{ if(timeBefore) setDraft({...draft,time:timeBefore}); setOpenPanel(null); }} className="text-sm font-bold text-red-600" style={{minHeight:0}}>Cancel</button>
-                    <button type="button" onClick={()=>setOpenPanel(null)} className="text-sm font-bold text-green-600" style={{minHeight:0}}>Ok</button>
+                  <div className={`relative mx-auto w-64 touch-none select-none overflow-hidden transition-all duration-300 ${timeMode === 'dial' ? 'mt-4 h-64 opacity-100' : 'mt-0 h-0 opacity-0'}`} key={timeMode}
+                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pickFromPointer(e); }}
+                    onPointerMove={(e) => { if (e.buttons > 0) pickFromPointer(e); }}
+                    onPointerUp={() => { if (dialPart === 'hour') setDialPart('minute'); }}>
+                    {timeMode === 'dial' && (<>
+                      <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
+                      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
+                      {vals.map((v, i) => {
+                        const a = (i / 12) * Math.PI * 2 - Math.PI / 2; const x = 50 + 38 * Math.cos(a), y = 50 + 38 * Math.sin(a); const active = v === sel; return (
+                          <span key={v} className={`pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold ${active ? 'text-white' : 'text-[#172235]'}`}
+                            style={{ left: `${x}%`, top: `${y}%`, zIndex: 2 }}>{v}</span>);
+                      })}
+                      <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }}></div>
+                      <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
+                    </>)}
                   </div>
-                </div>
-              </div>);})()}
+                  <div className="mt-2 flex items-center justify-between">
+                    <button type="button" aria-label={timeMode === 'dial' ? 'Type time' : 'Clock dial'} onClick={() => setTimeMode(timeMode === 'dial' ? 'keys' : 'dial')} className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0 }}>
+                      {timeMode === 'dial'
+                        ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" /></svg>
+                        : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}
+                    </button>
+                    <div className="flex items-center gap-5">
+                      <button type="button" onClick={() => { if (timeBefore) setDraft({ ...draft, time: timeBefore }); setOpenPanel(null); }} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                      <button type="button" onClick={() => setOpenPanel(null)} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Ok</button>
+                    </div>
+                  </div>
+                </div>);
+            })()}
             <input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Portal / Class / MS Teams / Print"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
@@ -1205,21 +1214,21 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             && (!settings.showDone || groups.done.length === 0))
           ? <Card compact dense className="mt-3"><p className="py-4 text-center text-sm text-[#667085]">No {taskGroupName(view)} tasks yet.</p></Card>
           : <>
-              {settings.showOverdue && collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
-              {todayList.length > 0 && (
-                <Card compact dense className="mt-3">
-                  {heading('Today', 'text-red-700')}
-                  {dateLabel(todayList)}
-                </Card>
-              )}
-              {groups.upcoming.length > 0 && (
-                <Card compact dense className="mt-3">
-                  {heading('Upcoming')}
-                  {dateLabel(groups.upcoming)}
-                </Card>
-              )}
-              {settings.showDone && collapsed('Done', groups.done, doneOpen, setDoneOpen)}
-            </>}
+            {settings.showOverdue && collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
+            {todayList.length > 0 && (
+              <Card compact dense className="mt-3">
+                {heading('Today', 'text-red-700')}
+                {dateLabel(todayList)}
+              </Card>
+            )}
+            {groups.upcoming.length > 0 && (
+              <Card compact dense className="mt-3">
+                {heading('Upcoming')}
+                {dateLabel(groups.upcoming)}
+              </Card>
+            )}
+            {settings.showDone && collapsed('Done', groups.done, doneOpen, setDoneOpen)}
+          </>}
       </div>
       {canAdd && !formOpen && !move && (
         <button type="button" aria-label="Add task" onClick={startAdd}
