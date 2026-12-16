@@ -3,7 +3,7 @@ import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
 import { movedDueAt, ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 import { COLORLESS_TAG, TaskEntry, isColorlessTag, taskGroupPosition } from './TasksCard';
-import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
+import { confirmDialog } from '../shared/ConfirmDialog';
 import BottomSheet from '../shared/BottomSheet';
 import RightDrawer from '../shared/RightDrawer';
 import { loadCachedTaskSettings, useTaskSettings } from './taskSettings';
@@ -362,6 +362,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   // default so the row opens that way too.
   const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
+  // Add/rename list opens inline inside settings, same constant
+  // design as Add Tag (Jim, 16 Dec 2026) — no centre popup.
+  // One form at a time: New and Edit never stay open together.
+  const [listForm, setListForm] = useState<'new' | 'edit' | null>(null);
+  const [listName, setListName] = useState('');
+  const [editListName, setEditListName] = useState<string | null>(null);
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
@@ -399,11 +405,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     }
     return tabs;
   }, [customGroups, tasks]);
-  const createGroup = async () => {
-    const name = await promptDialog('List name, e.g. Study', { title: 'New list', confirmLabel: 'Create' });
-    const clean = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
+  const openNewList = () => {
+    setEditListName(null); setListName(''); setListForm('new');
+    setSettingsPanel('lists'); setSettingsOpen(true);
+  };
+  const createGroup = () => {
+    const clean = listName.trim().replace(/\s+/g, ' ').slice(0, 24);
     const slug = taskGroupSlug(clean);
     if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
+    setListForm(null); setListName('');
     if (!groupTabs.some((g) => g.slug === slug)) {
       const next = [...customGroups, clean].slice(0, 10);
       setCustomGroups(next);
@@ -434,13 +444,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       place: task.place ?? '', target: null };
     void onSave({ ...draft, dueAt: task.dueAt }, task);
   };
-  const renameGroup = async (name: string) => {
+  const renameGroup = () => {
+    if (!editListName) return;
+    const name = editListName;
     const oldSlug = taskGroupSlug(name);
-    const input = await promptDialog('List name', { title: 'Rename list', confirmLabel: 'Rename', initialValue: name });
-    const clean = typeof input === 'string' ? input.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
+    const clean = listName.trim().replace(/\s+/g, ' ').slice(0, 24);
     const slug = taskGroupSlug(clean);
     if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
     if (slug !== oldSlug && groupTabs.some((g) => g.slug === slug)) return;
+    setListForm(null); setEditListName(null); setListName('');
     persistGroups(customNames.map((n) => (n === name ? clean : n)));
     if (slug !== oldSlug) {
       for (const t of tasks) if (t.scope === 'personal' && ownTaskKind(t) === oldSlug) retagTask(t, slug);
@@ -487,7 +499,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }, [view, groupTabs.length]);
   const closeSettings = () => {
-    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null); setHomePickerOpen(false);
+    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
     // Default list moves to the leftmost tab instantly on closing
     // settings, and becomes the current view (Jim, 16 Dec 2026).
     const slug = settings.defaultList;
@@ -693,7 +705,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               {group.name}
             </button>
           ))}
-          <button type="button" onClick={() => void createGroup()}
+          <button type="button" onClick={openNewList}
             className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
             + List
           </button>
@@ -725,7 +737,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         <div className="flex items-center gap-1 py-1">
                           <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{name}</span>
                           <button type="button" aria-label={`Rename ${name}`} title="Rename"
-                            onClick={() => void renameGroup(name)}
+                            onClick={() => { setEditListName(name); setListName(name); setListForm('edit'); }}
                             className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
                             <Icon name="pencil" className="h-5 w-5" />
                           </button>
@@ -740,10 +752,26 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                           </button>
                         </div>
                       )} />}
-                <button type="button" onClick={() => void createGroup()}
-                  className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
-                  + List
-                </button>
+                {listForm ? (
+                  <div className="mt-3">
+                    <p className="text-sm font-bold text-[#172235]">{listForm === 'edit' ? 'Edit' : 'New'}</p>
+                    <input autoFocus value={listName} onChange={(e) => setListName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (listForm === 'edit') renameGroup(); else createGroup(); } }}
+                      placeholder="List name, e.g. Study" maxLength={24}
+                      className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                    <div className="mt-2.5 flex items-center justify-end gap-2">
+                      <button type="button" onClick={() => { setListForm(null); setEditListName(null); setListName(''); }}
+                        className="rounded-xl px-4 py-2 text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                      <button type="button" onClick={() => { if (listForm === 'edit') renameGroup(); else createGroup(); }}
+                        className="rounded-xl bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>{listForm === 'edit' ? 'Save' : 'Add'}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={openNewList}
+                    className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                    + List
+                  </button>
+                )}
               </div>
             )}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
@@ -787,7 +815,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   <div className="mt-3">
                     <p className="text-sm font-bold text-[#172235]">Edit</p>
                     <div className="relative mt-2 flex items-center gap-2.5">
-                      <input value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag name"
+                      <input autoFocus value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag name"
                         className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
                       <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'edit'}
                         onClick={() => setColorPopup(colorPopup === 'edit' ? null : 'edit')}
@@ -817,7 +845,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   <div className="mt-3">
                     <p className="text-sm font-bold text-[#172235]">New</p>
                     <div className="relative mt-2 flex items-center gap-2.5">
-                      <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag name"
+                      <input autoFocus value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag name"
                         className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
                       <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'new'}
                         onClick={() => setColorPopup(colorPopup === 'new' ? null : 'new')}
