@@ -70,6 +70,21 @@ export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()
   };
 }
 
+/**
+ * CR deadlines page (Jim, 16 Dec 2026): upcoming (today or later)
+ * on top in due order; past ones collapse under a simple "Past"
+ * section, most recent first — not mixed into the upcoming list.
+ */
+export function crDeadlineGroups<T extends DeadlineLike>(tasks: T[], now = new Date()) {
+  const upcoming = tasks
+    .filter((task) => !isPastDeadlineDate(task.dueAt, now))
+    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  const past = tasks
+    .filter((task) => isPastDeadlineDate(task.dueAt, now))
+    .sort((a, b) => b.dueAt.localeCompare(a.dueAt));
+  return { upcoming, past };
+}
+
 /** Own-task portion a personal row belongs to. Legacy rows: Personal. */
 export const TASK_GROUP_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 

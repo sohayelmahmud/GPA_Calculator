@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { CharCounter } from '../shared/FieldError';
 import BottomSheet from '../shared/BottomSheet';
 import {
@@ -37,7 +37,7 @@ import OverlayPicker from '../shared/OverlayPicker';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry } from '../tasks/TasksCard';
-import { deadlineTag } from '@shared/deadlines';
+import { crDeadlineGroups, deadlineTag } from '@shared/deadlines';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
 
 export interface CrProfileTarget {
@@ -55,6 +55,31 @@ interface PageProps {
 }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * Past entries on CR pages (Jim, 16 Dec 2026): simple collapsed
+ * "Past (n) ▸" section, same plain style as MCP History — not the
+ * stylish Tasks-page cards. Upcoming stays above it.
+ */
+function PastSection({ count, gapClass, children }: { count: number; gapClass: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  if (!count) return null;
+  return (
+    <section className={`mt-2 flex flex-col ${gapClass} border-t border-[#e4e9f2] pt-3`}>
+      <button
+        type="button"
+        aria-expanded={open}
+        className="flex w-full items-center justify-between px-1 text-sm font-semibold text-[#172235]"
+        style={{ minHeight: 0 }}
+        onClick={() => setOpen(!open)}
+      >
+        <span>Past ({count})</span>
+        <span className="text-[#667085]">{open ? '▾' : '▸'}</span>
+      </button>
+      {open && children}
+    </section>
+  );
+}
 const inputClass =
   'w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939] outline-none focus:border-[#16336d]';
 const labelClass = 'block text-xs font-medium text-[#5e6876]';
@@ -495,6 +520,49 @@ export function CrMakeupPage(props: PageProps) {
     }
   };
 
+  const sortedMakeup = sortMakeupForCr(makeupClasses, todayDate);
+  const upcomingMakeup = sortedMakeup.filter((makeup) => makeup.date >= todayDate);
+  const pastMakeup = sortedMakeup.filter((makeup) => makeup.date < todayDate);
+  const makeupEntry = (makeup: MakeupClass, past: boolean) => (
+    <div key={makeup.id} className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 ${past ? 'opacity-50' : ''}`}>
+      <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
+        {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${makeup.date}T12:00:00`))}
+        <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+          {formatStudentHubTime(makeup.start)} – {formatStudentHubTime(makeup.end)}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-[#172235]">
+          {makeup.courseCode} · {makeup.courseName}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+          {[makeup.type, makeup.room, makeup.teacher].filter(Boolean).join(' · ')}
+        </p>
+        {makeup.note && (
+          <p className="mt-0.5 text-[11px] text-[#667085]">{makeup.note}</p>
+        )}
+      </div>
+      <PencilButton
+        label={`Edit ${makeup.courseCode} makeup class`}
+        onClick={() => setMakeupDraft({
+          id: makeup.id, courseCode: makeup.courseCode, courseName: makeup.courseName,
+          date: makeup.date, start: makeup.start, end: makeup.end,
+          room: makeup.room, teacher: makeup.teacher,
+          type: makeup.type, note: makeup.note,
+        })}
+      />
+      <button
+        type="button"
+        aria-label={`Delete ${makeup.courseCode} makeup class`}
+        onClick={() => void removeMakeup(makeup)}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+        style={{ minHeight: 0, minWidth: 0 }}
+      >
+        <Icon name="close" className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   return (
     <PageShell title="Makeup classes" subtitle="One-time classes for a specific date" onBack={props.onBack}>
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
@@ -558,49 +626,14 @@ export function CrMakeupPage(props: PageProps) {
         <AddFab label="Add makeup class" onClick={() => setMakeupDraft({ id: null, courseCode: '', courseName: '', date: todayDate, start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture', note: '' })} />
       )}
       <div className="mt-3 space-y-2">
-        {loading ? <Skeleton rows={3} /> : sortMakeupForCr(makeupClasses, todayDate).length ? sortMakeupForCr(makeupClasses, todayDate).map((makeup) => {
-          const past = makeup.date < todayDate;
-          return (
-            <div key={makeup.id} className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 ${past ? 'opacity-50' : ''}`}>
-              <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
-                {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${makeup.date}T12:00:00`))}
-                <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                  {formatStudentHubTime(makeup.start)} – {formatStudentHubTime(makeup.end)}
-                </span>
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#172235]">
-                  {makeup.courseCode} · {makeup.courseName}
-                  {past && <span className="ml-1.5 rounded bg-[#eef0ec] px-1.5 py-0.5 text-[9px] font-bold text-[#667085]">PAST</span>}
-                </p>
-                <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                  {[makeup.type, makeup.room, makeup.teacher].filter(Boolean).join(' · ')}
-                </p>
-                {makeup.note && (
-                  <p className="mt-0.5 text-[11px] text-[#667085]">{makeup.note}</p>
-                )}
-              </div>
-              <PencilButton
-                label={`Edit ${makeup.courseCode} makeup class`}
-                onClick={() => setMakeupDraft({
-                  id: makeup.id, courseCode: makeup.courseCode, courseName: makeup.courseName,
-                  date: makeup.date, start: makeup.start, end: makeup.end,
-                  room: makeup.room, teacher: makeup.teacher,
-                  type: makeup.type, note: makeup.note,
-                })}
-              />
-              <button
-                type="button"
-                aria-label={`Delete ${makeup.courseCode} makeup class`}
-                onClick={() => void removeMakeup(makeup)}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
-                style={{ minHeight: 0, minWidth: 0 }}
-              >
-                <Icon name="close" className="h-4 w-4" />
-              </button>
-            </div>
-          );
-        }) : (
+        {loading ? <Skeleton rows={3} /> : makeupClasses.length ? (
+          <>
+            {upcomingMakeup.map((makeup) => makeupEntry(makeup, false))}
+            <PastSection count={pastMakeup.length} gapClass="gap-2">
+              {pastMakeup.map((makeup) => makeupEntry(makeup, true))}
+            </PastSection>
+          </>
+        ) : (
           <Card compact dense><EmptyState>No makeup classes yet.</EmptyState></Card>
         )}
       </div>
@@ -693,6 +726,47 @@ export function CrExamsPage(props: PageProps) {
     }
   };
 
+  const todayDate = localDateString(new Date());
+  const examKey = (exam: StudentHubExam) => `${exam.date}T${exam.startTime}`;
+  const upcomingExams = exams.filter((exam) => exam.date >= todayDate)
+    .sort((a, b) => examKey(a).localeCompare(examKey(b)));
+  const pastExams = exams.filter((exam) => exam.date < todayDate)
+    .sort((a, b) => examKey(b).localeCompare(examKey(a)));
+  const examEntry = (exam: StudentHubExam, past: boolean) => (
+    <div key={`${exam.courseCode}-${exam.date}`} className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 ${past ? 'opacity-50' : ''}`}>
+      <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
+        {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${exam.date}T00:00:00`))}
+        <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
+          {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-semibold text-[#172235]">{exam.courseCode} · {exam.courseTitle}</p>
+        <p className="mt-0.5 truncate text-[11px] text-[#667085]">
+          {exam.rooms.join(' / ')}{exam.teacher ? ` · ${exam.teacher}` : ''}
+        </p>
+      </div>
+      <PencilButton
+        label={`Edit ${exam.courseCode} exam`}
+        onClick={() => setDraft({
+          originalCourseCode: exam.courseCode, originalDate: exam.date,
+          courseCode: exam.courseCode, courseName: exam.courseTitle, date: exam.date,
+          start: exam.startTime, end: exam.endTime,
+          rooms: exam.rooms.join(', '), teacher: exam.teacher,
+        })}
+      />
+      <button
+        type="button"
+        aria-label={`Delete ${exam.courseCode} exam`}
+        onClick={() => void remove(exam)}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+        style={{ minHeight: 0, minWidth: 0 }}
+      >
+        <Icon name="close" className="h-4 w-4" />
+      </button>
+    </div>
+  );
+
   return (
     <PageShell title="Edit section exams" subtitle="Changes apply to the whole section" onBack={props.onBack}>
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
@@ -743,40 +817,14 @@ export function CrExamsPage(props: PageProps) {
         })} />
       )}
       <div className="mt-3 space-y-2">
-        {loading ? <Skeleton rows={4} /> : exams.length ? exams.map((exam) => (
-          <div key={`${exam.courseCode}-${exam.date}`} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5">
-            <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
-              {new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${exam.date}T00:00:00`))}
-              <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
-                {formatStudentHubTime(exam.startTime)} – {formatStudentHubTime(exam.endTime)}
-              </span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-[#172235]">{exam.courseCode} · {exam.courseTitle}</p>
-              <p className="mt-0.5 truncate text-[11px] text-[#667085]">
-                {exam.rooms.join(' / ')}{exam.teacher ? ` · ${exam.teacher}` : ''}
-              </p>
-            </div>
-            <PencilButton
-              label={`Edit ${exam.courseCode} exam`}
-              onClick={() => setDraft({
-                originalCourseCode: exam.courseCode, originalDate: exam.date,
-                courseCode: exam.courseCode, courseName: exam.courseTitle, date: exam.date,
-                start: exam.startTime, end: exam.endTime,
-                rooms: exam.rooms.join(', '), teacher: exam.teacher,
-              })}
-            />
-            <button
-              type="button"
-              aria-label={`Delete ${exam.courseCode} exam`}
-              onClick={() => void remove(exam)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
-              style={{ minHeight: 0, minWidth: 0 }}
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </button>
-          </div>
-        )) : (
+        {loading ? <Skeleton rows={4} /> : exams.length ? (
+          <>
+            {upcomingExams.map((exam) => examEntry(exam, false))}
+            <PastSection count={pastExams.length} gapClass="gap-2">
+              {pastExams.map((exam) => examEntry(exam, true))}
+            </PastSection>
+          </>
+        ) : (
           <Card compact dense><EmptyState>No exams for this section yet.</EmptyState></Card>
         )}
       </div>
@@ -936,12 +984,31 @@ export function CrDeadlinesPage(props: PageProps) {
     }
   };
 
-  const sorted = [...deadlines].sort((a, b) => {
-    const aPast = localDateString(new Date(a.dueAt)) < todayDate;
-    const bPast = localDateString(new Date(b.dueAt)) < todayDate;
-    if (aPast !== bPast) return aPast ? 1 : -1;
-    return aPast ? b.dueAt.localeCompare(a.dueAt) : a.dueAt.localeCompare(b.dueAt);
-  });
+  const { upcoming, past } = crDeadlineGroups(deadlines);
+  const entry = (deadline: StudentHubTask, isPast: boolean) => {
+    const due = new Date(deadline.dueAt);
+    return (
+      <div key={deadline.id} className={isPast ? 'opacity-50' : ''}>
+        <TaskEntry
+          task={deadline}
+          position="single"
+          tagChip={deadlineTag(deadline)}
+          onEdit={() => setDraft({
+            id: deadline.id,
+            title: deadline.title,
+            courseCode: deadline.courseCode ?? '',
+            courseName: '',
+            tags: (deadline.tags?.length ? deadline.tags : deadline.tag ? [{ title: deadline.tag, color: deadline.tagColor, group: 'Academic' }] : [])
+              .map((tag) => ({ title: tag.title, color: tag.color, group: tag.group ?? 'Academic' })),
+            date: localDateString(due),
+            time: `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
+            place: deadline.place ?? '',
+          })}
+          onDelete={() => void remove(deadline)}
+        />
+      </div>
+    );
+  };
 
   return (
     <PageShell title="Section deadlines" subtitle="Quizzes, assignments and labs for the whole section" onBack={props.onBack}>
@@ -1042,32 +1109,14 @@ export function CrDeadlinesPage(props: PageProps) {
         <AddFab label="Add deadline" onClick={() => setDraft({ id: null, title: '', courseCode: '', courseName: '', tags: [], date: todayDate, time: '23:59', place: '' })} />
       )}
       <div className="mt-3 flex flex-col gap-[3px]">
-        {loading ? <Skeleton rows={4} /> : sorted.length ? sorted.map((deadline) => {
-          const past = localDateString(new Date(deadline.dueAt)) < todayDate;
-          const due = new Date(deadline.dueAt);
-          return (
-            <div key={deadline.id} className={past ? 'opacity-50' : ''}>
-              <TaskEntry
-                task={deadline}
-                position="single"
-                tagChip={deadlineTag(deadline)}
-                onEdit={() => setDraft({
-                  id: deadline.id,
-                  title: deadline.title,
-                  courseCode: deadline.courseCode ?? '',
-                  courseName: '',
-                  tags: (deadline.tags?.length ? deadline.tags : deadline.tag ? [{ title: deadline.tag, color: deadline.tagColor, group: 'Academic' }] : [])
-                    .map((tag) => ({ title: tag.title, color: tag.color, group: tag.group ?? 'Academic' })),
-                  date: localDateString(due),
-                  time: `${String(due.getHours()).padStart(2, '0')}:${String(due.getMinutes()).padStart(2, '0')}`,
-                  place: deadline.place ?? '',
-                })}
-                onDelete={() => void remove(deadline)}
-              />
-              {past && <p className="px-3 pt-1 text-[10px] font-bold uppercase tracking-wide text-[#667085]">Past</p>}
-            </div>
-          );
-        }) : (
+        {loading ? <Skeleton rows={4} /> : deadlines.length ? (
+          <>
+            {upcoming.map((deadline) => entry(deadline, false))}
+            <PastSection count={past.length} gapClass="gap-[3px]">
+              {past.map((deadline) => entry(deadline, true))}
+            </PastSection>
+          </>
+        ) : (
           <Card compact dense><EmptyState>No deadlines for this section yet.</EmptyState></Card>
         )}
       </div>

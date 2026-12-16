@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
+import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -187,4 +187,17 @@ test('taskOrder preference validates and round-trips', async () => {
   assert.equal(validatePreferences({ taskOrder: [0] }), null);
   assert.equal(validatePreferences({ taskOrder: 'x' }), null);
   assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskOrder: [2] })).taskOrder, [2]);
+});
+
+test('CR deadlines: upcoming on top, past collapsed most-recent first', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(12), done: false },
+    { scope: 'section' as const, dueAt: at(17), done: false },
+    { scope: 'section' as const, dueAt: at(13), done: true },
+    { scope: 'section' as const, dueAt: at(14, 9, 0), done: false },
+    { scope: 'section' as const, dueAt: at(15), done: false },
+  ];
+  const { upcoming, past } = crDeadlineGroups(tasks, now);
+  assert.deepEqual(upcoming.map((t) => t.dueAt), [at(14, 9, 0), at(15), at(17)]);
+  assert.deepEqual(past.map((t) => t.dueAt), [at(13), at(12)]);
 });
