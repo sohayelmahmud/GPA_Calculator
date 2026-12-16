@@ -35,7 +35,10 @@ const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', 
 function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
   lifted: boolean; shift: number; showHandle: boolean;
-  onSwipeLeft: () => void; onSwipeRight: () => void;
+  // No onSwipeRight (Done section): right swipe is disabled entirely —
+  // the row does not move right and no Tomorrow label shows. Swipe
+  // left delete, tap edit, circle and reorder stay.
+  onSwipeLeft: () => void; onSwipeRight?: () => void;
   onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
   rowRef: (el: HTMLDivElement | null) => void;
 }) {
@@ -46,7 +49,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
     const st = state.current; state.current = null;
     if (st?.held) onDragEnd();
     else if (fire && st) {
-      if (st.dx > 70) onSwipeRight();
+      if (st.dx > 70) onSwipeRight?.();
       else if (st.dx < -70) onSwipeLeft();
     }
     setDx(0);
@@ -95,7 +98,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
         style={{ background: dx < 0 ? '#dc2626' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
-        <span className="pl-4">Tomorrow</span><span className="pr-4">Delete</span>
+        <span className="pl-4">{onSwipeRight ? 'Tomorrow' : ''}</span><span className="pr-4">Delete</span>
       </div>
       <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
@@ -107,7 +110,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
           const st = state.current; if (!st || st.held) return;
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
-          st.dx = Math.max(-96, Math.min(96, moveX));
+          st.dx = Math.max(-96, Math.min(onSwipeRight ? 96 : 0, moveX));
           if (Math.abs(st.dx) > 8) suppress.current = true;
           setDx(st.dx);
         }}
@@ -375,12 +378,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
     if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
   };
-  const list = (items: StudentHubTask[]) => (
+  const list = (items: StudentHubTask[], swipeRight = true) => (
     <ReorderList items={items} onReorder={persistOrder}
       render={(t, i, length, drag) => (
         <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
           lifted={drag.lifted} shift={drag.shift} showHandle={length > 1}
-          onSwipeRight={() => rescheduleTomorrow(t)}
+          onSwipeRight={swipeRight ? () => rescheduleTomorrow(t) : undefined}
           onSwipeLeft={() => void deleteWithConfirm(t)}
           onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
           rowRef={drag.rowRef}>
@@ -396,14 +399,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
   );
   // Overdue / Done: each its own thin collapsed card, expanding in place.
-  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void) => items.length > 0 && (
+  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void, swipeRight = true) => items.length > 0 && (
     <Card compact dense className="mt-3">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center justify-between py-0.5 text-left" style={{ minHeight: 0 }}>
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{label} ({items.length})</span>
         <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
       </button>
-      {open && <div className="mt-2">{list(items)}</div>}
+      {open && <div className="mt-2">{list(items, swipeRight)}</div>}
     </Card>
   );
   const todayList = [...groups.today, ...groups.todayDone];
@@ -652,7 +655,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   {dateLabel(groups.upcoming)}
                 </Card>
               )}
-              {collapsed('Done', groups.done, doneOpen, setDoneOpen)}
+              {collapsed('Done', groups.done, doneOpen, setDoneOpen, false)}
             </>}
       </div>
       {canAdd && !formOpen && (
