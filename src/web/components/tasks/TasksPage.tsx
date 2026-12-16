@@ -444,6 +444,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     catch { return []; }
   });
   const [manageOpen, setManageOpen] = useState(false);
+  const tabRowRef = useRef<HTMLDivElement>(null);
+  // Keep the active list tab visible in the scrolling row (e.g.
+  // a list just created from the manage sheet sits at the end).
+  useEffect(() => {
+    tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  }, [view, groupTabs.length]);
   const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -653,31 +659,41 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           )}
         </Card>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        {groupTabs.map((group) => (
-          <button key={group.slug} type="button" onClick={() => { setView(group.slug); setDraft(null); }}
-            className={`rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
-            {group.name}
+      <div className="mt-4 flex items-center gap-2">
+        {/* One scrolling row: list tabs, then + List always last.
+            The manage button stays fixed at the right edge. */}
+        <div ref={tabRowRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {groupTabs.map((group) => (
+            <button key={group.slug} type="button" data-active={view === group.slug || undefined} onClick={() => { setView(group.slug); setDraft(null); }}
+              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
+              {group.name}
+            </button>
+          ))}
+          <button type="button" onClick={() => void createGroup()}
+            className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+            + List
           </button>
-        ))}
-        <button type="button" onClick={() => void createGroup()}
-          className="rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
-          + List
-        </button>
+        </div>
         <button type="button" aria-label="Manage lists" onClick={() => setManageOpen(true)}
-          className="ml-auto flex h-9 w-9 items-center justify-center rounded-full border border-[#d0d5dd] bg-white text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#d0d5dd] bg-white text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="more" className="h-5 w-5" />
         </button>
       </div>
       {manageOpen && (
         <BottomSheet label="Manage lists" onClose={() => setManageOpen(false)}>
-          <h2 className="text-base font-bold text-[#172235]">Manage lists</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-[#172235]">Manage lists</h2>
+            <button type="button" onClick={() => void createGroup()}
+              className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-1.5 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+              + List
+            </button>
+          </div>
           <div className="mt-2 flex items-center gap-2 border-b border-[#e7e8e3] py-3">
             <span className="text-sm font-bold text-[#172235]">Personal</span>
             <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Default</span>
           </div>
           {customNames.length === 0
-            ? <p className="py-3 text-sm text-[#667085]">No custom lists yet. Use + List to create one.</p>
+            ? <p className="py-3 text-sm text-[#667085]">No custom lists yet.</p>
             : <ListReorder names={customNames} onReorder={persistGroups}
                 render={(name, drag) => (
                   <div className="flex items-center gap-1 border-b border-[#e7e8e3] py-2 last:border-b-0">
