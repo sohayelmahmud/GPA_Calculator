@@ -331,29 +331,6 @@ export default function TodayTab({
       </section>
 
 
-      {restSlots.length === 0 && upcomingMakeupSection}
-      {needsSectionGuide ? (
-        <Card compact dense className="mt-2">
-          <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
-          <p className="mt-1 text-xs text-[#667085]">
-            Set a section first from your profile to see your timetable, exams and deadlines.
-          </p>
-          <button
-            type="button"
-            onClick={() => onSetSection?.()}
-            className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-          >
-            Set my section
-          </button>
-        </Card>
-      ) : (
-        <>
-          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onToggle={onToggleTask} />
-        </>
-      )}
-      {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
-
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
           <div className="flex items-center justify-between gap-2">
@@ -425,7 +402,29 @@ export default function TodayTab({
         </Card>
       )}
 
-      {restSlots.length > 0 && upcomingMakeupSection}
+      {upcomingMakeupSection}
+      {needsSectionGuide ? (
+        <Card compact dense className="mt-2">
+          <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
+          <p className="mt-1 text-xs text-[#667085]">
+            Set a section first from your profile to see your timetable, exams and deadlines.
+          </p>
+          <button
+            type="button"
+            onClick={() => onSetSection?.()}
+            className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+          >
+            Set my section
+          </button>
+        </Card>
+      ) : (
+        <>
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
+          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onToggle={onToggleTask} />
+        </>
+      )}
+      {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
+
 
       <Link
         to="/gpa"
