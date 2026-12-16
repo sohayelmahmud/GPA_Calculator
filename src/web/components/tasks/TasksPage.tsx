@@ -226,6 +226,99 @@ function ReorderList({ items, render, onReorder }: {
   );
 }
 
+/** Manage-lists rows: drag by the grip handle only
+ *  (touch-action:none, so the browser never steals the
+ *  gesture for scrolling — long-press anywhere does not
+ *  work reliably in browsers). Transform-only while
+ *  dragging, order commits on drop. */
+function ListReorder({ names, render, onReorder }: {
+  names: string[];
+  render: (name: string, drag: {
+    lifted: boolean; shift: number;
+    handleProps: React.HTMLAttributes<HTMLButtonElement>;
+    rowRef: (el: HTMLDivElement | null) => void;
+  }) => React.ReactNode;
+  onReorder: (names: string[]) => void;
+}) {
+  const [order, setOrder] = useState<string[]>(names);
+  const [dragName, setDragName] = useState<string | null>(null);
+  const [dy, setDy] = useState(0);
+  const drag = useRef<{ name: string; startY: number } | null>(null);
+  const els = useRef(new Map<string, HTMLDivElement>());
+  const key = names.join('\u0001');
+  useEffect(() => { if (!drag.current) setOrder(names); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dragIndex = dragName === null ? -1 : order.indexOf(dragName);
+  const height = (n: string) => els.current.get(n)?.offsetHeight ?? 52;
+  const tops: number[] = [];
+  order.reduce((acc, n, i) => { tops[i] = acc; return acc + height(n); }, 0);
+  const dragH = dragIndex >= 0 ? height(order[dragIndex]) : 0;
+  const centre = dragIndex >= 0 ? tops[dragIndex] + dy + dragH / 2 : 0;
+  let targetIndex = dragIndex;
+  const shifts = order.map((n, i) => {
+    if (dragIndex < 0) return 0;
+    if (i === dragIndex) return dy;
+    const mid = tops[i] + height(n) / 2;
+    if (i > dragIndex && centre > mid) { targetIndex = Math.max(targetIndex, i); return -dragH; }
+    if (i < dragIndex && centre < mid) { targetIndex = Math.min(targetIndex, i); return dragH; }
+    return 0;
+  });
+  const finish = () => {
+    const d = drag.current; if (!d) return;
+    drag.current = null;
+    if (targetIndex !== dragIndex && dragIndex >= 0) {
+      const next = [...order];
+      const [moved] = next.splice(dragIndex, 1);
+      next.splice(targetIndex, 0, moved);
+      setOrder(next);
+      onReorder(next);
+    }
+    setDragName(null); setDy(0);
+  };
+  const finishRef = useRef(finish); finishRef.current = finish;
+  useEffect(() => {
+    const up = () => { if (drag.current) finishRef.current(); };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
+  }, []);
+  return (
+    <div>
+      {order.map((name, i) => (
+        <div key={name} ref={(el) => { if (el) els.current.set(name, el); else els.current.delete(name); }}
+          style={{
+            transform: shifts[i] ? `translate3d(0,${shifts[i]}px,0)` : undefined,
+            zIndex: dragName === name ? 10 : undefined,
+            position: 'relative',
+            background: dragName === name ? 'rgba(128,128,128,0.12)' : undefined,
+            borderRadius: dragName === name ? 12 : undefined,
+            transition: dragName === name ? 'none' : 'transform 200ms cubic-bezier(0.2, 0, 0, 1)',
+          }}>
+          {render(name, {
+            lifted: dragName === name,
+            shift: shifts[i],
+            rowRef: () => {},
+            handleProps: {
+              style: { touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none', minHeight: 0, minWidth: 0 },
+              onPointerDown: (e) => {
+                e.preventDefault(); e.stopPropagation();
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
+                drag.current = { name, startY: e.clientY };
+                setDragName(name); setDy(0);
+                try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+              },
+              onPointerMove: (e) => { if (drag.current?.name === name) setDy(e.clientY - drag.current.startY); },
+              onPointerUp: (e) => { e.stopPropagation(); finish(); },
+              onPointerCancel: () => finish(),
+              onClick: (e) => { e.preventDefault(); e.stopPropagation(); },
+              onContextMenu: (e) => e.preventDefault(),
+            },
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
   canUse: boolean;
@@ -287,6 +380,48 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     }
     setView(slug); setDraft(null);
   };
+  const persistGroups = (next: string[]) => {
+    const clean = next.slice(0, 10);
+    setCustomGroups(clean);
+    try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(clean)); } catch { /* cache only */ }
+    if (canUse) void updatePreferences({ taskGroups: clean }).catch(() => { /* local copy kept */ });
+  };
+  // Custom lists as shown (preferences + any list already holding
+  // tasks, e.g. legacy Study). Managing one materializes the
+  // whole set into preferences so order/names stick.
+  const customNames = groupTabs.slice(1).map((g) => g.name);
+  const retagTask = (task: StudentHubTask, kind: string) => {
+    const due = new Date(task.dueAt);
+    const draft: Draft = { scope: 'personal', kind, title: task.title,
+      tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
+      courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
+      place: task.place ?? '', target: null };
+    void onSave({ ...draft, dueAt: task.dueAt }, task);
+  };
+  const renameGroup = async (name: string) => {
+    const oldSlug = taskGroupSlug(name);
+    const input = await promptDialog('List name', { title: 'Rename list', confirmLabel: 'Rename', initialValue: name });
+    const clean = typeof input === 'string' ? input.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
+    const slug = taskGroupSlug(clean);
+    if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
+    if (slug !== oldSlug && groupTabs.some((g) => g.slug === slug)) return;
+    persistGroups(customNames.map((n) => (n === name ? clean : n)));
+    if (slug !== oldSlug) {
+      for (const t of tasks) if (t.scope === 'personal' && ownTaskKind(t) === oldSlug) retagTask(t, slug);
+      if (view === oldSlug) setView(slug);
+    }
+  };
+  const deleteGroup = async (name: string) => {
+    const slug = taskGroupSlug(name);
+    const held = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === slug);
+    const ok = await confirmDialog(
+      held.length ? `Delete list "${name}"? Its ${held.length} task${held.length === 1 ? '' : 's'} move to Personal.` : `Delete list "${name}"?`,
+      { danger: true, confirmLabel: 'Delete' });
+    if (!ok) return;
+    for (const t of held) retagTask(t, 'personal');
+    persistGroups(customNames.filter((n) => n !== name));
+    if (view === slug) setView('personal');
+  };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | 'time' | null>(null);
@@ -308,6 +443,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
+  const [manageOpen, setManageOpen] = useState(false);
   const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -528,7 +664,42 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           className="rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
           + List
         </button>
+        <button type="button" aria-label="Manage lists" onClick={() => setManageOpen(true)}
+          className="ml-auto flex h-9 w-9 items-center justify-center rounded-full border border-[#d0d5dd] bg-white text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
+          <Icon name="more" className="h-5 w-5" />
+        </button>
       </div>
+      {manageOpen && (
+        <BottomSheet label="Manage lists" onClose={() => setManageOpen(false)}>
+          <h2 className="text-base font-bold text-[#172235]">Manage lists</h2>
+          <div className="mt-2 flex items-center gap-2 border-b border-[#e7e8e3] py-3">
+            <span className="text-sm font-bold text-[#172235]">Personal</span>
+            <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Default</span>
+          </div>
+          {customNames.length === 0
+            ? <p className="py-3 text-sm text-[#667085]">No custom lists yet. Use + List to create one.</p>
+            : <ListReorder names={customNames} onReorder={persistGroups}
+                render={(name, drag) => (
+                  <div className="flex items-center gap-1 border-b border-[#e7e8e3] py-2 last:border-b-0">
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#172235]">{name}</span>
+                    <button type="button" aria-label={`Rename ${name}`} title="Rename"
+                      onClick={() => void renameGroup(name)}
+                      className="flex h-10 w-10 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+                      <Icon name="pencil" className="h-5 w-5" />
+                    </button>
+                    <button type="button" aria-label={`Delete ${name}`} title="Delete"
+                      onClick={() => void deleteGroup(name)}
+                      className="flex h-10 w-10 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
+                      <Icon name="trash" className="h-5 w-5" />
+                    </button>
+                    <button type="button" aria-label={`Drag ${name} to reorder`} {...drag.handleProps}
+                      className={`flex h-10 w-10 cursor-grab items-center justify-center rounded-full text-[#98a2b3] ${drag.lifted ? 'cursor-grabbing text-[#16336d]' : ''}`}>
+                      <Icon name="grip" className="h-5 w-5" />
+                    </button>
+                  </div>
+                )} />}
+        </BottomSheet>
+      )}
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>

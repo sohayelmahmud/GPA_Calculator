@@ -15,6 +15,7 @@ interface DialogOptions {
   cancelLabel?: string;
   danger?: boolean;
   password?: boolean;
+  initialValue?: string;
 }
 
 interface DialogRequest {
@@ -66,7 +67,7 @@ export function promptDialog(message: string, options: DialogOptions = {}): Prom
 
 function DialogView({ request, onFinish }: { request: DialogRequest; onFinish: (value: boolean | string | null) => void }) {
   const { kind, message, options } = request;
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(options.initialValue ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
