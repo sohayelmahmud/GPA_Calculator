@@ -103,7 +103,7 @@ function clean(body: any) {
   for (const item of rawTags.slice(0, 6)) {
     const title = norm(item?.title)?.slice(0, 40); if (!title || seen.has(title.toLowerCase())) continue;
     seen.add(title.toLowerCase());
-    tags.push({ title, color: /^#[0-9a-f]{6}$/i.test(item?.color ?? '') ? item.color : '#16336d', group: ['Academic','Priority','Personal'].includes(item?.group) ? item.group : 'Academic' });
+    tags.push({ title, color: item?.color === 'none' || /^#[0-9a-f]{6}$/i.test(item?.color ?? '') ? item.color : '#16336d', group: ['Academic','Priority','Personal'].includes(item?.group) ? item.group : 'Academic' });
   }
   const tag = tags[0]?.title || '';
   const tagColor = tags[0]?.color || '#16336d';
@@ -308,7 +308,7 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const scope = body.scope === 'section' ? 'section' : 'personal';
   const title = norm(body.title)?.slice(0, 40);
-  const color = /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
+  const color = body.color === 'none' || /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
   if (!title || !color) return c.json({ error: 'Tag title and color required' }, 400);
   const target = scope === 'section' ? sectionTarget(c, body) : null;
   if (scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
@@ -348,7 +348,7 @@ async function upsertTag(c: any, body: any, remove: boolean) {
   const baseTitle = norm(body.baseTitle ?? body.base_title)?.slice(0, 40) || null;
   const id = Number(body.id) || null;
   const title = norm(body.title)?.slice(0, 40);
-  const color = /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
+  const color = body.color === 'none' || /^#[0-9a-f]{6}$/i.test(body.color ?? '') ? body.color : null;
   if (!remove && (!title || !color)) return { error: 'Tag title and color required', status: 400 };
   if (PRIORITY_TITLES.includes((baseTitle || title || '').toLowerCase())) return { error: 'Priority tags are fixed', status: 400 };
   let p: any = scope === 'section' ? sectionTarget(c, body) : profile(c, body);

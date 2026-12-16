@@ -36,7 +36,7 @@ import OwnerSectionPicker from '../shared/OwnerSectionPicker';
 import OverlayPicker from '../shared/OverlayPicker';
 import CourseSearchPicker from '../shared/CourseSearchPicker';
 import { confirmDialog } from '../shared/ConfirmDialog';
-import { TaskEntry } from '../tasks/TasksCard';
+import { TaskEntry, isColorlessTag } from '../tasks/TasksCard';
 import { crDeadlineGroups, deadlineTag } from '@shared/deadlines';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
 
@@ -1040,8 +1040,8 @@ export function CrDeadlinesPage(props: PageProps) {
                 const selected = draft.tags.some((item) => item.title.toLowerCase() === tag.title.toLowerCase());
                 return (
                   <button key={`${tag.baseTitle ?? ''}-${tag.id ?? tag.title}`} type="button" onClick={() => toggleDraftTag(tag)}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
-                    style={{ backgroundColor: tag.color, minHeight: 0 }}>
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'} ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                    style={{ ...(isColorlessTag(tag.color) ? {} : { backgroundColor: tag.color }), minHeight: 0 }}>
                     {selected ? '✓ ' : ''}{tag.title}
                   </button>
                 );
@@ -1052,7 +1052,7 @@ export function CrDeadlinesPage(props: PageProps) {
                 <div className="space-y-1.5">
                   {tagOptions.map((tag) => (
                     <div key={`manage-${tag.baseTitle ?? ''}-${tag.id ?? tag.title}`} className="flex items-center gap-2">
-                      <span className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color }}>{tag.title}</span>
+                      <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'}`} style={isColorlessTag(tag.color) ? undefined : { backgroundColor: tag.color }}>{tag.title}</span>
                       <button type="button" onClick={() => setEditTag({ id: tag.id, title: tag.title, color: tag.color, baseTitle: tag.baseTitle })} className="ml-auto text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
                       <button type="button" onClick={() => void removeTag(tag)} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
                     </div>

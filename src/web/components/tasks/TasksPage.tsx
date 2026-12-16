@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
 import { movedDueAt, ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
-import { TaskEntry, taskGroupPosition } from './TasksCard';
+import { COLORLESS_TAG, TaskEntry, isColorlessTag, taskGroupPosition } from './TasksCard';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
 import BottomSheet from '../shared/BottomSheet';
 import RightDrawer from '../shared/RightDrawer';
@@ -18,7 +18,7 @@ const PRIORITY: TaskTagSel[] = [
   { title: 'Mid', color: '#d97706', group: 'Priority' },
   { title: 'Low', color: '#059669', group: 'Priority' },
 ];
-const PALETTE = ['#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
+const PALETTE = [COLORLESS_TAG, '#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target: null });
@@ -758,7 +758,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2.5 border-b border-[#e7e8e3] py-1">
                       <button type="button" onClick={() => { setEditTag({ ...t }); setTagForm('edit'); setColorPopup(null); }}
                         className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left" style={{ minHeight: 0 }}>
-                        <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: t.color }} />
+                        <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${isColorlessTag(t.color) ? 'tag-dot-colorless' : ''}`} style={isColorlessTag(t.color) ? undefined : { backgroundColor: t.color }} />
                         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
                       </button>
                       <button type="button" aria-label={`Delete tag ${t.title}`} title="Delete"
@@ -778,15 +778,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
                       <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'edit'}
                         onClick={() => setColorPopup(colorPopup === 'edit' ? null : 'edit')}
-                        className="h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2"
-                        style={{ backgroundColor: editTag.color, minHeight: 0, minWidth: 0 }} />
+                        className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(editTag.color) ? 'tag-dot-colorless' : ''}`}
+                        style={{ ...(isColorlessTag(editTag.color) ? {} : { backgroundColor: editTag.color }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'edit' && (
                         <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
                           {PALETTE.map((c) => (
-                            <button key={c} type="button" aria-label={`Color ${c}`}
+                            <button key={c} type="button"
                               onClick={() => { setEditTag({ ...editTag, color: c }); setColorPopup(null); }}
-                              className={`h-8 w-8 rounded-full ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
-                              style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                              aria-label={isColorlessTag(c) ? 'Colorless' : `Color ${c}`} title={isColorlessTag(c) ? 'Colorless' : undefined}
+                              className={`h-8 w-8 rounded-full ${isColorlessTag(c) ? 'tag-dot-colorless' : ''} ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
+                              style={{ ...(isColorlessTag(c) ? {} : { backgroundColor: c }), minHeight: 0, minWidth: 0 }} />
                           ))}
                         </div>
                       )}
@@ -807,15 +808,16 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
                       <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'new'}
                         onClick={() => setColorPopup(colorPopup === 'new' ? null : 'new')}
-                        className="h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2"
-                        style={{ backgroundColor: newColor, minHeight: 0, minWidth: 0 }} />
+                        className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(newColor) ? 'tag-dot-colorless' : ''}`}
+                        style={{ ...(isColorlessTag(newColor) ? {} : { backgroundColor: newColor }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'new' && (
                         <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
                           {PALETTE.map((c) => (
-                            <button key={c} type="button" aria-label={`Color ${c}`}
+                            <button key={c} type="button"
                               onClick={() => { setNewColor(c); setColorPopup(null); }}
-                              className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
-                              style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                              aria-label={isColorlessTag(c) ? 'Colorless' : `Color ${c}`} title={isColorlessTag(c) ? 'Colorless' : undefined}
+                              className={`h-8 w-8 rounded-full ${isColorlessTag(c) ? 'tag-dot-colorless' : ''} ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
+                              style={{ ...(isColorlessTag(c) ? {} : { backgroundColor: c }), minHeight: 0, minWidth: 0 }} />
                           ))}
                         </div>
                       )}
@@ -907,7 +909,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             <div className="flex flex-wrap items-center gap-1.5">
               {draft.tags.map((t) => (
                 <button key={t.title} type="button" onClick={() => toggleTag(t)}
-                  className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color, minHeight: 0 }}>{t.title} ×</button>
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(t.color) ? 'tag-chip-colorless' : 'text-white'}`} style={{ ...(isColorlessTag(t.color) ? {} : { backgroundColor: t.color }), minHeight: 0 }}>{t.title} ×</button>
               ))}
               {draft.courseCode && (
                 <button type="button" onClick={() => setDraft({ ...draft, courseCode: '' })}
@@ -930,8 +932,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
                         return (
                           <button key={tag.title} type="button" onClick={() => toggleTag(tag)}
-                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
-                            style={{ backgroundColor: tag.color, minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'} ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                            style={{ ...(isColorlessTag(tag.color) ? {} : { backgroundColor: tag.color }), minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
                         );
                       })}
                     </div>

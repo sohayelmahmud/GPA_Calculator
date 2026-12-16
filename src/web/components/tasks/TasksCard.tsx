@@ -12,6 +12,10 @@ export function formatTaskWhen(task: StudentHubTask) {
   const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow' : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return [date, time, task.place].filter(Boolean).join(' · ');
 }
+/** Colorless tag: stored colour 'none' — chip only, neutral
+ *  theme-matched grey, task background unchanged (Jim). */
+export const COLORLESS_TAG = 'none';
+export const isColorlessTag = (color?: string | null) => color === COLORLESS_TAG;
 export type TaskGroupPosition = 'single' | 'first' | 'middle' | 'last';
 export function taskGroupPosition(index: number, length: number): TaskGroupPosition {
   if (length <= 1) return 'single';
@@ -49,10 +53,11 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
       <Icon name="check" className="h-4 w-4" />
     </button>
   );
+  const tintTag = mainTag && !isColorlessTag(mainTag.color) ? mainTag : undefined;
   const entryStyle = {
     backgroundColor: task.done
-      ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
-      : mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
+      ? `color-mix(in srgb, ${tintTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
+      : tintTag ? `color-mix(in srgb, ${tintTag.color} 16%, transparent)` : undefined,
     borderLeft: priority ? `4px solid ${task.done ? `color-mix(in srgb, ${priority.color} 35%, transparent)` : priority.color}` : '4px solid transparent',
     borderRadius: GROUP_RADIUS[position],
   };
@@ -66,7 +71,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         style={{ ...entryStyle, backgroundColor: undefined,
           backgroundImage: task.done
             ? `linear-gradient(rgba(128,128,128,0.24), rgba(128,128,128,0.24))`
-            : mainTag ? `linear-gradient(color-mix(in srgb, ${mainTag.color} 16%, transparent), color-mix(in srgb, ${mainTag.color} 16%, transparent))` : undefined }}>
+            : tintTag ? `linear-gradient(color-mix(in srgb, ${tintTag.color} 16%, transparent), color-mix(in srgb, ${tintTag.color} 16%, transparent))` : undefined }}>
         <span className="pt-0.5">{circle}</span>
         <span className="min-w-0 flex-1">
           {courseName && <span className={`block break-words text-xs font-bold ${task.done ? 'opacity-55' : ''}`} style={{ color: '#d97706' }}>{courseName}</span>}
@@ -74,7 +79,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
           <span className={`block break-words text-xs text-[#667085] ${task.done ? 'opacity-60' : ''}`}>{formatTaskWhen(task)}</span>
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1 self-stretch">
-          {mainTag && <span className={`rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider text-white ${task.done ? 'opacity-55' : ''}`} style={{ backgroundColor: mainTag.color }}>{mainTag.title}</span>}
+          {mainTag && <span className={`rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider ${isColorlessTag(mainTag.color) ? 'tag-chip-colorless' : 'text-white'} ${task.done ? 'opacity-55' : ''}`} style={isColorlessTag(mainTag.color) ? undefined : { backgroundColor: mainTag.color }}>{mainTag.title}</span>}
           {dragHandle}
         </span>
       </div>
@@ -87,8 +92,8 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         // so scrimming separates done from pending at a glance, in
         // every theme/mode. Pending keeps the full tag tint.
         backgroundColor: task.done
-          ? `color-mix(in srgb, ${mainTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
-          : mainTag ? `color-mix(in srgb, ${mainTag.color} 16%, transparent)` : undefined,
+          ? `color-mix(in srgb, ${tintTag?.color ?? '#667085'} 3%, rgba(128,128,128,0.24))`
+          : tintTag ? `color-mix(in srgb, ${tintTag.color} 16%, transparent)` : undefined,
         borderLeft: priority ? `4px solid ${task.done ? `color-mix(in srgb, ${priority.color} 35%, transparent)` : priority.color}` : '4px solid transparent',
         borderRadius: GROUP_RADIUS[position],
       }}>
@@ -102,8 +107,8 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         {onEdit && <button type="button" aria-label={`Edit ${task.title}`} onClick={() => onEdit(task)} className="shrink-0 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>}
         {onDelete && <button type="button" aria-label={`Delete ${task.title}`} onClick={() => onDelete(task)} className="shrink-0 rounded-full px-1 text-red-600" style={{ minHeight: 0 }}><Icon name="close" className="h-4 w-4" /></button>}
         {tagChip && (
-          <span className={`shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider ${task.done ? 'opacity-55' : ''}`}
-            style={{ backgroundColor: 'rgba(255,255,255,0.65)', color: mainTag?.color ?? '#9c3b2e' }}>
+          <span className={`shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold uppercase tracking-wider ${isColorlessTag(mainTag?.color) ? 'tag-chip-colorless' : ''} ${task.done ? 'opacity-55' : ''}`}
+            style={isColorlessTag(mainTag?.color) ? undefined : { backgroundColor: 'rgba(255,255,255,0.65)', color: mainTag?.color ?? '#9c3b2e' }}>
             {tagChip}
           </span>
         )}

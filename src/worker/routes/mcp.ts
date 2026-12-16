@@ -249,7 +249,7 @@ function cleanTagInput(args: any, existing?: any) {
     const color = args?.color ?? existing?.color ?? '#16336d';
     if (!title) throw new ToolError('Tag title required');
     if (isPriorityTitle(title)) throw new ToolError('Priority tags (High/Mid/Low) are fixed and cannot be created or renamed to');
-    if (!/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb');
+    if (String(color) !== 'none' && !/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb, or none for colorless');
     return { title, color: String(color) };
 }
 
