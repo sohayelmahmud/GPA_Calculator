@@ -464,13 +464,33 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
-  const [manageOpen, setManageOpen] = useState(false);
+  const [tagForm, setTagForm] = useState<'new' | 'edit' | null>(null);
+  const [colorPopup, setColorPopup] = useState<'new' | 'edit' | null>(null);
   const tabRowRef = useRef<HTMLDivElement>(null);
   // Keep the active list tab visible in the scrolling row (e.g.
   // a list just created from the manage sheet sits at the end).
   useEffect(() => {
     tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }, [view, groupTabs.length]);
+  const closeSettings = () => {
+    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null);
+    // Default list moves to the most right (last tab, before
+    // + List) instantly on closing settings, and becomes the
+    // current view (Jim, 16 Dec 2026). Personal is built-in
+    // first, so only custom defaults reorder.
+    const slug = settings.defaultList;
+    viewTouched.current = true; setView(slug); setDraft(null);
+    if (slug !== 'personal') {
+      const name = customNames.find((n) => taskGroupSlug(n) === slug);
+      if (name && customNames[customNames.length - 1] !== name) {
+        persistGroups([...customNames.filter((n) => n !== name), name]);
+      }
+    }
+    requestAnimationFrame(() => {
+      tabRowRef.current?.querySelector('[data-active]')
+        ?.scrollIntoView({ behavior: 'auto', inline: 'end', block: 'nearest' });
+    });
+  };
   const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
@@ -489,11 +509,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const editableTags: TaskTagSel[] = custom;
   const saveTagEdit = async () => {
     if (!editTag || !editTag.title.trim()) return;
-    try { await onUpdateTag({ id: editTag.id, scope: 'personal', title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle, target: null }); setEditTag(null); }
+    try { await onUpdateTag({ id: editTag.id, scope: 'personal', title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle, target: null }); setEditTag(null); setTagForm(null); setColorPopup(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to edit tag'); }
   };
   const removeTag = async (tag: TaskTagSel) => {
-    try { await onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null }); if (editTag?.title === tag.title) setEditTag(null); }
+    if (!(await confirmDialog(`Delete tag "${tag.title}"? Tasks keep staying, only the tag is removed from them.`, { danger: true, confirmLabel: 'Delete' }))) return;
+    try { await onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null }); if (editTag?.title === tag.title) { setEditTag(null); setTagForm(null); } }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to delete tag'); }
   };
   const startAdd = () => {
@@ -535,7 +556,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   };
   const createTag = async () => {
     if (!newTag.trim()) return;
-    try { await onCreateTag('personal', newTag.trim(), newColor, null); setNewTag(''); }
+    try { await onCreateTag('personal', newTag.trim(), newColor, null); setNewTag(''); setTagForm(null); setColorPopup(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'Unable to create tag'); }
   };
   const calDays = useMemo(() => {
@@ -667,57 +688,152 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         </div>
       </div>
       {settingsOpen && (
-        <RightDrawer label="Task settings" onClose={() => setSettingsOpen(false)}>
+        <RightDrawer label="Task settings" onClose={closeSettings}>
           <h2 className="text-base font-bold text-[#172235]">Task settings</h2>
           <div className="mt-2">
-            <button type="button" onClick={() => setManageOpen(true)}
+            <button type="button" aria-expanded={settingsPanel === 'lists'}
+              onClick={() => setSettingsPanel(settingsPanel === 'lists' ? null : 'lists')}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
-              Manage lists <Icon name="chevron" className="h-4 w-4 text-[#98a2b3]" />
+              Manage lists <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'lists' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
+            {settingsPanel === 'lists' && (
+              <div className="border-b border-[#e7e8e3] pb-2">
+                <div className="flex items-center gap-2 py-1">
+                  <span className="text-xs font-bold uppercase tracking-wide text-[#667085]">Lists</span>
+                  <button type="button" onClick={() => void createGroup()}
+                    className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-3 py-1 text-xs font-bold text-[#475467]" style={{ minHeight: 0 }}>
+                    + List
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 border-b border-[#e7e8e3] py-2.5">
+                  <span className="text-sm font-bold text-[#172235]">Personal</span>
+                  <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Default</span>
+                </div>
+                {customNames.length === 0
+                  ? <p className="py-2.5 text-sm text-[#667085]">No custom lists yet.</p>
+                  : <ListReorder names={customNames} onReorder={persistGroups}
+                      render={(name, drag) => (
+                        <div className="flex items-center gap-1 border-b border-[#e7e8e3] py-1 last:border-b-0">
+                          <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#172235]">{name}</span>
+                          <button type="button" aria-label={`Rename ${name}`} title="Rename"
+                            onClick={() => void renameGroup(name)}
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+                            <Icon name="pencil" className="h-5 w-5" />
+                          </button>
+                          <button type="button" aria-label={`Delete ${name}`} title="Delete"
+                            onClick={() => void deleteGroup(name)}
+                            className="flex h-9 w-9 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
+                            <Icon name="trash" className="h-5 w-5" />
+                          </button>
+                          <button type="button" aria-label={`Drag ${name} to reorder`} {...drag.handleProps}
+                            className={`flex h-9 w-9 cursor-grab items-center justify-center rounded-full text-[#98a2b3] ${drag.lifted ? 'cursor-grabbing text-[#16336d]' : ''}`}>
+                            <Icon name="grip" className="h-5 w-5" />
+                          </button>
+                        </div>
+                      )} />}
+              </div>
+            )}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
               onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
               Tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {settingsPanel === 'tags' && canAdd && (
-                    <div className="mt-1">
-                      <p className="text-sm font-bold text-[#172235]">New personal tag</p>
-                      <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag title"
-                        className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        {PALETTE.map((c) => (
-                          <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setNewColor(c)}
-                            className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
-                        ))}
-                        <button type="button" onClick={() => void createTag()} className="ml-auto text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Add tag</button>
-                      </div>
-                      <p className="mt-4 text-sm font-bold text-[#172235]">Edit personal tags</p>
-                      <p className="text-xs text-[#667085]">Priority High/Mid/Low are fixed.</p>
-                      <div className="mt-2 space-y-1.5">
-                        {editableTags.map((t) => (
-                          <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2">
-                            <span className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color }}>{t.title}</span>
-                            <button type="button" onClick={() => setEditTag({ ...t })} className="ml-auto text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
-                            <button type="button" onClick={() => void removeTag(t)} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
-                          </div>
-                        ))}
-                        {editableTags.length === 0 && <p className="text-xs text-[#98a2b3]">No tags.</p>}
-                      </div>
-                      {editTag && (
-                        <div className="mt-3 rounded-xl border border-[#e1e4df] p-3">
-                          <input value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag title"
-                            className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-                          <div className="mt-2 flex flex-wrap items-center gap-2">
-                            {PALETTE.map((c) => (
-                              <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setEditTag({ ...editTag, color: c })}
-                                className={`h-8 w-8 rounded-full ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
-                            ))}
-                            <button type="button" onClick={() => setEditTag(null)} className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                            <button type="button" onClick={() => void saveTagEdit()} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Save</button>
-                          </div>
+              <div className="border-b border-[#e7e8e3] pb-3">
+                {/* Vertical tag list (Jim, 16 Dec 2026): tap a
+                    personal tag to Edit it, trash top-right of
+                    each entry deletes with confirmation (tasks
+                    stay, only the tag comes off them). Priority
+                    tags are fixed. One form at a time: New and
+                    Edit never stay open together. */}
+                <div>
+                  {PRIORITY.map((t) => (
+                    <div key={t.title} className="flex items-center gap-2.5 border-b border-[#e7e8e3] py-2.5">
+                      <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: t.color }} />
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
+                      <span className="text-xs font-semibold text-[#98a2b3]">Fixed</span>
+                    </div>
+                  ))}
+                  {editableTags.map((t) => (
+                    <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2.5 border-b border-[#e7e8e3] py-1">
+                      <button type="button" onClick={() => { setEditTag({ ...t }); setTagForm('edit'); setColorPopup(null); }}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left" style={{ minHeight: 0 }}>
+                        <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: t.color }} />
+                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
+                      </button>
+                      <button type="button" aria-label={`Delete tag ${t.title}`} title="Delete"
+                        onClick={() => void removeTag(t)}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
+                        <Icon name="trash" className="h-5 w-5" />
+                      </button>
+                    </div>
+                  ))}
+                  {editableTags.length === 0 && <p className="py-2 text-xs text-[#98a2b3]">No personal tags yet.</p>}
+                </div>
+                {tagForm === 'edit' && editTag && (
+                  <div className="mt-3">
+                    <p className="text-sm font-bold text-[#172235]">Edit</p>
+                    <div className="relative mt-2 flex items-center gap-2.5">
+                      <input value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag name"
+                        className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                      <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'edit'}
+                        onClick={() => setColorPopup(colorPopup === 'edit' ? null : 'edit')}
+                        className="h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2"
+                        style={{ backgroundColor: editTag.color, minHeight: 0, minWidth: 0 }} />
+                      {colorPopup === 'edit' && (
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
+                          {PALETTE.map((c) => (
+                            <button key={c} type="button" aria-label={`Color ${c}`}
+                              onClick={() => { setEditTag({ ...editTag, color: c }); setColorPopup(null); }}
+                              className={`h-8 w-8 rounded-full ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
+                              style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                          ))}
                         </div>
                       )}
                     </div>
+                    <div className="mt-2.5 flex items-center justify-end gap-2">
+                      <button type="button" onClick={() => { setEditTag(null); setTagForm(null); setColorPopup(null); }}
+                        className="rounded-xl px-4 py-2 text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                      <button type="button" onClick={() => void saveTagEdit()}
+                        className="rounded-xl bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>Save</button>
+                    </div>
+                  </div>
+                )}
+                {tagForm === 'new' ? (
+                  <div className="mt-3">
+                    <p className="text-sm font-bold text-[#172235]">New</p>
+                    <div className="relative mt-2 flex items-center gap-2.5">
+                      <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag name"
+                        className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                      <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'new'}
+                        onClick={() => setColorPopup(colorPopup === 'new' ? null : 'new')}
+                        className="h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2"
+                        style={{ backgroundColor: newColor, minHeight: 0, minWidth: 0 }} />
+                      {colorPopup === 'new' && (
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
+                          {PALETTE.map((c) => (
+                            <button key={c} type="button" aria-label={`Color ${c}`}
+                              onClick={() => { setNewColor(c); setColorPopup(null); }}
+                              className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
+                              style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-end gap-2">
+                      <button type="button" onClick={() => { setTagForm(null); setColorPopup(null); setNewTag(''); }}
+                        className="rounded-xl px-4 py-2 text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                      <button type="button" onClick={() => void createTag()}
+                        className="rounded-xl bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>Add</button>
+                    </div>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => { setTagForm('new'); setEditTag(null); setColorPopup(null); }}
+                    className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                    + New
+                  </button>
+                )}
+              </div>
             )}
             <button type="button" aria-expanded={settingsPanel === 'default'}
               onClick={() => setSettingsPanel(settingsPanel === 'default' ? null : 'default')}
@@ -780,43 +896,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             ))}
           </div>
         </RightDrawer>
-      )}
-      {manageOpen && (
-        <BottomSheet label="Manage lists" onClose={() => setManageOpen(false)}>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-bold text-[#172235]">Manage lists</h2>
-            <button type="button" onClick={() => void createGroup()}
-              className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-1.5 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
-              + List
-            </button>
-          </div>
-          <div className="mt-2 flex items-center gap-2 border-b border-[#e7e8e3] py-3">
-            <span className="text-sm font-bold text-[#172235]">Personal</span>
-            <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Default</span>
-          </div>
-          {customNames.length === 0
-            ? <p className="py-3 text-sm text-[#667085]">No custom lists yet.</p>
-            : <ListReorder names={customNames} onReorder={persistGroups}
-                render={(name, drag) => (
-                  <div className="flex items-center gap-1 border-b border-[#e7e8e3] py-2 last:border-b-0">
-                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#172235]">{name}</span>
-                    <button type="button" aria-label={`Rename ${name}`} title="Rename"
-                      onClick={() => void renameGroup(name)}
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
-                      <Icon name="pencil" className="h-5 w-5" />
-                    </button>
-                    <button type="button" aria-label={`Delete ${name}`} title="Delete"
-                      onClick={() => void deleteGroup(name)}
-                      className="flex h-10 w-10 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
-                      <Icon name="trash" className="h-5 w-5" />
-                    </button>
-                    <button type="button" aria-label={`Drag ${name} to reorder`} {...drag.handleProps}
-                      className={`flex h-10 w-10 cursor-grab items-center justify-center rounded-full text-[#98a2b3] ${drag.lifted ? 'cursor-grabbing text-[#16336d]' : ''}`}>
-                      <Icon name="grip" className="h-5 w-5" />
-                    </button>
-                  </div>
-                )} />}
-        </BottomSheet>
       )}
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
@@ -961,13 +1040,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             <input value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Portal / Class / MS Teams / Print"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
-            <div className="flex gap-4">
-              <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
-              <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            <div className="flex items-center gap-4">
               {editing && (
                 <button type="button" onClick={() => void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); })}
-                  className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
+                  className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
               )}
+              <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="ml-auto text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+              <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
             </div>
           </div>
         </BottomSheet>
