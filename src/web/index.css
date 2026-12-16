@@ -486,6 +486,19 @@ html[data-mode="dark"] .char-counter-grey { color: #9aa6b8 !important; }
 html[data-mode="dark"] .char-counter-amber { color: #fcd34d !important; }
 html[data-mode="dark"] .char-counter-red { color: #ff8a7a !important; }
 
+/* Task entry corner radius matches the cards around it (Jim,
+   16 Dec 2026): Glass cards sit at 14px, Classic cards are
+   smaller (8-12px), so task entries follow the theme instead
+   of one big 18px radius everywhere. */
+:root {
+  --task-radius-outer: 14px;
+  --task-radius-inner: 5px;
+}
+html[data-theme="primary"] {
+  --task-radius-outer: 10px;
+  --task-radius-inner: 4px;
+}
+
 /* Own-task entry surface: opaque in every theme/mode so the swipe
    action layer underneath never shows through; tag tint rides on
    top as a gradient overlay. */

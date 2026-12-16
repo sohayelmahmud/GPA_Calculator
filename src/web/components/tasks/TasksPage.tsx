@@ -23,7 +23,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target: null });
 
-const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
+const ROW_RADIUS = {
+  single: 'var(--task-radius-outer)',
+  first: 'var(--task-radius-outer) var(--task-radius-outer) var(--task-radius-inner) var(--task-radius-inner)',
+  middle: 'var(--task-radius-inner)',
+  last: 'var(--task-radius-inner) var(--task-radius-inner) var(--task-radius-outer) var(--task-radius-outer)',
+} as const;
 
 /** Swipe actions are configurable in Task settings (Jim,
  *  16 Dec 2026): each side can be Move / Tomorrow / Delete /
@@ -704,24 +709,21 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               Manage lists <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'lists' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {settingsPanel === 'lists' && (
-              <div className="border-b border-[#e7e8e3] pb-2">
-                <div className="flex items-center gap-2 py-1">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#667085]">Lists</span>
-                  <button type="button" onClick={() => void createGroup()}
-                    className="ml-auto shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-3 py-1 text-xs font-bold text-[#475467]" style={{ minHeight: 0 }}>
-                    + List
-                  </button>
-                </div>
-                <div className="flex items-center gap-2 border-b border-[#e7e8e3] py-2.5">
-                  <span className="text-sm font-bold text-[#172235]">Personal</span>
-                  <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Default</span>
+              <div className="border-b border-[#e7e8e3] pb-3">
+                {/* Same constant style as Tags (Jim, 16 Dec 2026):
+                    entries start straight under the headline, no
+                    entry separators, add button full-width at the
+                    bottom like + New. */}
+                <div className="flex items-center gap-2.5 py-2.5">
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">Personal</span>
+                  <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
                 </div>
                 {customNames.length === 0
-                  ? <p className="py-2.5 text-sm text-[#667085]">No custom lists yet.</p>
+                  ? <p className="py-2 text-xs text-[#98a2b3]">No custom lists yet.</p>
                   : <ListReorder names={customNames} onReorder={persistGroups}
                       render={(name, drag) => (
-                        <div className="flex items-center gap-1 border-b border-[#e7e8e3] py-1 last:border-b-0">
-                          <span className="min-w-0 flex-1 truncate text-sm font-bold text-[#172235]">{name}</span>
+                        <div className="flex items-center gap-1 py-1">
+                          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{name}</span>
                           <button type="button" aria-label={`Rename ${name}`} title="Rename"
                             onClick={() => void renameGroup(name)}
                             className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
@@ -738,6 +740,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                           </button>
                         </div>
                       )} />}
+                <button type="button" onClick={() => void createGroup()}
+                  className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                  + List
+                </button>
               </div>
             )}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
@@ -755,14 +761,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     Edit never stay open together. */}
                 <div>
                   {PRIORITY.map((t) => (
-                    <div key={t.title} className="flex items-center gap-2.5 border-b border-[#e7e8e3] py-2.5">
+                    <div key={t.title} className="flex items-center gap-2.5 py-2.5">
                       <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: t.color }} />
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
                       <span className="text-xs font-semibold text-[#98a2b3]">Fixed</span>
                     </div>
                   ))}
                   {editableTags.map((t) => (
-                    <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2.5 border-b border-[#e7e8e3] py-1">
+                    <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2.5 py-1">
                       <button type="button" onClick={() => { setEditTag({ ...t }); setTagForm('edit'); setColorPopup(null); }}
                         className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left" style={{ minHeight: 0 }}>
                         <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${isColorlessTag(t.color) ? 'tag-dot-colorless' : ''}`} style={isColorlessTag(t.color) ? undefined : { backgroundColor: t.color }} />
@@ -846,7 +852,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             )}
             <button type="button" aria-expanded={settingsPanel === 'default'}
               onClick={() => setSettingsPanel(settingsPanel === 'default' ? null : 'default')}
-              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              className="flex w-full items-center justify-between py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
               Default list
               <span className="flex items-center gap-1 text-sm font-semibold text-[#667085]">
                 {groupTabs.find((g) => g.slug === settings.defaultList)?.name ?? taskGroupName(settings.defaultList)}

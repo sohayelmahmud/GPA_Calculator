@@ -24,10 +24,10 @@ export function taskGroupPosition(index: number, length: number): TaskGroupPosit
   return 'middle';
 }
 const GROUP_RADIUS: Record<TaskGroupPosition, string> = {
-  single: '18px',
-  first: '18px 18px 6px 6px',
-  middle: '6px',
-  last: '6px 6px 18px 18px',
+  single: 'var(--task-radius-outer)',
+  first: 'var(--task-radius-outer) var(--task-radius-outer) var(--task-radius-inner) var(--task-radius-inner)',
+  middle: 'var(--task-radius-inner)',
+  last: 'var(--task-radius-inner) var(--task-radius-inner) var(--task-radius-outer) var(--task-radius-outer)',
 };
 export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position = 'single', tagChip, ownTask = false, dragHandle }: {
   task: StudentHubTask; courses?: Array<{ code: string; title?: string; name?: string }>;

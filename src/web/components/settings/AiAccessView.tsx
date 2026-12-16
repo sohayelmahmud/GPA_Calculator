@@ -4,7 +4,6 @@ import { historyStateWith, settingsFromSearch, settingsSearch } from '@shared/ba
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
-import OverlayPicker from '../shared/OverlayPicker';
 
 // MCP Server page: standard clean layout, not the stylish cards.
 // Active tokens first, tap an entry to manage it (permissions,
@@ -66,7 +65,54 @@ function levelOf(area: Area, scopes: McpScope[]): 'none' | 'read' | 'write' {
 }
 const LEVEL_LABEL = { none: 'No access', read: 'Read', write: 'Read + Write' } as const;
 
+function SimplePicker({ label, value, options, open, onToggle, onChange }: {
+  label: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  open: boolean;
+  onToggle: () => void;
+  onChange: (value: string) => void;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onToggle(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onToggle]);
+  const selected = options.find((option) => option.value === value);
+  return (
+    <span className="relative block">
+      <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 py-1.5 text-sm font-bold text-[#172235]" style={{ minHeight: 0 }}>
+        <span className="truncate">{selected?.label ?? 'No access'}</span>
+        <span className="flex shrink-0 flex-col items-center leading-none text-[#98a2b3]">
+          <Icon name="chevron" className="h-3 w-3 -rotate-90" />
+          <Icon name="chevron" className="h-3 w-3 rotate-90" />
+        </span>
+      </button>
+      {open && (
+        <>
+          <button type="button" aria-label="Close picker" onClick={onToggle}
+            className="fixed inset-0 z-[59] cursor-default" style={{ minHeight: 0, minWidth: 0 }} />
+          <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block w-[148px] overflow-hidden rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+            {options.map((option) => (
+              <button key={option.value} type="button" role="option" aria-selected={option.value === value}
+                onClick={() => onChange(option.value)}
+                className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${option.value === value ? 'bg-[#e8eefc] font-extrabold text-[#16336d]' : 'font-semibold text-[#344054]'}`} style={{ minHeight: 0 }}>
+                {option.label}
+                {option.value === value && <Icon name="check" className="h-4 w-4 shrink-0" />}
+              </button>
+            ))}
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange: (next: McpScope[]) => void; showCr: boolean }) {
+  const [openLabel, setOpenLabel] = useState<string | null>(null);
   const setLevel = (area: Area, level: string) => {
     const own = [area.read, area.write].filter(Boolean) as McpScope[];
     const rest = value.filter((s) => !own.includes(s));
@@ -86,8 +132,11 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
           <span className="block text-sm font-semibold text-[#172235]">{area.label}</span>
           <span className="block text-xs text-[#667085]">{area.detail}</span>
         </span>
-        <span className="w-[132px] shrink-0">
-          <OverlayPicker label={area.label} hideLabel value={levelOf(area, value)} placeholder="No access" options={options} onChange={(v) => setLevel(area, v)} />
+        <span className="w-[148px] shrink-0">
+          <SimplePicker label={area.label} value={levelOf(area, value)} options={options}
+            open={openLabel === area.label}
+            onToggle={() => setOpenLabel(openLabel === area.label ? null : area.label)}
+            onChange={(v) => { setLevel(area, v); setOpenLabel(null); }} />
         </span>
       </div>
     );
@@ -96,12 +145,12 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
     <div className="space-y-3">
       <fieldset>
         <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">Permissions</legend>
-        <div className="mt-1.5 overflow-hidden rounded-xl border border-[#e4e9f2] bg-white">{rows(false)}</div>
+        <div className="mt-1.5 rounded-xl border border-[#e4e9f2] bg-white">{rows(false)}</div>
       </fieldset>
       {showCr && (
         <fieldset>
           <legend className="text-[10px] font-semibold tracking-[0.14em] text-[#667085] uppercase">CR only</legend>
-          <div className="mt-1.5 overflow-hidden rounded-xl border border-[#e4e9f2] bg-white">{rows(true)}</div>
+          <div className="mt-1.5 rounded-xl border border-[#e4e9f2] bg-white">{rows(true)}</div>
         </fieldset>
       )}
     </div>
