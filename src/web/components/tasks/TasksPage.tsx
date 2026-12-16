@@ -794,7 +794,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(editTag.color) ? 'tag-dot-colorless' : ''}`}
                         style={{ ...(isColorlessTag(editTag.color) ? {} : { backgroundColor: editTag.color }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'edit' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex flex-col items-center gap-1.5 rounded-full border border-[#e1e4df] bg-white p-2 shadow-xl">
                           {PALETTE.map((c) => (
                             <button key={c} type="button"
                               onClick={() => { setEditTag({ ...editTag, color: c }); setColorPopup(null); }}
@@ -824,7 +824,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(newColor) ? 'tag-dot-colorless' : ''}`}
                         style={{ ...(isColorlessTag(newColor) ? {} : { backgroundColor: newColor }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'new' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex gap-2 rounded-2xl border border-[#e1e4df] bg-white p-2.5 shadow-xl">
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex flex-col items-center gap-1.5 rounded-full border border-[#e1e4df] bg-white p-2 shadow-xl">
                           {PALETTE.map((c) => (
                             <button key={c} type="button"
                               onClick={() => { setNewColor(c); setColorPopup(null); }}
