@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
+import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, movedDueAt, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -200,4 +200,14 @@ test('CR deadlines: upcoming on top, past collapsed most-recent first', () => {
   const { upcoming, past } = crDeadlineGroups(tasks, now);
   assert.deepEqual(upcoming.map((t) => t.dueAt), [at(14, 9, 0), at(15), at(17)]);
   assert.deepEqual(past.map((t) => t.dueAt), [at(13), at(12)]);
+});
+
+test('move keeps time of day, changes only the day', () => {
+  const moved = movedDueAt(at(16, 18, 30), '2026-12-20');
+  const d = new Date(moved!);
+  assert.equal(d.getDate(), 20);
+  assert.equal(d.getHours(), 18);
+  assert.equal(d.getMinutes(), 30);
+  assert.equal(movedDueAt('junk', '2026-12-20'), undefined);
+  assert.equal(movedDueAt(at(16), 'junk'), undefined);
 });

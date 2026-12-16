@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
-import { ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
+import { movedDueAt, ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroupPosition } from './TasksCard';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
@@ -22,7 +22,8 @@ const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, t
 
 const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
 
-/** Swipe right = tomorrow, swipe left = delete. Reorder is by the
+/** Swipe right = tomorrow, swipe left = move (calendar sheet;
+ *  delete lives in the edit form). Reorder is by the
  *  drag handle below the tag only: hold-anywhere fought the
  *  browser's own scroll/callout, so the handle carries
  *  touch-action:none and lifts the row after a ~250ms hold;
@@ -37,7 +38,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
   lifted: boolean; shift: number; showHandle: boolean;
   // No onSwipeRight (Done section): right swipe is disabled entirely —
   // the row does not move right and no Tomorrow label shows. Swipe
-  // left delete, tap edit, circle and reorder stay.
+  // left move, tap edit, circle and reorder stay.
   onSwipeLeft: () => void; onSwipeRight?: () => void;
   onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
   rowRef: (el: HTMLDivElement | null) => void;
@@ -114,8 +115,8 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
         transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
-        style={{ background: dx < 0 ? '#dc2626' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
-        <span className="pl-4">{onSwipeRight ? 'Tomorrow' : ''}</span><span className="pr-4">Delete</span>
+        style={{ background: dx < 0 ? '#f97316' : '#059669', opacity: dx === 0 ? 0 : 1 }}>
+        <span className="pl-4">{onSwipeRight ? 'Tomorrow' : ''}</span><span className="pr-4">Move</span>
       </div>
       <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
@@ -305,6 +306,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
+  const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   // Own tasks only. Section deadlines live on Calendar/Home and are
@@ -376,18 +378,28 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     const start = new Date(first); start.setDate(1 - first.getDay());
     return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; });
   }, [calMonth]);
-  const rescheduleTomorrow = (task: StudentHubTask) => {
-    const due = new Date(task.dueAt);
-    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-    tomorrow.setHours(due.getHours(), due.getMinutes(), 0, 0);
+  const moveTask = (task: StudentHubTask, dateKey: string) => {
+    const dueAt = movedDueAt(task.dueAt, dateKey);
+    if (!dueAt) return;
+    const due = new Date(dueAt);
     const draft: Draft = { scope: 'personal', kind: ownTaskKind(task), title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
-      courseCode: task.courseCode ?? '', date: dateStr(tomorrow), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
+      courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`,
       place: task.place ?? '', target: null };
-    void onSave({ ...draft, dueAt: tomorrow.toISOString() }, task);
+    void onSave({ ...draft, dueAt }, task);
+  };
+  const rescheduleTomorrow = (task: StudentHubTask) => {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    moveTask(task, dateStr(tomorrow));
+  };
+  const openMove = (task: StudentHubTask) => {
+    const due = new Date(task.dueAt);
+    setMove({ task, date: dateStr(due), month: new Date(due.getFullYear(), due.getMonth(), 1) });
   };
   const deleteWithConfirm = async (task: StudentHubTask) => {
-    if (await confirmDialog(`Delete "${task.title}"?`, { danger: true, confirmLabel: 'Delete' })) void onDelete(task);
+    if (!(await confirmDialog(`Delete "${task.title}"?`, { danger: true, confirmLabel: 'Delete' }))) return false;
+    void onDelete(task);
+    return true;
   };
   const persistOrder = (ids: number[]) => {
     // Merge this list's new order into the saved order, keeping
@@ -408,7 +420,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
           lifted={drag.lifted} shift={drag.shift} showHandle={length > 1}
           onSwipeRight={swipeRight ? () => rescheduleTomorrow(t) : undefined}
-          onSwipeLeft={() => void deleteWithConfirm(t)}
+          onSwipeLeft={() => openMove(t)}
           onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
           rowRef={drag.rowRef}>
           {(dragHandle) => (
@@ -658,7 +670,57 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             <div className="flex gap-4">
               <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
               <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+              {editing && (
+                <button type="button" onClick={() => void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); })}
+                  className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
+              )}
             </div>
+          </div>
+        </BottomSheet>
+      )}
+      {move && (
+        <BottomSheet label="Move task" onClose={() => setMove(null)}>
+          <div className="flex items-center justify-between">
+            <button type="button" aria-label="Cancel move" onClick={() => setMove(null)}
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e8edf7] text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
+              <Icon name="close" className="h-5 w-5" />
+            </button>
+            <h2 className="text-base font-bold text-[#172235]">Move to which day?</h2>
+            <button type="button" aria-label="Confirm move"
+              onClick={() => { moveTask(move.task, move.date); setMove(null); }}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f97316] text-white shadow-[0_8px_20px_rgba(249,115,22,0.4)]" style={{ minHeight: 0, minWidth: 0 }}>
+              <Icon name="check" className="h-6 w-6" />
+            </button>
+          </div>
+          <div className="mt-3 flex items-center justify-between px-1">
+            <button type="button" aria-label="Previous month"
+              onClick={() => setMove({ ...move, month: new Date(move.month.getFullYear(), move.month.getMonth() - 1, 1) })}
+              className="rounded-full px-3 py-1 text-lg font-bold text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>‹</button>
+            <p className="text-base font-bold text-[#172235]">{move.month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
+            <button type="button" aria-label="Next month"
+              onClick={() => setMove({ ...move, month: new Date(move.month.getFullYear(), move.month.getMonth() + 1, 1) })}
+              className="rounded-full px-3 py-1 text-lg font-bold text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>›</button>
+          </div>
+          <div className="mt-2 grid grid-cols-7 text-center text-xs font-semibold text-[#98a2b3]">
+            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="py-1">{d}</span>)}
+          </div>
+          <div className="grid grid-cols-7">
+            {Array.from({ length: move.month.getDay() }, (_, i) => <span key={`blank-${i}`} />)}
+            {Array.from({ length: new Date(move.month.getFullYear(), move.month.getMonth() + 1, 0).getDate() }, (_, i) => {
+              const day = new Date(move.month.getFullYear(), move.month.getMonth(), i + 1);
+              const key = dateStr(day);
+              const selected = key === move.date;
+              const isToday = key === dateStr(new Date());
+              return (
+                <button key={key} type="button" aria-label={day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+                  aria-pressed={selected} onClick={() => setMove({ ...move, date: key })}
+                  className="flex items-center justify-center py-1" style={{ minHeight: 0, minWidth: 0 }}>
+                  <span className={`flex h-10 w-10 items-center justify-center rounded-full text-[15px] ${selected ? 'bg-[#f97316] font-extrabold text-white' : `font-medium text-[#172235] ${isToday ? 'ring-1 ring-[#f97316]' : ''}`}`}>
+                    {i + 1}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </BottomSheet>
       )}
@@ -682,7 +744,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               {collapsed('Done', groups.done, doneOpen, setDoneOpen, false)}
             </>}
       </div>
-      {canAdd && !formOpen && (
+      {canAdd && !formOpen && !move && (
         <button type="button" aria-label="Add task" onClick={startAdd}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>

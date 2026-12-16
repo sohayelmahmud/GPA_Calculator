@@ -139,6 +139,14 @@ export function calendarDeadlineDates(tasks: DeadlineLike[]): Set<string> {
   return dates;
 }
 
+/** Move a task to another local day, keeping its time of day. */
+export function movedDueAt(dueAt: string, dateKey: string): string | undefined {
+  const due = new Date(dueAt);
+  const [y, m, d] = dateKey.split('-').map(Number);
+  if (Number.isNaN(due.getTime()) || !y || !m || !d) return undefined;
+  return new Date(y, m - 1, d, due.getHours(), due.getMinutes(), 0, 0).toISOString();
+}
+
 export interface OwnTaskLike extends DeadlineLike { doneAt?: string | null }
 
 // Previous logic (kept, Jim 16 Dec 2026): a task marked done
