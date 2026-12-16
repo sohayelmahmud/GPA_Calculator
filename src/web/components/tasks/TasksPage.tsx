@@ -25,13 +25,13 @@ const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', 
 /** Swipe right = tomorrow, swipe left = delete. Reorder is by the
  *  drag handle below the tag only: hold-anywhere fought the
  *  browser's own scroll/callout, so the handle carries
- *  touch-action:none and lifts the row the moment it is pressed,
- *  while the rest of the row keeps native vertical scrolling.
- *  The grip icon stays small, but its invisible hit area fills
- *  the whole zone under the tag: from below the tag to the
- *  bottom edge, and from well left of the grip (past where the
- *  title/content text ends) to the far right edge, so holding
- *  anywhere in that bottom-right zone triggers reorder. */
+ *  touch-action:none and lifts the row after a ~250ms hold;
+ *  releasing or moving (scroll intent) before that cancels
+ *  the lift. The rest of the row keeps native scrolling.
+ *  The grip icon stays small; its invisible hit area is one
+ *  standard thumb zone, about 56x56, anchored bottom-right
+ *  below the tag — no wider, so a short title does not leave
+ *  most of the card triggering reorder instead of edit. */
 function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
   lifted: boolean; shift: number; showHandle: boolean;
@@ -43,12 +43,14 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
   rowRef: (el: HTMLDivElement | null) => void;
 }) {
   const [dx, setDx] = useState(0);
-  const state = useRef<{ x: number; y: number; dx: number; held: boolean } | null>(null);
+  const state = useRef<{ x: number; y: number; dx: number; held: boolean; pending?: boolean } | null>(null);
+  const holdTimer = useRef<number | undefined>(undefined);
   const suppress = useRef(false);
   const end = (fire: boolean) => {
+    window.clearTimeout(holdTimer.current);
     const st = state.current; state.current = null;
     if (st?.held) onDragEnd();
-    else if (fire && st) {
+    else if (fire && st && !st.pending) {
       if (st.dx > 70) onSwipeRight?.();
       else if (st.dx < -70) onSwipeLeft();
     }
@@ -62,23 +64,38 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
     const cancel = () => { if (state.current) endRef.current(false); };
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
-    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
+    return () => { window.clearTimeout(holdTimer.current); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
   }, []);
   const dragHandle = showHandle ? (
     <button type="button" aria-label="Drag to reorder"
-      className={`-mb-2.5 -mr-3 flex w-24 flex-1 items-center justify-end rounded-lg pr-3 text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
+      className={`-mb-2.5 -mr-3 mt-auto flex max-h-14 w-14 flex-1 shrink-0 items-center justify-end rounded-lg pr-3 text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
       style={{ minHeight: 28, minWidth: 0, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
       onPointerDown={(e) => {
         e.stopPropagation();
         e.preventDefault();
         suppress.current = true;
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
-        state.current = { x: e.clientX, y: e.clientY, dx: 0, held: true };
+        state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false, pending: true };
         setDx(0);
-        try { navigator.vibrate?.(10); } catch { /* unsupported */ }
-        onHoldStart(e.clientY);
+        window.clearTimeout(holdTimer.current);
+        holdTimer.current = window.setTimeout(() => {
+          const st = state.current;
+          if (!st?.pending) return;
+          st.pending = false; st.held = true;
+          try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+          onHoldStart(st.y);
+        }, 250);
       }}
-      onPointerMove={(e) => { if (state.current?.held) onDragMove(e.clientY); }}
+      onPointerMove={(e) => {
+        e.stopPropagation();
+        const st = state.current; if (!st) return;
+        if (st.held) { onDragMove(e.clientY); return; }
+        if (st.pending) {
+          // Moved before the hold fired: scroll intent, cancel lift.
+          if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) end(false);
+          else st.y = e.clientY;
+        }
+      }}
       onPointerUp={(e) => { e.stopPropagation(); end(true); }}
       onPointerCancel={() => end(false)}
       onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
@@ -107,7 +124,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
           state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false };
         }}
         onPointerMove={(e) => {
-          const st = state.current; if (!st || st.held) return;
+          const st = state.current; if (!st || st.held || st.pending) return;
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
           st.dx = Math.max(-96, Math.min(onSwipeRight ? 96 : 0, moveX));
