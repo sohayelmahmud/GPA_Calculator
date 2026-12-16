@@ -17,6 +17,68 @@ export interface UserPreferences {
   taskGroups?: string[];
   /** Own-task manual order (task ids, first = top). */
   taskOrder?: number[];
+  /** Tasks page settings (drawer). Partial: defaults fill gaps. */
+  taskSettings?: TaskSettings;
+}
+
+export type TaskSwipeAction = 'none' | 'move' | 'tomorrow' | 'delete';
+
+export interface TaskSettings {
+  /** List slug the Tasks page opens on. */
+  defaultList?: string;
+  showOverdue?: boolean;
+  showDone?: boolean;
+  /** Own tasks also appear in the Home deadlines card. */
+  showOnHome?: boolean;
+  /** Own tasks also appear on Calendar days (with dots). */
+  showOnCalendar?: boolean;
+  swipeLeft?: TaskSwipeAction;
+  swipeRight?: TaskSwipeAction;
+}
+
+export type ResolvedTaskSettings = Required<TaskSettings>;
+
+/** Jim, 16 Dec 2026: overdue/done shown, Home/Calendar off,
+ *  both swipes off until the user turns them on. */
+export const DEFAULT_TASK_SETTINGS: ResolvedTaskSettings = {
+  defaultList: 'personal',
+  showOverdue: true,
+  showDone: true,
+  showOnHome: false,
+  showOnCalendar: false,
+  swipeLeft: 'none',
+  swipeRight: 'none',
+};
+
+export function resolveTaskSettings(settings?: TaskSettings | null): ResolvedTaskSettings {
+  return { ...DEFAULT_TASK_SETTINGS, ...(settings ?? {}) };
+}
+
+const SWIPE_ACTIONS: TaskSwipeAction[] = ['none', 'move', 'tomorrow', 'delete'];
+
+/** Partial task settings; unknown keys dropped, bad known -> null. */
+export function validateTaskSettings(value: unknown): TaskSettings | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const out: TaskSettings = {};
+  if ('defaultList' in input) {
+    const slug = typeof input.defaultList === 'string' ? input.defaultList.trim().toLowerCase() : '';
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug) || slug === 'deadline') return null;
+    out.defaultList = slug;
+  }
+  for (const key of ['showOverdue', 'showDone', 'showOnHome', 'showOnCalendar'] as const) {
+    if (key in input) {
+      if (typeof input[key] !== 'boolean') return null;
+      out[key] = input[key] as boolean;
+    }
+  }
+  for (const key of ['swipeLeft', 'swipeRight'] as const) {
+    if (key in input) {
+      if (!SWIPE_ACTIONS.includes(input[key] as TaskSwipeAction)) return null;
+      out[key] = input[key] as TaskSwipeAction;
+    }
+  }
+  return out;
 }
 
 export function validateTheme(value: unknown): AppThemePref | null {
@@ -109,6 +171,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!order) return null;
     prefs.taskOrder = order;
   }
+  if ('taskSettings' in input) {
+    const settings = validateTaskSettings(input.taskSettings);
+    if (!settings) return null;
+    prefs.taskSettings = settings;
+  }
   return prefs;
 }
 
@@ -135,5 +202,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (taskGroups) prefs.taskGroups = taskGroups;
   const taskOrder = validateTaskOrder(input.taskOrder);
   if (taskOrder) prefs.taskOrder = taskOrder;
+  const taskSettings = validateTaskSettings(input.taskSettings);
+  if (taskSettings) prefs.taskSettings = taskSettings;
   return prefs;
 }

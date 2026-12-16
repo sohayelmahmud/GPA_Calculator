@@ -60,9 +60,13 @@ export function deadlineTag(task: DeadlineLike): string | undefined {
  * 2026) — no personal/study tasks. Marked deadlines stay in place
  * until their date passes.
  */
-export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()) {
+export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date(), includeOwn = false) {
   const visible = tasks
-    .filter((task) => isVisibleDeadline(task, now))
+    .filter((task) => isVisibleDeadline(task, now)
+      // Own tasks join only when the user turns on Show on Home
+      // (task settings, Jim 16 Dec 2026); done own tasks leave,
+      // unlike marked deadlines which stay until the date passes.
+      || (includeOwn && task.scope === 'personal' && !task.done && !isPastDeadlineDate(task.dueAt, now)))
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
   return {
     next24: visible.filter((task) => isNext24Hours(task.dueAt, now)),
@@ -122,17 +126,18 @@ export function deadlineDateKey(dueAt: string): string | undefined {
  * Calendar only: every section deadline on that local date,
  * past included, in due order. Home/Tasks keep their own filters.
  */
-export function calendarDeadlinesOnDate<T extends DeadlineLike>(tasks: T[], dateKey: string): T[] {
+export function calendarDeadlinesOnDate<T extends DeadlineLike>(tasks: T[], dateKey: string, includeOwn = false): T[] {
   return tasks
-    .filter((task) => task.scope === 'section' && deadlineDateKey(task.dueAt) === dateKey)
+    .filter((task) => (task.scope === 'section' || (includeOwn && task.scope === 'personal'))
+      && deadlineDateKey(task.dueAt) === dateKey)
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
 }
 
 /** Calendar only: dates carrying a deadline dot, past included. */
-export function calendarDeadlineDates(tasks: DeadlineLike[]): Set<string> {
+export function calendarDeadlineDates(tasks: DeadlineLike[], includeOwn = false): Set<string> {
   const dates = new Set<string>();
   for (const task of tasks) {
-    if (task.scope !== 'section') continue;
+    if (task.scope !== 'section' && !(includeOwn && task.scope === 'personal')) continue;
     const key = deadlineDateKey(task.dueAt);
     if (key) dates.add(key);
   }

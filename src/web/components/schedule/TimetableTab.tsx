@@ -14,6 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
+import { useTaskSettings } from '../tasks/taskSettings';
 import { WEEKDAY_LETTERS, calendarFoldHeight, clampDragOffset, expandedWeeksOf, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -180,6 +181,7 @@ export default function TimetableTab({
   openAddSignal,
   makeupClasses = [],
   deadlines = [],
+  ownTasks = [],
   exams = [],
   courses = [],
   onToggleDeadline,
@@ -202,6 +204,7 @@ export default function TimetableTab({
   openAddSignal?: number;
   makeupClasses?: MakeupClass[];
   deadlines?: StudentHubTask[];
+  ownTasks?: StudentHubTask[];
   exams?: StudentHubExam[];
   courses?: Array<{ code: string; name: string }>;
   onToggleDeadline?: (task: StudentHubTask) => void;
@@ -261,8 +264,12 @@ export default function TimetableTab({
   // Expanded rows start at the strip week itself, then unfold below it.
   const expandedWeeks = expandedWeeksOf(visibleMonday);
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // Own tasks join Calendar only when Show on Calendar is on in
+  // Task settings (default off, Jim 16 Dec 2026).
+  const { settings: taskSettings } = useTaskSettings(true);
+  const calendarTasks = taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines;
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
-  const deadlineDates = calendarDeadlineDates(deadlines);
+  const deadlineDates = calendarDeadlineDates(calendarTasks, taskSettings.showOnCalendar);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   // Proportional cells: 7 x 1fr, square via aspect-ratio. Narrow
@@ -384,7 +391,7 @@ export default function TimetableTab({
     .sort((a, b) => a.startTime.localeCompare(b.startTime));
   // Past days keep their deadlines on Calendar (faded below, toggle
   // still works); Home Next 24/Upcoming never shows past ones.
-  const selectedDeadlines = calendarDeadlinesOnDate(deadlines, selectedDate);
+  const selectedDeadlines = calendarDeadlinesOnDate(calendarTasks, selectedDate, taskSettings.showOnCalendar);
   const selectedIsPast = selectedDate < todayKey;
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
@@ -958,7 +965,7 @@ export default function TimetableTab({
           </section>
 
           <section>
-            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{taskSettings.showOnCalendar ? 'Deadlines & tasks' : 'Deadlines'}</h2>
             {selectedDeadlines.length ? (
               <div className="flex flex-col gap-[3px]">
                 {selectedDeadlines.map((deadline, index) => (
@@ -967,8 +974,9 @@ export default function TimetableTab({
                     task={deadline}
                     courses={courses}
                     onToggle={onToggleDeadline}
+                    ownTask={deadline.scope === 'personal'}
                     position={taskGroupPosition(index, selectedDeadlines.length)}
-                    tagChip={deadlineTag(deadline)}
+                    tagChip={deadline.scope === 'section' ? deadlineTag(deadline) : undefined}
                   />
                   </div>
                 ))}

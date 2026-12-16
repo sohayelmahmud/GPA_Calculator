@@ -211,3 +211,42 @@ test('move keeps time of day, changes only the day', () => {
   assert.equal(movedDueAt('junk', '2026-12-20'), undefined);
   assert.equal(movedDueAt(at(16), 'junk'), undefined);
 });
+
+test('task settings: defaults overdue/done on, home/calendar/swipes off', async () => {
+  const { DEFAULT_TASK_SETTINGS, resolveTaskSettings, validatePreferences, parseStoredPreferences } =
+    await import('../src/shared/preferences.ts');
+  assert.deepEqual(DEFAULT_TASK_SETTINGS, {
+    defaultList: 'personal', showOverdue: true, showDone: true,
+    showOnHome: false, showOnCalendar: false, swipeLeft: 'none', swipeRight: 'none',
+  });
+  assert.equal(resolveTaskSettings(null).swipeLeft, 'none');
+  assert.equal(resolveTaskSettings({ swipeRight: 'move' }).swipeRight, 'move');
+  assert.equal(resolveTaskSettings({ swipeRight: 'move' }).showOverdue, true);
+  const prefs = validatePreferences({ taskSettings: { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow', junk: 1 } });
+  assert.deepEqual(prefs?.taskSettings, { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow' });
+  assert.equal(validatePreferences({ taskSettings: { swipeLeft: 'fling' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { showDone: 'yes' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { defaultList: 'deadline' } }), null);
+  assert.deepEqual(
+    parseStoredPreferences('{"taskSettings":{"showOnCalendar":true}}').taskSettings,
+    { showOnCalendar: true },
+  );
+});
+
+test('show on home/calendar: own tasks join only when turned on', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(15), done: false },
+    { scope: 'personal' as const, dueAt: at(15, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(15, 11, 0), done: true },
+    { scope: 'personal' as const, dueAt: at(13, 10, 0), done: false },
+  ];
+  const off = homeEntries(tasks, now);
+  assert.equal(off.next24.length + off.upcoming.length, 1); // deadline only
+  const on = homeEntries(tasks, now, true);
+  // deadline + pending own; done own and past own stay off Home
+  assert.equal(on.next24.length + on.upcoming.length, 2);
+  assert.equal(calendarDeadlinesOnDate(tasks, '2026-12-15').length, 1);
+  assert.equal(calendarDeadlinesOnDate(tasks, '2026-12-15', true).length, 3);
+  assert.deepEqual([...calendarDeadlineDates(tasks)].sort(), ['2026-12-15']);
+  assert.deepEqual([...calendarDeadlineDates(tasks, true)].sort(), ['2026-12-13', '2026-12-15']);
+});

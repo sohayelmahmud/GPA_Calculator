@@ -5,6 +5,9 @@ import { Card, Icon } from '../shared';
 import { TaskEntry, taskGroupPosition } from './TasksCard';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
 import BottomSheet from '../shared/BottomSheet';
+import RightDrawer from '../shared/RightDrawer';
+import { loadCachedTaskSettings, useTaskSettings } from './taskSettings';
+import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
 
 export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
@@ -22,9 +25,10 @@ const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, t
 
 const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', last: '6px 6px 18px 18px' } as const;
 
-/** Swipe right = move (calendar sheet), swipe left = delete
- *  (themed confirm). Move is for pending tasks only — done
- *  tasks get delete only, no right swipe. Reorder is by the
+/** Swipe actions are configurable in Task settings (Jim,
+ *  16 Dec 2026): each side can be Move / Tomorrow / Delete /
+ *  None, both None by default. Done tasks only ever get
+ *  Delete, whichever side it is on. Reorder is by the
  *  drag handle below the tag only: hold-anywhere fought the
  *  browser's own scroll/callout, so the handle carries
  *  touch-action:none and lifts the row after a ~250ms hold;
@@ -34,14 +38,18 @@ const ROW_RADIUS = { single: '18px', first: '18px 18px 6px 6px', middle: '6px', 
  *  standard thumb zone, about 56x56, anchored bottom-right
  *  below the tag — no wider, so a short title does not leave
  *  most of the card triggering reorder instead of edit. */
-function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
+const SWIPE_META: Record<Exclude<TaskSwipeAction, 'none'>, { label: string; color: string }> = {
+  move: { label: 'Move', color: '#f97316' },
+  tomorrow: { label: 'Tomorrow', color: '#059669' },
+  delete: { label: 'Delete', color: '#dc2626' },
+};
+function SwipeRow({ children, position, lifted, shift, showHandle, swipeLeft, swipeRight, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
   children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
   lifted: boolean; shift: number; showHandle: boolean;
-  // No onSwipeRight (done tasks / Done section): right swipe is
-  // disabled entirely — the row does not move right and no Move
-  // label shows. Swipe left delete, tap edit, circle and
-  // reorder stay.
-  onSwipeLeft: () => void; onSwipeRight?: () => void;
+  // 'none' (the default) disables that side entirely — the row
+  // does not move that way and no label shows.
+  swipeLeft: TaskSwipeAction; swipeRight: TaskSwipeAction;
+  onSwipeLeft?: () => void; onSwipeRight?: () => void;
   onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
   rowRef: (el: HTMLDivElement | null) => void;
 }) {
@@ -55,7 +63,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
     if (st?.held) onDragEnd();
     else if (fire && st && !st.pending) {
       if (st.dx > 70) onSwipeRight?.();
-      else if (st.dx < -70) onSwipeLeft();
+      else if (st.dx < -70) onSwipeLeft?.();
     }
     setDx(0);
   };
@@ -117,8 +125,14 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
         transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
-        style={{ background: dx < 0 ? '#dc2626' : '#f97316', opacity: dx === 0 ? 0 : 1 }}>
-        <span className="pl-4">{onSwipeRight ? 'Move' : ''}</span><span className="pr-4">Delete</span>
+        style={{
+          background: dx < 0
+            ? (swipeLeft !== 'none' ? SWIPE_META[swipeLeft].color : undefined)
+            : (swipeRight !== 'none' ? SWIPE_META[swipeRight].color : undefined),
+          opacity: dx === 0 ? 0 : 1,
+        }}>
+        <span className="pl-4">{swipeRight !== 'none' ? SWIPE_META[swipeRight].label : ''}</span>
+        <span className="pr-4">{swipeLeft !== 'none' ? SWIPE_META[swipeLeft].label : ''}</span>
       </div>
       <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
@@ -130,7 +144,7 @@ function SwipeRow({ children, position, lifted, shift, showHandle, onSwipeLeft, 
           const st = state.current; if (!st || st.held || st.pending) return;
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
-          st.dx = Math.max(-96, Math.min(onSwipeRight ? 96 : 0, moveX));
+          st.dx = Math.max(swipeLeft !== 'none' ? -96 : 0, Math.min(swipeRight !== 'none' ? 96 : 0, moveX));
           if (Math.abs(st.dx) > 8) suppress.current = true;
           setDx(st.dx);
         }}
@@ -329,7 +343,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   onUpdateTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
   onDeleteTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
 }) {
-  const [view, setView] = useState<string>('personal');
+  const [view, setView] = useState<string>(() => loadCachedTaskSettings().defaultList);
+  const viewTouched = useRef(false);
+  const { settings, updateTaskSettings } = useTaskSettings(canUse, (loaded) => {
+    // Account default list applies on load, unless the user has
+    // already tapped a list tab this visit.
+    if (!viewTouched.current) setView(loaded.defaultList);
+  });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'swipeLeft' | 'swipeRight' | null>(null);
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
@@ -378,7 +400,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
       if (canUse) void updatePreferences({ taskGroups: next }).catch(() => { /* local copy kept */ });
     }
-    setView(slug); setDraft(null);
+    viewTouched.current = true; setView(slug); setDraft(null);
   };
   const persistGroups = (next: string[]) => {
     const clean = next.slice(0, 10);
@@ -425,7 +447,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | 'time' | null>(null);
-  const [tagEditOpen, setTagEditOpen] = useState(false);
   const [newTag, setNewTag] = useState('');
   const [newColor, setNewColor] = useState(PALETTE[0]);
   const [editTag, setEditTag] = useState<TaskTagSel | null>(null);
@@ -479,7 +500,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     // + always opens a completely blank new form, never the last
     // edited/closed draft.
     setEditing(null); setDraft(emptyDraft(view));
-    setOpenPanel(null); setTagEditOpen(false); setEditTag(null); setNewTag('');
+    setOpenPanel(null); setEditTag(null); setNewTag('');
     const now = new Date(); setCalMonth(new Date(now.getFullYear(), now.getMonth(), 1));
     setTimeMode('dial'); setTimeBefore(null); setDialPart('hour');
     setFormKey((k) => k + 1);
@@ -532,13 +553,20 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       place: task.place ?? '', target: null };
     void onSave({ ...draft, dueAt }, task);
   };
-  // Swipe-right Tomorrow replaced by the Move calendar
-  // (Jim, 16 Dec 2026). Kept commented, not deleted, in
-  // case he changes his mind:
-  // const rescheduleTomorrow = (task: StudentHubTask) => {
-  //   const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  //   moveTask(task, dateStr(tomorrow));
-  // };
+  // Tomorrow was commented out when Move replaced it, then
+  // brought back as a configurable swipe action (Jim, 16 Dec
+  // 2026) — commenting instead of deleting paid off.
+  const rescheduleTomorrow = (task: StudentHubTask) => {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    moveTask(task, dateStr(tomorrow));
+  };
+  const swipeHandler = (action: TaskSwipeAction, task: StudentHubTask) => {
+    if (action === 'delete') return () => void deleteWithConfirm(task);
+    if (task.done) return undefined; // done: delete only
+    if (action === 'move') return () => openMove(task);
+    if (action === 'tomorrow') return () => rescheduleTomorrow(task);
+    return undefined;
+  };
   const openMove = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setMove({ task, date: dateStr(due), month: new Date(due.getFullYear(), due.getMonth(), 1) });
@@ -561,13 +589,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
     if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
   };
-  const list = (items: StudentHubTask[], allowMove = true) => (
+  const list = (items: StudentHubTask[]) => (
     <ReorderList items={items} onReorder={persistOrder}
       render={(t, i, length, drag) => (
         <SwipeRow key={t.id} position={taskGroupPosition(i, length)}
           lifted={drag.lifted} shift={drag.shift} showHandle={length > 1}
-          onSwipeRight={allowMove && !t.done ? () => openMove(t) : undefined}
-          onSwipeLeft={() => void deleteWithConfirm(t)}
+          swipeLeft={t.done && settings.swipeLeft !== 'delete' ? 'none' : settings.swipeLeft}
+          swipeRight={t.done && settings.swipeRight !== 'delete' ? 'none' : settings.swipeRight}
+          onSwipeRight={swipeHandler(settings.swipeRight, t)}
+          onSwipeLeft={swipeHandler(settings.swipeLeft, t)}
           onHoldStart={drag.onHoldStart} onDragMove={drag.onDragMove} onDragEnd={drag.onDragEnd}
           rowRef={drag.rowRef}>
           {(dragHandle) => (
@@ -582,14 +612,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
   );
   // Overdue / Done: each its own thin collapsed card, expanding in place.
-  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void, allowMove = true) => items.length > 0 && (
+  const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void) => items.length > 0 && (
     <Card compact dense className="mt-3">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className="flex w-full items-center justify-between py-0.5 text-left" style={{ minHeight: 0 }}>
         <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{label} ({items.length})</span>
         <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${open ? '-rotate-90' : 'rotate-90'}`} />
       </button>
-      {open && <div className="mt-2">{list(items, allowMove)}</div>}
+      {open && <div className="mt-2">{list(items)}</div>}
     </Card>
   );
   const todayList = [...groups.today, ...groups.todayDone];
@@ -612,59 +642,20 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         <div>
           <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
                   </div>
-        {canAdd && (
-          <button type="button" aria-label="Edit tags" onClick={() => setTagEditOpen(!tagEditOpen)}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0 }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></svg>
-          </button>
-        )}
+        {/* Task settings: three horizontal lines, top-right, same
+            design/colour as the old tag button (Jim, 16 Dec 2026).
+            Manage lists + tags live inside the drawer now, so the
+            tag icon and the lists three-dot button are gone. */}
+        <button type="button" aria-label="Task settings" onClick={() => { setSettingsPanel(null); setSettingsOpen(true); }}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+          <Icon name="grip" className="h-5 w-5" />
+        </button>
       </div>
-      {tagEditOpen && canAdd && (
-        <Card compact dense className="mt-3">
-          <p className="text-sm font-bold text-[#172235]">New personal tag</p>
-          <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag title"
-            className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            {PALETTE.map((c) => (
-              <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setNewColor(c)}
-                className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
-            ))}
-            <button type="button" onClick={() => void createTag()} className="ml-auto text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Add tag</button>
-          </div>
-          <p className="mt-4 text-sm font-bold text-[#172235]">Edit personal tags</p>
-          <p className="text-xs text-[#667085]">Priority High/Mid/Low are fixed.</p>
-          <div className="mt-2 space-y-1.5">
-            {editableTags.map((t) => (
-              <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2">
-                <span className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color }}>{t.title}</span>
-                <button type="button" onClick={() => setEditTag({ ...t })} className="ml-auto text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
-                <button type="button" onClick={() => void removeTag(t)} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
-              </div>
-            ))}
-            {editableTags.length === 0 && <p className="text-xs text-[#98a2b3]">No tags.</p>}
-          </div>
-          {editTag && (
-            <div className="mt-3 rounded-xl border border-[#e1e4df] p-3">
-              <input value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag title"
-                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                {PALETTE.map((c) => (
-                  <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setEditTag({ ...editTag, color: c })}
-                    className={`h-8 w-8 rounded-full ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
-                ))}
-                <button type="button" onClick={() => setEditTag(null)} className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                <button type="button" onClick={() => void saveTagEdit()} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Save</button>
-              </div>
-            </div>
-          )}
-        </Card>
-      )}
       <div className="mt-4 flex items-center gap-2">
-        {/* One scrolling row: list tabs, then + List always last.
-            The manage button stays fixed at the right edge. */}
+        {/* One scrolling row: list tabs, then + List always last. */}
         <div ref={tabRowRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {groupTabs.map((group) => (
-            <button key={group.slug} type="button" data-active={view === group.slug || undefined} onClick={() => { setView(group.slug); setDraft(null); }}
+            <button key={group.slug} type="button" data-active={view === group.slug || undefined} onClick={() => { viewTouched.current = true; setView(group.slug); setDraft(null); }}
               className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
               {group.name}
             </button>
@@ -674,11 +665,122 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             + List
           </button>
         </div>
-        <button type="button" aria-label="Manage lists" onClick={() => setManageOpen(true)}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#d0d5dd] bg-white text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
-          <Icon name="more" className="h-5 w-5" />
-        </button>
       </div>
+      {settingsOpen && (
+        <RightDrawer label="Task settings" onClose={() => setSettingsOpen(false)}>
+          <h2 className="text-base font-bold text-[#172235]">Task settings</h2>
+          <div className="mt-2">
+            <button type="button" onClick={() => setManageOpen(true)}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Manage lists <Icon name="chevron" className="h-4 w-4 text-[#98a2b3]" />
+            </button>
+            <button type="button" aria-expanded={settingsPanel === 'tags'}
+              onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
+            </button>
+            {settingsPanel === 'tags' && canAdd && (
+                    <div className="mt-1">
+                      <p className="text-sm font-bold text-[#172235]">New personal tag</p>
+                      <input value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag title"
+                        className="mt-2 w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        {PALETTE.map((c) => (
+                          <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setNewColor(c)}
+                            className={`h-8 w-8 rounded-full ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                        ))}
+                        <button type="button" onClick={() => void createTag()} className="ml-auto text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Add tag</button>
+                      </div>
+                      <p className="mt-4 text-sm font-bold text-[#172235]">Edit personal tags</p>
+                      <p className="text-xs text-[#667085]">Priority High/Mid/Low are fixed.</p>
+                      <div className="mt-2 space-y-1.5">
+                        {editableTags.map((t) => (
+                          <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2">
+                            <span className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white" style={{ backgroundColor: t.color }}>{t.title}</span>
+                            <button type="button" onClick={() => setEditTag({ ...t })} className="ml-auto text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
+                            <button type="button" onClick={() => void removeTag(t)} className="text-xs font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
+                          </div>
+                        ))}
+                        {editableTags.length === 0 && <p className="text-xs text-[#98a2b3]">No tags.</p>}
+                      </div>
+                      {editTag && (
+                        <div className="mt-3 rounded-xl border border-[#e1e4df] p-3">
+                          <input value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag title"
+                            className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            {PALETTE.map((c) => (
+                              <button key={c} type="button" aria-label={`Color ${c}`} onClick={() => setEditTag({ ...editTag, color: c })}
+                                className={`h-8 w-8 rounded-full ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`} style={{ backgroundColor: c, minHeight: 0, minWidth: 0 }} />
+                            ))}
+                            <button type="button" onClick={() => setEditTag(null)} className="ml-auto text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                            <button type="button" onClick={() => void saveTagEdit()} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Save</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+            )}
+            <button type="button" aria-expanded={settingsPanel === 'default'}
+              onClick={() => setSettingsPanel(settingsPanel === 'default' ? null : 'default')}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Default list
+              <span className="flex items-center gap-1 text-sm font-semibold text-[#667085]">
+                {groupTabs.find((g) => g.slug === settings.defaultList)?.name ?? taskGroupName(settings.defaultList)}
+                <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'default' ? '-rotate-90' : 'rotate-90'}`} />
+              </span>
+            </button>
+            {settingsPanel === 'default' && groupTabs.map((g) => (
+              <button key={g.slug} type="button" aria-pressed={settings.defaultList === g.slug}
+                onClick={() => { updateTaskSettings({ defaultList: g.slug }); setSettingsPanel(null); }}
+                className="flex w-full items-center justify-between py-2.5 pl-3 text-left text-sm font-semibold text-[#344054]" style={{ minHeight: 0 }}>
+                {g.name}
+                {settings.defaultList === g.slug && <Icon name="check" className="h-4 w-4 text-[#16336d]" />}
+              </button>
+            ))}
+            <div aria-hidden className="h-5" />
+            {([
+              ['showOverdue', 'Show overdue'],
+              ['showDone', 'Show done'],
+              ['showOnHome', 'Show on Home'],
+              ['showOnCalendar', 'Show on Calendar'],
+            ] as const).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between border-b border-[#e7e8e3] py-3.5">
+                <span className="text-sm font-semibold text-[#172235]">{label}</span>
+                <button type="button" role="switch" aria-checked={settings[key]} aria-label={label}
+                  onClick={() => updateTaskSettings({ [key]: !settings[key] })}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                  style={{ minHeight: 0, minWidth: 0 }}>
+                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                </button>
+              </div>
+            ))}
+            <div aria-hidden className="h-5" />
+            {([
+              ['swipeLeft', 'Swipe left'],
+              ['swipeRight', 'Swipe right'],
+            ] as const).map(([key, label]) => (
+              <div key={key}>
+                <button type="button" aria-expanded={settingsPanel === key}
+                  onClick={() => setSettingsPanel(settingsPanel === key ? null : key)}
+                  className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+                  {label}
+                  <span className="flex items-center gap-1 text-sm font-semibold text-[#667085]">
+                    {settings[key] === 'none' ? 'None' : SWIPE_META[settings[key]].label}
+                    <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === key ? '-rotate-90' : 'rotate-90'}`} />
+                  </span>
+                </button>
+                {settingsPanel === key && (['none', 'move', 'tomorrow', 'delete'] as TaskSwipeAction[]).map((action) => (
+                  <button key={action} type="button" aria-pressed={settings[key] === action}
+                    onClick={() => { updateTaskSettings({ [key]: action }); setSettingsPanel(null); }}
+                    className="flex w-full items-center justify-between py-2.5 pl-3 text-left text-sm font-semibold text-[#344054]" style={{ minHeight: 0 }}>
+                    {action === 'none' ? 'None' : SWIPE_META[action].label}
+                    {settings[key] === action && <Icon name="check" className="h-4 w-4 text-[#16336d]" />}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </RightDrawer>
+      )}
       {manageOpen && (
         <BottomSheet label="Manage lists" onClose={() => setManageOpen(false)}>
           <div className="flex items-center gap-2">
@@ -744,7 +846,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   <div key={g.name} className="mb-2 last:mb-0">
                     <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
                     <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create with tag button top right.</span>}
+                      {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
                       {g.options.map((tag) => {
                         const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
                         return (
@@ -918,9 +1020,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       )}
       <div className="-mx-3">
         {visible.length === 0
+          || (todayList.length === 0 && groups.upcoming.length === 0
+            && (!settings.showOverdue || groups.overdue.length === 0)
+            && (!settings.showDone || groups.done.length === 0))
           ? <Card compact dense className="mt-3"><p className="py-4 text-center text-sm text-[#667085]">No {taskGroupName(view)} tasks yet.</p></Card>
           : <>
-              {collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
+              {settings.showOverdue && collapsed('Overdue', groups.overdue, overdueOpen, setOverdueOpen)}
               {todayList.length > 0 && (
                 <Card compact dense className="mt-3">
                   {heading('Today', 'text-red-700')}
@@ -933,7 +1038,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   {dateLabel(groups.upcoming)}
                 </Card>
               )}
-              {collapsed('Done', groups.done, doneOpen, setDoneOpen, false)}
+              {settings.showDone && collapsed('Done', groups.done, doneOpen, setDoneOpen)}
             </>}
       </div>
       {canAdd && !formOpen && !move && (

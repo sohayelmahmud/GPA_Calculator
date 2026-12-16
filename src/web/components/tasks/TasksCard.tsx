@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
+import { useTaskSettings } from './taskSettings';
 
 export function formatTaskWhen(task: StudentHubTask) {
   const due = new Date(task.dueAt); const now = new Date();
@@ -122,11 +123,13 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
   tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onToggle?: (t: StudentHubTask) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const { settings } = useTaskSettings(true);
   // Deadlines are not tasks: a marked deadline stays strikethrough
   // in place until its date passes. Own done tasks leave.
-  const { next24, upcoming } = homeEntries(tasks);
-  // Home shows ONLY CR-added section deadlines (homeEntries filters);
-  // own Study/Personal tasks live in the Tasks tab. Collapsed
+  const { next24, upcoming } = homeEntries(tasks, new Date(), settings.showOnHome);
+  // Home shows CR-added section deadlines; own tasks join only
+  // when Show on Home is on in Task settings (default off).
+  // Collapsed
   // Upcoming shows the first 5; See all expands on Home (exam-card
   // behaviour) to every upcoming deadline.
   const collapsedUpcoming = upcoming.slice(0, 5);
@@ -139,7 +142,9 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
       <div className="mt-1.5 flex flex-col gap-[3px]">
         {list.map((t, i) => (
           <TaskEntry key={t.id} task={t} courses={courses} onToggle={onToggle}
-            position={taskGroupPosition(i, list.length)} tagChip={deadlineTag(t)} />
+            ownTask={t.scope === 'personal'}
+            position={taskGroupPosition(i, list.length)}
+            tagChip={t.scope === 'section' ? deadlineTag(t) : undefined} />
         ))}
       </div>
     </>
@@ -147,7 +152,7 @@ export default function TasksCard({ tasks, courses, onOpen, onToggle }: {
   return (
     <Card compact dense className="mt-2">
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-bold text-[#172235]">Deadlines</h2>
+        <h2 className="text-sm font-bold text-[#172235]">{settings.showOnHome ? 'Deadlines & tasks' : 'Deadlines'}</h2>
         {hasMore ? (
           <button type="button" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)} className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
             {expanded ? 'Show less' : 'See all'} <Icon name="chevron" className={`h-3.5 w-3.5 transition-transform ${expanded ? '-rotate-90' : 'rotate-90'}`} />

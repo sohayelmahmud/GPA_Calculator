@@ -1392,6 +1392,7 @@ export default function StudentHub({
           openAddSignal={openAddSignal}
           makeupClasses={visibleMakeup}
           deadlines={tasks.filter((task) => task.scope === 'section')}
+          ownTasks={tasks.filter((task) => task.scope === 'personal')}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           courses={visibleSchedule.courses}
           onToggleDeadline={(task) => void toggleTask(task)}
