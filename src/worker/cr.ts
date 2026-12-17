@@ -1,5 +1,4 @@
-import { canonSection, isAppointed, resolveSectionAlias, type CrSection } from '../shared/crSections.ts';
-import { knownSectionCanons, resolveSectionFor } from './utils/sectionAlias.ts';
+import { canonSection, isAppointed, type CrSection } from '../shared/crSections.ts';
 
 export { canonSection, isAppointed, type CrSection };
 
@@ -102,14 +101,10 @@ export async function getCrSections(c: any): Promise<CrSection[]> {
         const seen = new Set<string>();
         const sections: CrSection[] = [];
         for (const row of rows.results as any[]) {
-            const program = String(row.program).trim().toUpperCase();
-            const semester = Number(row.semester);
             const entry: CrSection = {
-                program,
-                semester,
-                // Sole-A alias: an appointment stored as "2A" displays
-                // and acts as the canonical bare section ("BAI-2").
-                section: await resolveSectionFor(c.env.gpa_db, program, semester, row.section),
+                program: String(row.program).trim().toUpperCase(),
+                semester: Number(row.semester),
+                section: canonSection(row.section, Number(row.semester)) ?? String(row.section),
             };
             const key = `${entry.program}-${entry.semester}-${entry.section}`;
             if (seen.has(key)) continue;
@@ -131,18 +126,5 @@ export async function canManageSection(
 ): Promise<boolean> {
     if (!program || !semester) return false;
     if (isOwner(c)) return true;
-    const sections = await getCrSections(c);
-    if (isAppointed(sections, program, semester, section)) return true;
-    // Sole-A alias: appointment and target may use opposite spellings
-    // ("2A" vs "2") for the same single section. Sibling sections
-    // never alias, so BCS-2A rights still cannot touch BCS-2B.
-    const canon = canonSection(section, semester);
-    if (canon !== String(semester) && canon !== `${semester}A`) return false;
-    const known = await knownSectionCanons(c.env.gpa_db, program.toUpperCase(), semester);
-    const resolved = resolveSectionAlias(section, semester, known);
-    return sections.some((entry) =>
-        entry.program === program.toUpperCase()
-        && entry.semester === semester
-        && resolveSectionAlias(entry.section, semester, known) === resolved
-        && resolved === String(semester));
+    return isAppointed(await getCrSections(c), program, semester, section);
 }

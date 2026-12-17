@@ -1,8 +1,6 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../types';
-import { canonSection, canManageSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
-import { collapseSectionCanons } from '../../shared/crSections.ts';
-import { resolveSectionFor, sectionVariantsFor } from '../utils/sectionAlias.ts';
+import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
 
@@ -41,19 +39,8 @@ function storedSection(target: Target): string | null {
 }
 
 async function authorize(c: any, target: Target): Promise<boolean> {
-    // canManageSection is alias-aware: an appointment stored as "2A"
-    // manages canonical "BAI-2" and the other way round.
-    return canManageSection(c, target.program, target.semester, target.section);
-}
-
-// Canonical target for writes: under the sole-A alias "2A" becomes
-// "2", so new slots/exams/makeup never split the section again.
-async function normalizeTarget(c: any, target: Target): Promise<Target> {
-    if (!target.section) return target;
-    return {
-        ...target,
-        section: await resolveSectionFor(c.env.gpa_db, target.program, target.semester, target.section),
-    };
+    if (isOwner(c)) return true;
+    return isAppointed(await getCrSections(c), target.program, target.semester, target.section);
 }
 
 async function presetCourse(c: any, code: string) {
@@ -288,12 +275,7 @@ crRoutes.get('/api/studenthub/cr/status', async (c) => {
             ? {
                 program: application.program,
                 semester: Number(application.semester),
-                section: await resolveSectionFor(
-                    c.env.gpa_db,
-                    String(application.program).toUpperCase(),
-                    Number(application.semester),
-                    application.section,
-                ),
+                section: canonSection(application.section, Number(application.semester)),
                 message: application.message ?? null,
                 status: application.status,
                 createdAt: application.created_at,
@@ -360,13 +342,11 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
                 }
             } catch { /* table may not exist yet */ }
         }
-        const collapsed = collapseSectionCanons(known, semester);
-        if (collapsed.length > 1) {
+        if (known.size > 1) {
             return c.json({ error: 'Set your section first.' }, 400);
         }
-        section = collapsed.length === 1 ? collapsed[0] : String(semester);
+        section = known.size === 1 ? [...known][0] : String(semester);
     }
-    section = await resolveSectionFor(c.env.gpa_db, program, semester, section);
     const target: Target = { program, semester, section };
     if (isAppointed(await getCrSections(c), program, semester, section)) {
         return c.json({ error: 'You are already CR of this section.' }, 409);
@@ -378,11 +358,12 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
         )
         .bind(user.id)
         .all();
-    const duplicate = (await Promise.all((pending.results as any[]).map(async (row) =>
-        String(row.program).toUpperCase() === program
-        && Number(row.semester) === semester
-        && await resolveSectionFor(c.env.gpa_db, program, semester, row.section) === section,
-    ))).some(Boolean);
+    const duplicate = (pending.results as any[]).some(
+        (row) =>
+            String(row.program).toUpperCase() === program
+            && Number(row.semester) === semester
+            && canonSection(row.section, semester) === canonSection(section, semester),
+    );
     if (duplicate) return c.json({ error: 'Your CR application is already pending.' }, 409);
     const inserted = await c.env.gpa_db
         .prepare(
@@ -426,9 +407,8 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
     });
     if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
-    const { canon, variants, shorts } = await sectionVariantsFor(
-        c.env.gpa_db, target.program, target.semester, target.section,
-    );
+    const canon = canonSection(target.section, target.semester);
+    const variants = [...new Set([target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
     const marks = variants.map(() => '?').join(',');
     const single = canon === String(target.semester);
     const legacy = await c.env.gpa_db
@@ -463,10 +443,10 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
                  JOIN routine_options o ON o.id = s.option_id
                  LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(o.course_code)
                  WHERE o.term = ? AND UPPER(o.program) = ? AND o.semester_no = ?
-                   AND UPPER(o.section_short) IN (${shorts.map(() => '?').join(',')})
+                   AND UPPER(o.section_short) = ?
                  ORDER BY o.course_code, s.day, s.from_time`,
             )
-            .bind(term, target.program, target.semester, ...shorts)
+            .bind(term, target.program, target.semester, sectionShort(target))
             .all()
             .catch(() => ({ results: [] as any[] }));
         for (const row of imported.results as any[]) {
@@ -534,7 +514,6 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     const slot = parseSlotBody(await c.req.json().catch(() => ({})));
     if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
-    slot.target = await normalizeTarget(c, slot.target);
     if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
     if (!(await presetCourse(c, slot.courseCode))) {
         const known = await c.env.gpa_db
@@ -609,7 +588,6 @@ crRoutes.put('/api/studenthub/cr/slots/:id', async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const slot = parseSlotBody({ ...existing.target, ...body });
     if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
-    slot.target = await normalizeTarget(c, slot.target);
     // Moving a slot needs rights on the destination section too.
     if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
     if (existing.legacy) {
@@ -701,18 +679,14 @@ crRoutes.get('/api/studenthub/cr/exams', async (c) => {
     if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ term: null, exams: [] });
-    const { shorts } = await sectionVariantsFor(
-        c.env.gpa_db, target.program, target.semester, target.section,
-    );
     const rows = await c.env.gpa_db
         .prepare(
             `SELECT course_code, course_title, teacher, date, start_time, end_time, rooms_json
              FROM exam_slots
-             WHERE term = ? AND program = ? AND semester_no = ?
-               AND UPPER(section_short) IN (${shorts.map(() => '?').join(',')})
+             WHERE term = ? AND program = ? AND semester_no = ? AND section_short = ?
              ORDER BY date, start_time`,
         )
-        .bind(term, target.program, target.semester, ...shorts)
+        .bind(term, target.program, target.semester, sectionShort(target))
         .all<{ course_code: string; course_title: string; teacher: string; date: string; start_time: string; end_time: string; rooms_json: string }>();
     return c.json({
         term,
@@ -733,7 +707,6 @@ crRoutes.post('/api/studenthub/cr/exams', async (c) => {
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     const exam = parseExamBody(await c.req.json().catch(() => ({})));
     if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
-    exam.target = await normalizeTarget(c, exam.target);
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
@@ -764,10 +737,6 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const exam = parseExamBody(body);
     if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
-    const { shorts: examShorts } = await sectionVariantsFor(
-        c.env.gpa_db, exam.target.program, exam.target.semester, exam.target.section,
-    );
-    exam.target = await normalizeTarget(c, exam.target);
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
@@ -778,16 +747,13 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
         const result = await c.env.gpa_db
             .prepare(
                 `UPDATE exam_slots SET course_code = ?, course_title = ?, teacher = ?,
-                   date = ?, start_time = ?, end_time = ?, rooms_json = ?,
-                   section_short = ?
-                 WHERE term = ? AND UPPER(section_short) IN (${examShorts.map(() => '?').join(',')})
-                   AND course_code = ? AND date = ?`,
+                   date = ?, start_time = ?, end_time = ?, rooms_json = ?
+                 WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
             )
             .bind(
                 exam.courseCode, course?.name ?? exam.courseTitle ?? exam.courseCode,
                 exam.teacher, exam.date, exam.start, exam.end, JSON.stringify(exam.rooms),
-                sectionShort(exam.target),
-                term, ...examShorts, originalCode, originalDate,
+                term, sectionShort(exam.target), originalCode, originalDate,
             )
             .run();
         if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
@@ -813,16 +779,12 @@ crRoutes.delete('/api/studenthub/cr/exams', async (c) => {
     if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
-    const { shorts } = await sectionVariantsFor(
-        c.env.gpa_db, target.program, target.semester, target.section,
-    );
     const result = await c.env.gpa_db
         .prepare(
             `DELETE FROM exam_slots
-             WHERE term = ? AND UPPER(section_short) IN (${shorts.map(() => '?').join(',')})
-               AND course_code = ? AND date = ?`,
+             WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
         )
-        .bind(term, ...shorts, courseCode, date)
+        .bind(term, sectionShort(target), courseCode, date)
         .run();
     if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true });
@@ -919,12 +881,9 @@ crRoutes.get('/api/studenthub/cr/makeup', async (c) => {
         .bind(target.program, target.semester)
         .all()
         .catch(() => ({ results: [] as any[] }));
-    const { variants } = await sectionVariantsFor(
-        c.env.gpa_db, target.program, target.semester, target.section,
-    );
+    const canon = canonSection(target.section, target.semester);
     const makeupClasses = (rows.results as any[])
-        .filter((row) => !row.section
-            || variants.includes(canonSection(row.section, target.semester) ?? ''))
+        .filter((row) => canonSection(row.section, target.semester) === canon)
         .map(makeupRow);
     return c.json({ makeupClasses });
 });
@@ -934,7 +893,6 @@ crRoutes.post('/api/studenthub/cr/makeup', async (c) => {
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     const makeup = parseMakeupBody(await c.req.json().catch(() => ({})));
     if (!makeup) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
-    makeup.target = await normalizeTarget(c, makeup.target);
     if (!(await authorize(c, makeup.target))) return c.json({ error: 'Forbidden' }, 403);
     if (!(await presetCourse(c, makeup.courseCode))) {
         const known = await c.env.gpa_db
@@ -976,7 +934,6 @@ crRoutes.put('/api/studenthub/cr/makeup/:id', async (c) => {
         note: body?.note ?? existing.row.note,
     });
     if (!makeup) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
-    makeup.target = await normalizeTarget(c, makeup.target);
     if (!(await authorize(c, makeup.target))) return c.json({ error: 'Forbidden' }, 403);
     await c.env.gpa_db
         .prepare(

@@ -3,7 +3,6 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { normalizeRoll } from '../../shared/rollValidation.ts';
 import type { AppContext, UserRow } from '../types';
-import { resolveSectionFor } from '../utils/sectionAlias.ts';
 import {
     extractRollFromEmail,
     generateOtp,
@@ -710,18 +709,8 @@ authRoutes.post('/api/contact', async (c) => {
     return c.json({ ok: true }, 201);
 });
 
-authRoutes.get('/api/auth/me', async (c) => {
-    const user = c.get('user');
-    // Sole-A alias: a profile stored as "2A" displays as the
-    // canonical bare section ("BAI-2") with no user action and no
-    // stored-value rewrite; every route resolves both spellings.
-    if (user?.program && user?.semester && user?.section) {
-        const section = await resolveSectionFor(
-            c.env.gpa_db, String(user.program).toUpperCase(), Number(user.semester), user.section,
-        );
-        return c.json({ user: { ...user, section } });
-    }
-    return c.json({ user });
+authRoutes.get('/api/auth/me', (c) => {
+    return c.json({ user: c.get('user') });
 });
 
 authRoutes.get('/api/auth/security', async (c) => {
@@ -876,12 +865,7 @@ authRoutes.patch('/api/user/academic-profile', async (c) => {
         return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
     }
 
-    const rawSection = parsed.data.section ? parsed.data.section.trim().toUpperCase() : null;
-    // Saving writes the canonical spelling, so an old "2A" profile
-    // becomes "2" the next time it is saved.
-    const section = rawSection
-        ? await resolveSectionFor(c.env.gpa_db, parsed.data.program, parsed.data.semester, rawSection)
-        : null;
+    const section = parsed.data.section ? parsed.data.section.trim().toUpperCase() : null;
     const update = await c.env.gpa_db
         .prepare('UPDATE users SET program = ?, semester = ?, section = ? WHERE id = ?')
         .bind(parsed.data.program, parsed.data.semester, section, user.id)

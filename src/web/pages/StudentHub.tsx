@@ -478,15 +478,7 @@ export default function StudentHub({
       : [];
   const selectedSectionShort = activeSectionChoices.find(
     (choice) => choice.section === (currentSection?.trim() || null),
-  )?.short
-    // Sole-A alias: profile still stored as "2A", picker offers only
-    // canonical "2" — display BAI-2 with no user action.
-    ?? (activeSectionChoices.length === 1
-      && currentSemester
-      && currentSection?.trim().toUpperCase() === `${currentSemester}A`
-      && activeSectionChoices[0].section === String(currentSemester)
-      ? activeSectionChoices[0].short
-      : undefined);
+  )?.short;
   const academicProfileLine = currentProgram && currentSemester
     ? (selectedSectionShort ?? formatProfileLine(currentProgram, currentSemester, currentSection))
     : 'Program and semester not set';

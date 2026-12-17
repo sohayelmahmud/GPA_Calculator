@@ -4,8 +4,7 @@ import { z } from 'zod';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
-import { canonSection, collapseSectionCanons, isSoleASection } from '../../shared/crSections.ts';
-import { resolveSectionFor, sectionVariantsFor } from '../utils/sectionAlias.ts';
+import { canonSection } from '../../shared/crSections.ts';
 import { ensureCrTables } from '../cr.ts';
 
 export const routineRoutes = new Hono<AppContext>();
@@ -255,57 +254,17 @@ async function mergeRegistrySections(
     } catch {
         // Registry not present yet; existing choices stand.
     }
-    return collapseSectionChoices(merged, program, semester);
+    return dropPhantomSectionChoice(merged);
 }
 
 // Shared (null-section) slots produce a no-section choice (e.g. BCS-2)
 // beside the real sections (BCS-2A/B); picking it empties the timetable.
-// Old logic dropped it when real sections existed:
-// function dropPhantomSectionChoice(choices: SectionRow[]): SectionRow[] {
-//     return choices.some((choice) => choice.section_code)
-//         ? choices.filter((choice) => choice.section_code)
-//         : choices;
-// }
-// That left BAI with two choices for one class — shared slots said
-// "BAI-2" while the registry/datesheet said "BAI-2A". Collapse now
-// resolves the sole-A alias to one canonical BAI-2 choice, and still
-// drops the phantom bare form beside real siblings (BCS-2A/2B).
-function collapseSectionChoices(
-    choices: SectionRow[],
-    program: string,
-    semester: number,
-): SectionRow[] {
-    const canons = choices.map((choice) => canonSection(choice.section_code, semester));
-    const collapsed = collapseSectionCanons(canons, semester);
-    const alias = isSoleASection(canons, semester);
-    return collapsed.map((canon) => {
-        if (canon === String(semester) && alias) {
-            return { section_short: `${program}-${semester}`, section_code: String(semester) };
-        }
-        const existing = choices.find(
-            (choice) => canonSection(choice.section_code, semester) === canon,
-        );
-        return existing ?? { section_short: `${program}-${canon}`, section_code: canon };
-    });
-}
-
-// A stored profile may still say "2A" while the picker now offers
-// only canonical "2" (sole-A alias): resolve before matching so
-// those users keep their timetable. Phantom BCS-2 beside 2A/2B
-// resolves to itself and matches nothing.
-async function findSectionChoice(
-    db: D1Database,
-    program: string,
-    semester: number,
-    choices: SectionRow[],
-    section: string | null,
-): Promise<SectionRow | undefined> {
-    if (!section) return undefined;
-    const resolved = await resolveSectionFor(db, program, semester, section);
-    return choices.find(
-        (choice) => choice.section_code === section
-            || canonSection(choice.section_code, semester) === resolved,
-    );
+// Drop it when real sections exist. Single-section programmes keep it —
+// there it is the only choice.
+function dropPhantomSectionChoice(choices: SectionRow[]): SectionRow[] {
+    return choices.some((choice) => choice.section_code)
+        ? choices.filter((choice) => choice.section_code)
+        : choices;
 }
 
 async function getSessionUserId(c: Context<AppContext>): Promise<string | null> {
@@ -645,10 +604,11 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     }
 
     const sectionChoices = await getSectionChoices(c.env.gpa_db, term, program, semester);
-    const requestedChoice = await findSectionChoice(
-        c.env.gpa_db, program, semester, sectionChoices, requestedSection,
-    );
-    if (requestedSection && sectionChoices.length && !requestedChoice) {
+    if (
+        requestedSection &&
+        sectionChoices.length &&
+        !sectionChoices.some((choice) => choice.section_code === requestedSection)
+    ) {
         return c.json({ error: 'That section is not available for this program and semester.' }, 400);
     }
 
@@ -661,7 +621,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
         : await loadRoutineOptions(c.env.gpa_db, effectiveTerm);
 
     const selectedChoice = requestedSection
-        ? requestedChoice
+        ? sectionChoices.find((choice) => choice.section_code === requestedSection)
         : sectionChoices.length === 1
             ? sectionChoices[0]
             : null;
@@ -770,9 +730,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
     let makeupClasses: unknown[] = [];
     if (!needsSection && selectedChoice) {
         await ensureCrTables(c.env.gpa_db);
-        const { variants: makeupVariants } = await sectionVariantsFor(
-            c.env.gpa_db, program, semester, selectedChoice.section_code,
-        );
+        const canon = canonSection(selectedChoice.section_code, semester);
         const rows = await c.env.gpa_db
             .prepare(
                 `SELECT m.*, p.name AS course_name
@@ -786,8 +744,7 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
             .all()
             .catch(() => ({ results: [] as any[] }));
         makeupClasses = (rows.results as any[])
-            .filter((row) => !row.section
-                || makeupVariants.includes(canonSection(row.section, semester) ?? ''))
+            .filter((row) => canonSection(row.section, semester) === canon)
             .map((row) => ({
                 id: String(row.id),
                 program,
@@ -853,7 +810,7 @@ routineRoutes.post('/api/studenthub/routine-overrides', async (c) => {
         return c.json({ error: 'Select your section before editing the timetable.' }, 400);
     }
     const selectedSection = section
-        ? await findSectionChoice(c.env.gpa_db, program, semester, sectionChoices, section)
+        ? sectionChoices.find((choice) => choice.section_code === section)
         : sectionChoices[0];
     if (section && !selectedSection) {
         return c.json({ error: 'That section is not available for this program and semester.' }, 400);
@@ -976,7 +933,7 @@ routineRoutes.delete('/api/studenthub/routine-overrides', async (c) => {
             return c.json({ error: 'Select your section before resetting the timetable.' }, 400);
         }
         const selectedSection = section
-            ? await findSectionChoice(c.env.gpa_db, program, semester, sectionChoices, section)
+            ? sectionChoices.find((choice) => choice.section_code === section)
             : sectionChoices[0];
         if (section && !selectedSection) {
             return c.json({ error: 'That section is not available for this program and semester.' }, 400);
