@@ -51,6 +51,39 @@ test('home shows only CR section deadlines, never own tasks', () => {
   assert.equal(ownTaskKind(tasks[1]), 'personal');
 });
 
+test('home next24: all visible, marked sink last', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(14, 18, 0), done: true, title: 'marked-early' },
+    { scope: 'section' as const, dueAt: at(14, 20, 0), done: false, title: 'pending-late' },
+    { scope: 'section' as const, dueAt: at(14, 17, 0), done: false, title: 'pending-early' },
+    { scope: 'section' as const, dueAt: at(15, 9, 0), done: true, title: 'marked-late' },
+  ] as any[];
+  const { next24 } = homeEntries(tasks, now);
+  assert.deepEqual(next24.map((t) => t.title),
+    ['pending-early', 'pending-late', 'marked-early', 'marked-late']);
+});
+
+test('home upcoming: marked inside top5 shown last, beyond top5 hidden short', () => {
+  const mk = (day: number, done: boolean, title: string) =>
+    ({ scope: 'section' as const, dueAt: at(day), done, title }) as any;
+  // 4 pending + 1 marked earliest: marked sinks to 5th, still shown.
+  const inside = homeEntries([
+    mk(16, true, 'marked'), mk(17, false, 'p1'), mk(18, false, 'p2'),
+    mk(19, false, 'p3'), mk(20, false, 'p4'),
+  ], now).upcoming;
+  assert.deepEqual(inside.slice(0, 5).map((t: any) => t.title),
+    ['p1', 'p2', 'p3', 'p4', 'marked']);
+  // 5 pending + 1 marked earliest: marked sinks to 6th, hidden in
+  // the short top 5, present last when expanded (full list).
+  const beyond = homeEntries([
+    mk(16, true, 'marked'), mk(17, false, 'p1'), mk(18, false, 'p2'),
+    mk(19, false, 'p3'), mk(20, false, 'p4'), mk(21, false, 'p5'),
+  ], now).upcoming;
+  assert.deepEqual(beyond.slice(0, 5).map((t: any) => t.title),
+    ['p1', 'p2', 'p3', 'p4', 'p5']);
+  assert.equal(beyond[beyond.length - 1].title, 'marked');
+});
+
 test('chip tag is the CR tag, none when untagged', () => {
   const base = { scope: 'section' as const, dueAt: at(15), done: false };
   assert.equal(deadlineTag({ ...base, tags: [{ title: 'Quiz', color: '#f00', group: 'Academic' }] }), 'Quiz');

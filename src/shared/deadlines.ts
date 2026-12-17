@@ -61,12 +61,16 @@ export function deadlineTag(task: DeadlineLike): string | undefined {
  * when Show on Home is on (Jim, 16 Dec 2026) — never mixed in.
  */
 export function homeEntries<T extends DeadlineLike>(tasks: T[], now = new Date()) {
-  const visible = tasks
-    .filter((task) => isVisibleDeadline(task, now))
-    .sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  // Marked deadlines sink to the bottom of their group, still
+  // visible faded (Jim, 17 Dec 2026): Next 24 hours shows all,
+  // pending first; Upcoming is sliced to the short top 5 AFTER
+  // sinking, so a marked one shows only if still in the top 5.
+  const byPendingThenDue = (a: T, b: T) =>
+    Number(a.done) - Number(b.done) || a.dueAt.localeCompare(b.dueAt);
+  const visible = tasks.filter((task) => isVisibleDeadline(task, now));
   return {
-    next24: visible.filter((task) => isNext24Hours(task.dueAt, now)),
-    upcoming: visible.filter((task) => !isNext24Hours(task.dueAt, now)),
+    next24: visible.filter((task) => isNext24Hours(task.dueAt, now)).sort(byPendingThenDue),
+    upcoming: visible.filter((task) => !isNext24Hours(task.dueAt, now)).sort(byPendingThenDue),
   };
 }
 
