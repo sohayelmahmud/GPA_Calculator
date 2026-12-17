@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { AppContext } from '../types';
 import { canonSection, canManageSection, getCrSections, isAppointed, isOwner } from '../cr.ts';
+import { sectionsEquivalent } from '../../shared/crSections.ts';
+import { knownSectionCanons, resolveSectionFor, sectionVariantsFor } from '../utils/sectionAlias.ts';
 
 export const taskRoutes = new Hono<AppContext>();
 
@@ -47,10 +49,22 @@ function sectionTarget(c: any, body: any) {
   }
   return isOwner(c) ? profile(c, body) : null;
 }
+// New section rows store the canonical spelling: under the sole-A
+// alias a target sent as "2A" is written as "2", so future rows
+// never split the section again. Old rows match via variants.
+async function normalizeSectionTarget(c: any, p: any) {
+  if (!p?.program || !p?.semester || !p?.section) return p;
+  return { ...p, section: await resolveSectionFor(c.env.gpa_db, p.program, p.semester, p.section) };
+}
 // SQL clause + binds matching one appointed section in any spelling.
-function appointedClause(entry: { program: string; semester: number; section: string }) {
+function appointedClause(
+  entry: { program: string; semester: number; section: string },
+  aliasVariants?: string[],
+) {
   const canon = canonSection(entry.section, entry.semester);
-  const variants = [...new Set([entry.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
+  const variants = [...new Set(
+    aliasVariants ?? [entry.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean),
+  )] as string[];
   const marks = variants.map(() => '?').join(',');
   const single = canon === String(entry.semester);
   return {
@@ -59,19 +73,19 @@ function appointedClause(entry: { program: string; semester: number; section: st
   };
 }
 // Section may be stored as "B", "2B" or null; match every spelling.
-function sectionVariants(p: any): string[] {
-  const s = (p.section ?? '').toUpperCase(); if (!s) return [];
-  const bare = p.semester && s.startsWith(String(p.semester)) ? s.slice(String(p.semester).length) : s;
-  return [...new Set([s, bare, p.semester ? `${p.semester}${bare}` : s].filter(Boolean))];
-}
+// Old local helper, replaced by sectionVariantsFor (sole-A alias):
+// function sectionVariants(p: any): string[] {
+//   const s = (p.section ?? '').toUpperCase(); if (!s) return [];
+//   const bare = p.semester && s.startsWith(String(p.semester)) ? s.slice(String(p.semester).length) : s;
+//   return [...new Set([s, bare, p.semester ? `${p.semester}${bare}` : s].filter(Boolean))];
+// }
 // CR's routine slots for a course in his program/semester/section
 // (shared null-section slots included). Covers legacy routine_slots
 // and imported routine_option_slots; ids match schedule slot ids.
 async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
   try {
-  const variants = sectionVariants(p);
+  const { variants, shorts } = await sectionVariantsFor(c.env.gpa_db, p.program, p.semester, p.section);
   const marks = variants.map(() => '?').join(',');
-  const shorts = [...new Set(variants.map((v) => `${p.program}-${p.semester}${v.replace(new RegExp(`^${p.semester}`), '')}`))];
   const shortMarks = shorts.map(() => '?').join(',');
   const [legacy, imported] = await Promise.all([
     c.env.gpa_db.prepare(
@@ -124,7 +138,33 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   await ensure(c);
   const p = profile(c);
   const crSections = await getCrSections(c);
-  const appointed = crSections.map(appointedClause);
+  const appointed = await Promise.all(crSections.map(async (entry) => {
+    const { variants } = await sectionVariantsFor(c.env.gpa_db, entry.program, entry.semester, entry.section);
+    return appointedClause(entry, variants);
+  }));
+  // Sole-A alias known-sections per programme/semester, so a profile
+  // or appointment stored as "2A" matches deadlines stored as "2"
+  // and the other way round. Sibling sections never alias.
+  const knownByKey = new Map<string, Set<string>>();
+  const knownFor = async (
+    program: string | null,
+    semester: number | null,
+    section?: string | null,
+  ) => {
+    if (!program || !semester) return new Set<string>();
+    const canon = canonSection(section, semester);
+    if (canon !== String(semester) && canon !== `${semester}A`) return new Set<string>();
+    const key = `${program}-${semester}`;
+    if (!knownByKey.has(key)) {
+      knownByKey.set(key, await knownSectionCanons(c.env.gpa_db, program, semester));
+    }
+    return knownByKey.get(key)!;
+  };
+  const profileKnown = await knownFor(p.program, p.semester, p.section);
+  const appointedKnown = new Map<string, Set<string>>();
+  for (const entry of crSections) {
+    appointedKnown.set(`${entry.program}-${entry.semester}`, await knownFor(entry.program, entry.semester, entry.section));
+  }
   const appointedSql = appointed.length ? ` OR (t.scope='section' AND (${appointed.map((a) => a.sql.replace(/program/g, 't.program').replace(/semester/g, 't.semester').replace(/section/g, 't.section')).join(' OR ')}))` : '';
   const appointedBinds = appointed.flatMap((a) => a.binds);
   const tagAppointedSql = appointed.length ? ` OR (scope='section' AND (${appointed.map((a) => a.sql).join(' OR ')}))` : '';
@@ -143,8 +183,15 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
   ]);
   const profileMatch = (r: any) =>
     String(r.program ?? '').toUpperCase() === p.program && Number(r.semester) === p.semester
-    && canonSection(r.section, r.semester) === canonSection(p.section, p.semester);
-  const appointedMatch = (r: any) => isAppointed(crSections, r.program, r.semester, r.section);
+    && sectionsEquivalent(r.section, p.section, p.semester, profileKnown);
+  const appointedMatch = (r: any) => isAppointed(crSections, r.program, r.semester, r.section)
+    || crSections.some((entry) =>
+      entry.program === String(r.program ?? '').toUpperCase()
+      && entry.semester === Number(r.semester)
+      && sectionsEquivalent(
+        entry.section, r.section, entry.semester,
+        appointedKnown.get(`${entry.program}-${entry.semester}`) ?? [],
+      ));
   const sectionRows = (rows.results as any[]).filter((r) =>
     r.scope !== 'section' || r.created_by === user.id || isAdmin(c) || profileMatch(r) || appointedMatch(r));
   const visibleTags = (tags.results as any[]).filter((t) => {
@@ -184,9 +231,9 @@ taskRoutes.get('/api/studenthub/cr/deadlines', async (c) => {
   const section = norm(c.req.query('section'))?.toUpperCase() ?? null;
   if (!program || !Number.isInteger(semester) || semester <= 0) return c.json({ error: 'Section target required' }, 400);
   if (!(await canManageSection(c, program, semester, section))) return c.json({ error: 'Forbidden' }, 403);
-  const variants = sectionVariants({ program, semester, section });
+  const { canon, variants } = await sectionVariantsFor(c.env.gpa_db, program, semester, section);
   const marks = variants.map(() => '?').join(',');
-  const single = canonSection(section, semester) === String(semester);
+  const single = canon === String(semester);
   const sectionSql = variants.length
     ? `(UPPER(section) IN (${marks})${single ? ' OR section IS NULL' : ''})`
     : 'section IS NULL';
@@ -211,7 +258,9 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const v = clean(body); if (!v) return c.json({ error: 'Title and valid due date required' }, 400);
   const target = v.scope === 'section' ? sectionTarget(c, body) : null;
   if (v.scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
-  const p = target ?? profile(c, body);
+  const p = v.scope === 'section'
+    ? await normalizeSectionTarget(c, target ?? profile(c, body))
+    : target ?? profile(c, body);
   if (v.scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tasks for that section' }, 403);
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
   const r = await c.env.gpa_db.prepare(
@@ -253,7 +302,7 @@ taskRoutes.put('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
       if (!(await canManageSection(c, target.program, target.semester, target.section))) {
         return c.json({ error: 'Only the section CR can move tasks to that section' }, 403);
       }
-      dest = target;
+      dest = await normalizeSectionTarget(c, target);
     }
   }
   const slotIds = t.scope === 'section' && v.courseCode
@@ -312,7 +361,9 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   if (!title || !color) return c.json({ error: 'Tag title and color required' }, 400);
   const target = scope === 'section' ? sectionTarget(c, body) : null;
   if (scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
-  const p = target ?? profile(c, body);
+  const p = scope === 'section'
+    ? await normalizeSectionTarget(c, target ?? profile(c, body))
+    : target ?? profile(c, body);
   if (scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tags for that section' }, 403);
   await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_tags (scope,program,semester,section,title,color,created_by) VALUES (?,?,?,?,?,?,?)')
     .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id).run();
@@ -324,8 +375,7 @@ async function retagTasks(c: any, scope: string, p: any, userId: string, oldTitl
   const rows = scope === 'personal'
     ? await c.env.gpa_db.prepare("SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='personal' AND created_by=?").bind(userId).all()
     : await (async () => {
-        const canon = canonSection(p.section, p.semester);
-        const variants = [...new Set([p.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
+        const { variants } = await sectionVariantsFor(c.env.gpa_db, p.program, p.semester, p.section);
         const marks = variants.map(() => '?').join(',');
         return c.env.gpa_db.prepare(`SELECT id,tag,tag_color,tags_json FROM tasks WHERE scope='section' AND program=? AND semester=? AND (${variants.length ? `UPPER(section) IN (${marks}) OR ` : ''}section IS NULL)`).bind(p.program, p.semester, ...variants).all();
       })();

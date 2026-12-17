@@ -303,16 +303,19 @@ function fakeDb() {
         state.makeups = state.makeups.filter((x) => x.id !== args[0]);
         changes = before - state.makeups.length;
       } else if (sql.startsWith('UPDATE exam_slots SET')) {
-        const exam = state.exams.find((x) => x.term === args[7] && x.section_short === args[8]
-          && x.course_code === args[9] && x.date === args[10]);
+        // Bind layout: fields..., section_short, term, ...shorts, code, date.
+        const exam = state.exams.find((x) => x.term === args[8]
+          && args.slice(9, -2).includes(x.section_short)
+          && x.course_code === args[args.length - 2] && x.date === args[args.length - 1]);
         if (exam) {
           [exam.course_code, exam.course_title, exam.teacher, exam.date,
-            exam.start_time, exam.end_time, exam.rooms_json] = args;
+            exam.start_time, exam.end_time, exam.rooms_json, exam.section_short] = args;
         } else changes = 0;
       } else if (sql.startsWith('DELETE FROM exam_slots')) {
         const before = state.exams.length;
-        state.exams = state.exams.filter((x) => !(x.term === args[0] && x.section_short === args[1]
-          && x.course_code === args[2] && x.date === args[3]));
+        state.exams = state.exams.filter((x) => !(x.term === args[0]
+          && args.slice(1, -2).includes(x.section_short)
+          && x.course_code === args[args.length - 2] && x.date === args[args.length - 1]));
         changes = before - state.exams.length;
       } else if (sql.startsWith('INSERT INTO routine_slots')) {
         state.slots.push({ id: args[0], program: args[1], semester: args[2], section: args[3], course_code: args[4], day_of_week: args[5], start_time: args[6], end_time: args[7], room: args[8], teacher_name: args[9], slot_type: args[10] });

@@ -198,7 +198,14 @@ export default function YouTab({
   // plain "BCS-2B" line while the form catches up.
   const detailProgram = academicProfile.program || user?.program || '';
   const detailSemester = academicProfile.semester || (user?.semester ? String(user.semester) : '');
-  const detailSection = academicProfile.section || user?.section || '';
+  const rawDetailSection = academicProfile.section || user?.section || '';
+  // Sole-A alias display: stored "2A" shows as canonical bare section.
+  const detailSection = sectionChoices.length === 1
+    && detailSemester
+    && rawDetailSection.trim().toUpperCase() === `${detailSemester}A`
+    && sectionChoices[0].section === String(detailSemester)
+    ? String(detailSemester)
+    : rawDetailSection;
   const sectionLabel = detailSection.trim()
     ? detailSection.trim().replace(/^\d+/, '')
     : '';
