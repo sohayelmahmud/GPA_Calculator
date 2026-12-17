@@ -14,6 +14,7 @@ import { localDateString } from '@shared/makeup';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
+import { useTaskSettings } from '../tasks/taskSettings';
 import { WEEKDAY_LETTERS, calendarFoldHeight, clampDragOffset, expandedWeeksOf, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -180,6 +181,7 @@ export default function TimetableTab({
   openAddSignal,
   makeupClasses = [],
   deadlines = [],
+  ownTasks = [],
   exams = [],
   courses = [],
   onToggleDeadline,
@@ -202,6 +204,7 @@ export default function TimetableTab({
   openAddSignal?: number;
   makeupClasses?: MakeupClass[];
   deadlines?: StudentHubTask[];
+  ownTasks?: StudentHubTask[];
   exams?: StudentHubExam[];
   courses?: Array<{ code: string; name: string }>;
   onToggleDeadline?: (task: StudentHubTask) => void;
@@ -261,8 +264,13 @@ export default function TimetableTab({
   // Expanded rows start at the strip week itself, then unfold below it.
   const expandedWeeks = expandedWeeksOf(visibleMonday);
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // Own tasks join Calendar only when Show on Calendar is on in
+  // Task settings (default off, Jim 16 Dec 2026).
+  const { settings: taskSettings } = useTaskSettings(true);
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
-  const deadlineDates = calendarDeadlineDates(deadlines);
+  const deadlineDates = calendarDeadlineDates(
+    taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines,
+    taskSettings.showOnCalendar);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   // Proportional cells: 7 x 1fr, square via aspect-ratio. Narrow
@@ -385,6 +393,10 @@ export default function TimetableTab({
   // Past days keep their deadlines on Calendar (faded below, toggle
   // still works); Home Next 24/Upcoming never shows past ones.
   const selectedDeadlines = calendarDeadlinesOnDate(deadlines, selectedDate);
+  // Own tasks get their own Tasks section under Deadlines when
+  // Show on Calendar is on — never mixed in (Jim, 16 Dec 2026).
+  const selectedOwnTasks = taskSettings.showOnCalendar
+    ? calendarDeadlinesOnDate(ownTasks, selectedDate, true) : [];
   const selectedIsPast = selectedDate < todayKey;
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
@@ -977,6 +989,29 @@ export default function TimetableTab({
               <Card compact dense><EmptyState>No deadlines{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
             )}
           </section>
+
+          {taskSettings.showOnCalendar && (
+          <section>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Tasks</h2>
+            {selectedOwnTasks.length ? (
+              <div className="flex flex-col gap-[3px]">
+                {selectedOwnTasks.map((task, index) => (
+                  <div key={task.id} className={selectedIsPast ? 'opacity-60' : undefined}>
+                  <TaskEntry
+                    task={task}
+                    courses={courses}
+                    onToggle={onToggleDeadline}
+                    ownTask
+                    position={taskGroupPosition(index, selectedOwnTasks.length)}
+                  />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <Card compact dense><EmptyState>No tasks{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
+            )}
+          </section>
+          )}
         </>
       )}
     </>

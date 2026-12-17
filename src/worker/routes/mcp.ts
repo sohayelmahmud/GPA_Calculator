@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { AppContext } from '../types';
 import { parseMcpScopes, type McpScope } from '../../shared/mcpScopes.ts';
 import {
-    authenticateMcpToken, createMcpToken, ensureMcpTables, mintInternalNonce,
+    authenticateMcpToken, createMcpToken, ensureMcpTables, logMcpActivity, mintInternalNonce,
     publicToken, type McpAuth, type McpTokenRow,
 } from '../mcpTokens.ts';
 import { getCrSections, isOwner } from '../cr.ts';
@@ -96,6 +96,24 @@ mcpRoutes.delete('/api/user/mcp-tokens/:id', async (c) => {
     ).bind(Date.now(), c.req.param('id'), user.id).run();
     if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true });
+});
+
+mcpRoutes.get('/api/user/mcp-tokens/:id/activity', async (c) => {
+    const user = c.get('user');
+    await ensureMcpTables(c.env.gpa_db);
+    const token = await c.env.gpa_db.prepare(
+        'SELECT id FROM mcp_tokens WHERE id = ? AND user_id = ?',
+    ).bind(c.req.param('id'), user.id).first();
+    if (!token) return c.json({ error: 'Not found' }, 404);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT id, tool, ok, detail, created_at FROM mcp_activity
+         WHERE token_id = ? AND user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 50`,
+    ).bind(c.req.param('id'), user.id).all<any>();
+    return c.json({
+        activity: rows.results.map((r: any) => ({
+            id: r.id, tool: r.tool, ok: Boolean(r.ok), detail: r.detail, createdAt: r.created_at,
+        })),
+    });
 });
 
 // ─── MCP endpoint ───
@@ -231,7 +249,7 @@ function cleanTagInput(args: any, existing?: any) {
     const color = args?.color ?? existing?.color ?? '#16336d';
     if (!title) throw new ToolError('Tag title required');
     if (isPriorityTitle(title)) throw new ToolError('Priority tags (High/Mid/Low) are fixed and cannot be created or renamed to');
-    if (!/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb');
+    if (String(color) !== 'none' && !/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb, or none for colorless');
     return { title, color: String(color) };
 }
 
@@ -316,16 +334,16 @@ const TOOLS: Tool[] = [
     {
         name: 'create_task', scope: 'tasks:write',
         description: 'Create one of your own Study or Personal tasks.',
-        inputSchema: obj({ ...taskProps, kind: { type: 'string', enum: ['study', 'personal'], description: 'Default personal' } }, ['title', 'dueAt']),
+        inputSchema: obj({ ...taskProps, kind: { type: 'string', description: 'Task group slug, e.g. personal (default), study, or a user-created group' } }, ['title', 'dueAt']),
         run: (ctx, args) => must(ctx, 'POST', '/api/studenthub/tasks', {
-            scope: 'personal', kind: args.kind === 'study' ? 'study' : 'personal',
+            scope: 'personal', kind: typeof args.kind === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(args.kind.trim().toLowerCase()) && args.kind.trim().toLowerCase() !== 'deadline' ? args.kind.trim().toLowerCase() : 'personal',
             title: args.title, dueAt: args.dueAt, place: args.place, note: args.note, courseCode: args.courseCode, tags: args.tags ?? [],
         }),
     },
     {
         name: 'update_task', scope: 'tasks:write',
         description: 'Edit one of your own tasks by id. Omitted fields keep their value.',
-        inputSchema: obj({ id: num('Task id'), ...taskProps, kind: { type: 'string', enum: ['study', 'personal'] } }, ['id']),
+        inputSchema: obj({ id: num('Task id'), ...taskProps, kind: { type: 'string', description: 'Task group slug' } }, ['id']),
         run: async (ctx, args) => {
             const data = await must(ctx, 'GET', '/api/studenthub/tasks');
             const existing = (data.tasks ?? []).find((t: any) => t.id === Number(args.id) && t.scope === 'personal');
@@ -732,6 +750,9 @@ mcpRoutes.post('/mcp', async (c) => {
     }
     if (body.method === 'ping') return result({});
     if (body.method === 'tools/list') {
+        // A connection check is activity too: without it a token
+        // that only ever listed tools looks unused in the log.
+        await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, 'tools/list', true, 'Connected');
         return result({
             tools: TOOLS
                 .filter((tool) => auth.scopes.includes(tool.scope))
@@ -740,8 +761,13 @@ mcpRoutes.post('/mcp', async (c) => {
     }
     if (body.method === 'tools/call') {
         const tool = TOOLS.find((t) => t.name === body.params?.name);
-        if (!tool) return rpcError(-32602, `Unknown tool: ${String(body.params?.name ?? '')}`);
+        if (!tool) {
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id,
+                String(body.params?.name ?? 'unknown'), false, 'Unknown tool');
+            return rpcError(-32602, `Unknown tool: ${String(body.params?.name ?? '')}`);
+        }
         if (!auth.scopes.includes(tool.scope)) {
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, false, 'Denied: no permission');
             return result({
                 content: [{ type: 'text', text: `Forbidden: this token does not have the ${tool.scope} permission.` }],
                 isError: true,
@@ -767,12 +793,14 @@ mcpRoutes.post('/mcp', async (c) => {
         };
         try {
             const data = await tool.run(ctx, body.params?.arguments ?? {});
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, true);
             return result({
                 content: [{ type: 'text', text: JSON.stringify(data) }],
                 structuredContent: data as Record<string, unknown>,
             });
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Tool failed';
+            await logMcpActivity(c.env.gpa_db, auth.tokenId, auth.user.id, tool.name, false, message);
             return result({ content: [{ type: 'text', text: message }], isError: true });
         }
     }

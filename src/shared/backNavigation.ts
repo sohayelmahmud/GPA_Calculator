@@ -37,3 +37,53 @@ export function homeTapDelta(currentIdx: number, bottomIdx: number | null): numb
   if (bottomIdx === null) return -1;
   return Math.min(0, bottomIdx - currentIdx);
 }
+
+// Raw pushState entries for in-page subviews (Settings pages, MCP
+// token detail) must keep the router's own state (usr/idx/key).
+// Replacing it with only our marker makes the router read the pop
+// as an entry with no tab — Home — so back from a token detail
+// landed on the app Home instead of the token list.
+export function historyStateWith(
+  current: unknown,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const base = current && typeof current === 'object'
+    ? current as Record<string, unknown>
+    : {};
+  return { ...base, ...patch };
+}
+
+// Settings subpages also live in the URL (?settings=aiAccess&token=…),
+// not only in history state: a refresh (or PWA relaunch) can drop
+// history state and land back on Profile, but the URL survives.
+export const SETTINGS_PAGES = [
+  'menu', 'gradeScale', 'accountSecurity', 'contact', 'terms',
+  'privacy', 'about', 'whatsNew', 'aiAccess',
+] as const;
+export type SettingsPageName = typeof SETTINGS_PAGES[number];
+
+export function settingsFromSearch(search: string): { page: SettingsPageName | null; token: string | null } {
+  const params = new URLSearchParams(search);
+  const page = params.get('settings');
+  return {
+    page: (SETTINGS_PAGES as readonly string[]).includes(page ?? '') ? page as SettingsPageName : null,
+    token: params.get('token'),
+  };
+}
+
+export function settingsSearch(page: SettingsPageName, token?: string | null): string {
+  if (page === 'menu') return '';
+  const params = new URLSearchParams({ settings: page });
+  if (token) params.set('token', token);
+  return `?${params.toString()}`;
+}
+
+// Bottom-sheet forms push one trap entry above their page: phone
+// back pops the trap and closes only the form, staying on the page
+// (CR deadlines/exam/timetable/makeup, Tasks); the next back then
+// leaves the page as usual. The first back with the keyboard open
+// is the OS closing the keyboard and never reaches history.
+export function isBottomSheetTrapEntry(state: unknown, trapId: string): boolean {
+    return Boolean(state && typeof state === 'object'
+        && (state as Record<string, unknown>).bottomSheetTrap === trapId);
+}

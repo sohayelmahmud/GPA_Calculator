@@ -894,10 +894,10 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHub
 }
 
 export type StudentHubTask = {
-  id: number; scope: 'section' | 'personal'; kind?: 'deadline' | 'study' | 'personal'; program: string | null; semester: number | null;
+  id: number; scope: 'section' | 'personal'; kind?: string; program: string | null; semester: number | null;
   section: string | null; title: string; tag: string; tagColor: string;
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
-  place: string | null; createdBy: string; done: boolean;
+  place: string | null; createdBy: string; done: boolean; doneAt?: string | null;
 };
 export type StudentHubTaskTag = { id: number; scope: string; program?: string | null; semester?: number | null; section?: string | null; title: string; color: string; baseTitle?: string | null; deleted?: number };
 export type StudentHubTasksData = { tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; isAdmin: boolean; isOwner?: boolean; crSections?: CrSection[] };

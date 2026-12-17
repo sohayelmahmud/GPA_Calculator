@@ -74,6 +74,7 @@ export default function TodayTab({
   onOpenPapers,
   onOpenPapersPage,
   onOpenTimetable,
+  onOpenTasks,
   tasks,
   onToggleTask,
   isGuest,
@@ -98,6 +99,7 @@ export default function TodayTab({
   onOpenPapers: () => void;
   onOpenPapersPage: () => void;
   onOpenTimetable: () => void;
+  onOpenTasks?: () => void;
   tasks: StudentHubTask[];
   onToggleTask: (task: StudentHubTask) => void;
   isGuest?: boolean;
@@ -284,8 +286,8 @@ export default function TodayTab({
               )}
               {heroSlot.room && (
                 <div className="mt-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#eaedf3] px-3 py-1.5 text-xs font-bold text-[#103274] shadow-2xs">
-                    <Icon name="pin" className="h-3.5 w-3.5 text-[#103274]" />
+                  <span className="hero-room-chip inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold shadow-2xs">
+                    <Icon name="pin" className="h-3.5 w-3.5" />
                     {heroSlot.room}
                     {heroSlot.slot_type
                       ? ` (${heroSlot.slot_type.toLowerCase() === 'lecture' ? 'Class' : heroSlot.slot_type})`
@@ -330,29 +332,6 @@ export default function TodayTab({
         </div>
       </section>
 
-
-      {restSlots.length === 0 && upcomingMakeupSection}
-      {needsSectionGuide ? (
-        <Card compact dense className="mt-2">
-          <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
-          <p className="mt-1 text-xs text-[#667085]">
-            Set a section first from your profile to see your timetable, exams and deadlines.
-          </p>
-          <button
-            type="button"
-            onClick={() => onSetSection?.()}
-            className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
-          >
-            Set my section
-          </button>
-        </Card>
-      ) : (
-        <>
-          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onToggle={onToggleTask} />
-        </>
-      )}
-      {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
@@ -425,7 +404,29 @@ export default function TodayTab({
         </Card>
       )}
 
-      {restSlots.length > 0 && upcomingMakeupSection}
+      {upcomingMakeupSection}
+      {needsSectionGuide ? (
+        <Card compact dense className="mt-2">
+          <h2 className="text-sm font-semibold text-[#172235]">Set a section first</h2>
+          <p className="mt-1 text-xs text-[#667085]">
+            Set a section first from your profile to see your timetable, exams and deadlines.
+          </p>
+          <button
+            type="button"
+            onClick={() => onSetSection?.()}
+            className="mt-3 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white"
+          >
+            Set my section
+          </button>
+        </Card>
+      ) : (
+        <>
+          <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
+          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} />
+        </>
+      )}
+      {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
+
 
       <Link
         to="/gpa"

@@ -75,6 +75,7 @@ function fakeDb() {
     hiddenCourses: [] as any[],
     overrides: [] as any[],
     nextTaskId: 100,
+    activity: [] as any[],
   };
   const stmt = (sql: string, args: any[] = []): any => ({
     sql, args,
@@ -126,6 +127,13 @@ function fakeDb() {
     },
     all: async () => {
       if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }] };
+      if (sql.includes('FROM mcp_activity')) {
+        return { results: state.activity
+          .map((a, i) => ({ a, i }))
+          .filter(({ a }) => a.token_id === args[0] && a.user_id === args[1])
+          .sort((x, y) => y.a.created_at - x.a.created_at || y.i - x.i)
+          .map(({ a }) => a) };
+      }
       if (sql.includes('FROM mcp_tokens WHERE user_id')) {
         return { results: state.tokens.filter((t) => t.user_id === args[0]) };
       }
@@ -216,7 +224,14 @@ function fakeDb() {
     },
     run: async () => {
       let changes = 1;
-      if (sql.startsWith('INSERT INTO mcp_tokens')) {
+      if (sql.startsWith('INSERT INTO mcp_activity')) {
+        state.activity.push({ id: args[0], token_id: args[1], user_id: args[2], tool: args[3], ok: args[4], detail: args[5], created_at: args[6] });
+      } else if (sql.startsWith('DELETE FROM mcp_activity')) {
+        // prune-to-200: keep newest 200 for the token
+        const mine = state.activity.filter((a) => a.token_id === args[0])
+          .sort((a, b) => b.created_at - a.created_at).slice(0, 200);
+        state.activity = [...state.activity.filter((a) => a.token_id !== args[0]), ...mine];
+      } else if (sql.startsWith('INSERT INTO mcp_tokens')) {
         state.tokens.push({ id: args[0], user_id: args[1], name: args[2], token_hash: args[3], token_hint: args[4], scopes_json: args[5], expires_at: args[6], created_at: args[7], last_used_at: null, revoked_at: null });
       } else if (sql.includes('SET last_used_at')) {
         const t = state.tokens.find((x) => x.id === args[1]); if (t) t.last_used_at = args[0];
@@ -1246,4 +1261,34 @@ test('tag CRUD: own tags only, priority fixed, scopes enforced', async () => {
   ok(await callTool(app, db, writeOnly.token, 'create_tag', { title: 'WriteOnly' }), 'write-only create_tag');
   list = await callTool(app, db, token, 'list_tags');
   assert.equal(list.body.result.structuredContent.tags.some((t: any) => t.title === 'WriteOnly'), true);
+});
+
+
+test('activity log: success, denied and unknown calls recorded, own token only', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const created = await createToken(app, db, 'u1', ['tasks:read']);
+  await rpc(app, db, created.token, 'tools/list');
+  const ok = await callTool(app, db, created.token, 'list_tasks');
+  assert.equal(ok.body.result.isError, undefined);
+  const denied = await callTool(app, db, created.token, 'create_task', { title: 'X', dueAt: '2026-12-22T00:00:00Z' });
+  assert.equal(denied.body.result.isError, true);
+  const unknown = await callTool(app, db, created.token, 'nope_tool');
+  assert.equal(unknown.body.error.code, -32602);
+
+  const res = await app.request(`/api/user/mcp-tokens/${created.id}/activity`, {
+    headers: { Cookie: 'session_id=sess-u1' },
+  }, env(db));
+  assert.equal(res.status, 200, await res.clone().text());
+  const data = await res.json() as any;
+  assert.deepEqual(data.activity.map((a: any) => [a.tool, a.ok]), [
+    ['nope_tool', false], ['create_task', false], ['list_tasks', true], ['tools/list', true],
+  ]);
+  assert.match(data.activity[1].detail, /Denied/);
+
+  // Another user cannot read this token's activity.
+  const other = await app.request(`/api/user/mcp-tokens/${created.id}/activity`, {
+    headers: { Cookie: 'session_id=sess-cr1' },
+  }, env(db));
+  assert.equal(other.status, 404);
 });

@@ -10,6 +10,7 @@ import {
 } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
+import { settingsFromSearch } from '@shared/backNavigation';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import { CrDeadlinesPage, CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
@@ -157,10 +158,11 @@ export default function YouTab({
       ? (location.state as Record<string, unknown>)
       : {};
   const requestedSubpage = routeState.studentHubYouPage;
+  const urlSettingsPage = settingsFromSearch(location.search).page;
   const activeSubpage =
     requestedSubpage === 'teachers' || requestedSubpage === 'courses' || requestedSubpage === 'settings'
       ? requestedSubpage
-      : null;
+      : urlSettingsPage ? 'settings' : null;
   // CR pages are history subpages: phone back returns to profile.
   const requestedCrPage = routeState.studentHubCrPage;
   const crPage = requestedCrPage === 'deadlines' || requestedCrPage === 'timetable' || requestedCrPage === 'exams' || requestedCrPage === 'makeup' || requestedCrPage === 'apply'
@@ -177,14 +179,17 @@ export default function YouTab({
     else navigate('/', { replace: true, state: { activeTab: 'You' } });
   };
   const requestedSettingsPage = routeState.studentHubSettingsPage;
-  const initialSettingsPage: SettingsPage =
-    requestedSettingsPage === 'gradeScale'
+  const initialSettingsPage: SettingsPage = urlSettingsPage
+    ?? (requestedSettingsPage === 'gradeScale'
       || requestedSettingsPage === 'contact'
       || requestedSettingsPage === 'terms'
       || requestedSettingsPage === 'privacy'
       || requestedSettingsPage === 'accountSecurity'
+      || requestedSettingsPage === 'about'
+      || requestedSettingsPage === 'whatsNew'
+      || requestedSettingsPage === 'aiAccess'
       ? requestedSettingsPage
-      : 'menu';
+      : 'menu');
   const teachers = [...new Set(schedule.slots.map((slot) => slot.teacher_name).filter((name) => name && name.trim().toUpperCase() !== 'HYBRID'))];
   const courseCount = schedule.courses.length;
   const creditCount = schedule.courses.reduce((sum, course) => sum + (Number(course.credits) || 0), 0);

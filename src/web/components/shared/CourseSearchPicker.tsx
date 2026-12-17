@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { searchPresetCourses, type CourseSearchResult } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
+import { COURSE_DROPDOWN_MAX_HEIGHT, COURSE_DROPDOWN_MAX_RESULTS, courseDropdownMaxHeight, courseDropdownVisible } from '@shared/courseSearch';
 
 // Course picker for CR forms: type to search preset courses by code,
 // name or alias ("oop" -> CSC241 - Object Oriented Programming),
-// tap a result to select it. Results overlay the page anchored just
-// under the field (solid .picker-overlay background, never pushes
-// content down). Free text alone never changes the selected course.
-export default function CourseSearchPicker({ label = 'Course', value, valueName, onChange }: {
+// tap a result to select it. The list stays hidden until the first
+// character is typed, then overlays anchored just under the field
+// (never above it, solid .picker-overlay background, never pushes
+// content down), at most 5 entries and no taller than the gap to
+// the keyboard top. Free text alone never changes the selection.
+export default function CourseSearchPicker({ label = 'Course', value, valueName, onChange, autoFocus = false }: {
   label?: string;
+  /** Bottom-sheet forms autofocus the course field on open. */
+  autoFocus?: boolean;
   value: string;
   valueName?: string;
   onChange: (code: string, name: string) => void;
@@ -18,7 +23,7 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
   const [results, setResults] = useState<CourseSearchResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [flipUp, setFlipUp] = useState(false);
+  const [maxHeight, setMaxHeight] = useState(COURSE_DROPDOWN_MAX_HEIGHT);
   const [selectedName, setSelectedName] = useState(valueName ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef(0);
@@ -38,8 +43,10 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
     return () => { active = false; };
   }, [value, valueName]);
 
+  const showResults = open && courseDropdownVisible(query);
+
   useEffect(() => {
-    if (!open) return;
+    if (!showResults) { setResults([]); setLoading(false); return; }
     const request = ++requestRef.current;
     setLoading(true);
     const timer = window.setTimeout(() => {
@@ -57,7 +64,7 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
         .finally(() => { if (requestRef.current === request) setLoading(false); });
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [open, query]);
+  }, [showResults, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -66,13 +73,33 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // Height cap: distance from the field's bottom to the keyboard
+  // top (visualViewport bottom; full height when no keyboard).
+  const measure = () => {
+    if (!inputRef.current) return;
+    const vv = window.visualViewport;
+    const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    setMaxHeight(courseDropdownMaxHeight(inputRef.current.getBoundingClientRect().bottom, visibleBottom));
+  };
+  useEffect(() => {
+    if (!showResults) return;
+    measure();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', measure);
+    vv?.addEventListener('scroll', measure);
+    window.addEventListener('resize', measure);
+    return () => {
+      vv?.removeEventListener('resize', measure);
+      vv?.removeEventListener('scroll', measure);
+      window.removeEventListener('resize', measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showResults, query]);
+
   const close = () => { setOpen(false); setQuery(''); };
   const focus = () => {
-    if (inputRef.current) {
-      const rect = inputRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setFlipUp(spaceBelow < 300 && rect.top > spaceBelow);
-    }
+    // Focus alone shows nothing; the list appears under the field
+    // once the first character is typed.
     setQuery('');
     setOpen(true);
   };
@@ -92,22 +119,23 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
       <div className="relative z-[61] mt-1.5">
         <input
           ref={inputRef}
+          data-autofocus={autoFocus || undefined}
           value={open ? query : selectedLabel}
           onFocus={focus}
           onChange={(event) => { setQuery(event.target.value); setOpen(true); }}
           placeholder="Search by name or code, e.g. oop"
           autoComplete="off"
           role="combobox"
-          aria-expanded={open}
+          aria-expanded={showResults}
           aria-controls="course-search-results"
           className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 pr-9 text-sm text-[#1d2939] outline-none focus:border-[#16336d]"
         />
         <Icon
           name="chevron"
-          className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3] transition ${open ? '-rotate-90' : 'rotate-90'}`}
+          className={`pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#98a2b3] transition ${showResults ? '-rotate-90' : 'rotate-90'}`}
         />
       </div>
-      {open && (
+      {showResults && (
         <>
           <button
             type="button"
@@ -119,9 +147,10 @@ export default function CourseSearchPicker({ label = 'Course', value, valueName,
           <div
             id="course-search-results"
             role="listbox"
-            className={`picker-overlay absolute left-0 right-0 z-[62] max-h-[50vh] space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-[0_16px_40px_rgba(16,24,40,0.22)] ${flipUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'}`}
+            style={{ maxHeight }}
+            className="picker-overlay absolute left-0 right-0 top-full z-[62] mt-1.5 space-y-1 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-[0_16px_40px_rgba(16,24,40,0.22)]"
           >
-            {results.map((course) => (
+            {results.slice(0, COURSE_DROPDOWN_MAX_RESULTS).map((course) => (
               <button
                 key={course.code}
                 type="button"

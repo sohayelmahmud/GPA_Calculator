@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { homeTapDelta, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
+import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
 import { localDateString, weekdayOfDate } from '@shared/makeup';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
@@ -139,9 +139,10 @@ export default function StudentHub({
   const isYouSubpage =
     requestedYouSubpage === 'teachers'
     || requestedYouSubpage === 'courses'
-    || requestedYouSubpage === 'settings';
+    || requestedYouSubpage === 'settings'
+    || settingsFromSearch(location.search).page !== null;
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
-    () => isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
+    () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
   useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
@@ -551,7 +552,7 @@ export default function StudentHub({
       return {
         id: op.tempId,
         scope: body.scope === 'section' ? 'section' : 'personal',
-        kind: body.scope === 'section' ? 'deadline' : body.kind === 'study' ? 'study' : 'personal',
+        kind: body.scope === 'section' ? 'deadline' : typeof body.kind === 'string' && body.kind ? body.kind : 'personal',
         program: typeof body.program === 'string' ? body.program : null,
         semester: typeof body.semester === 'number' ? body.semester : null,
         section: typeof body.section === 'string' ? body.section : null,
@@ -601,7 +602,7 @@ export default function StudentHub({
 
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;
-    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done } : x));
+    setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done, doneAt: done ? new Date().toISOString() : null } : x));
     if (task.id < 0) {
       // Not on the server yet: fold into its queued create.
       if (user) enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });
@@ -1365,6 +1366,7 @@ export default function StudentHub({
           paperCount={papers.length}
           showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => selectTab('Timetable')}
+          onOpenTasks={() => selectTab('Tasks')}
           tasks={tasks}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
@@ -1391,6 +1393,7 @@ export default function StudentHub({
           openAddSignal={openAddSignal}
           makeupClasses={visibleMakeup}
           deadlines={tasks.filter((task) => task.scope === 'section')}
+          ownTasks={tasks.filter((task) => task.scope === 'personal')}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           courses={visibleSchedule.courses}
           onToggleDeadline={(task) => void toggleTask(task)}

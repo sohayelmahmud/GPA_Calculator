@@ -34,3 +34,20 @@ export function searchCourses<T extends SearchableCourse>(courses: T[], query: s
         .slice(0, limit)
         .map((item) => item.course);
 }
+
+// Course dropdown (Jim): hidden until the first character is typed,
+// always under the field, at most 5 entries, and never taller than
+// the gap between the field and the keyboard top (visualViewport
+// bottom) — the list scrolls inside that height.
+export const COURSE_DROPDOWN_MAX_RESULTS = 5;
+// 5 entries: 44px row + 4px gap, plus 16px list padding.
+export const COURSE_DROPDOWN_MAX_HEIGHT = 252;
+
+export function courseDropdownVisible(query: string): boolean {
+    return query.trim().length >= 1;
+}
+
+export function courseDropdownMaxHeight(fieldBottom: number, visibleBottom: number): number {
+    const gap = visibleBottom - fieldBottom - 6;
+    return Math.max(48, Math.min(COURSE_DROPDOWN_MAX_HEIGHT, gap));
+}

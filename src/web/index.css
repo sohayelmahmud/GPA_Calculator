@@ -308,6 +308,8 @@ html[data-mode="dark"] [class*="bg-amber-100"] { background-color: #92400e !impo
 
 @keyframes task-popup{from{opacity:0;transform:scale(.6) translate(30%,30%)}to{opacity:1;transform:scale(1) translate(0,0)}}
 .task-popup{animation:task-popup .28s cubic-bezier(.2,.9,.3,1.2);transform-origin:bottom right}
+/* Bottom sheet forms slide up via inline transform, not the popup pop */
+.bottom-sheet{animation:none}
 
 /* Tasks popups: follow selected theme/mode, solid opaque */
 .task-popup-backdrop { background: #f3f4f1; }
@@ -395,6 +397,21 @@ html[data-mode="dark"] .cr-row-tile { background-color: rgba(212,175,55,.18); co
 html[data-theme="glass"] .papers-subcard { background-color: rgba(226,238,255,.82) !important; border-color: rgba(147,178,255,.6) !important; backdrop-filter: blur(24px) saturate(140%); -webkit-backdrop-filter: blur(24px) saturate(140%); }
 html[data-mode="dark"] .papers-subcard { background-color: #1c2739 !important; border-color: rgba(147,178,255,.28) !important; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard { background-color: rgba(26,33,48,.42) !important; border-color: rgba(255,255,255,.14) !important; }
+/* Hero room chip sits on the navy hero in every theme/mode. Dedicated class
+   so the generic dark sweep can't turn its pale bg translucent while leaving
+   navy text/icon invisible on it (Glass-dark + Classic-dark). */
+/* Colorless tag chip (Jim, 16 Dec 2026): neutral grey/off-white
+   chip, dark text in light, light text in dark; the task card
+   background itself stays unchanged. Glass gets a translucent
+   version so it sits on the glass surface. */
+.tag-chip-colorless { background-color: #eceff3 !important; color: #1d2939 !important; border: 1px solid #d0d5dd; }
+html[data-theme="glass"] .tag-chip-colorless { background-color: rgba(255,255,255,.55) !important; }
+html[data-mode="dark"] .tag-chip-colorless { background-color: #2a3342 !important; color: #eaecf0 !important; border-color: rgba(255,255,255,.18); }
+html[data-theme="glass"][data-mode="dark"] .tag-chip-colorless { background-color: rgba(255,255,255,.14) !important; }
+.tag-dot-colorless { background-color: #eceff3 !important; border: 1px solid #98a2b3; }
+html[data-mode="dark"] .tag-dot-colorless { background-color: #2a3342 !important; border-color: rgba(255,255,255,.35); }
+.hero-room-chip { background-color: #eaedf3; color: #103274; }
+html[data-mode="dark"] .hero-room-chip { background-color: rgba(255,255,255,.16); color: #dce6ff; }
 .papers-subcard-tile { background-color: #ffffff; color: #16336d; }
 html[data-mode="dark"] .papers-subcard-tile { background-color: rgba(147,178,255,.16); color: #a9c2f5; }
 html[data-theme="glass"][data-mode="dark"] .papers-subcard-tile { background-color: rgba(26,33,48,.55); }
@@ -468,3 +485,24 @@ html[data-mode="dark"] .field-invalid:focus { border-color: #ff7a6b !important; 
 html[data-mode="dark"] .char-counter-grey { color: #9aa6b8 !important; }
 html[data-mode="dark"] .char-counter-amber { color: #fcd34d !important; }
 html[data-mode="dark"] .char-counter-red { color: #ff8a7a !important; }
+
+/* Task entry corner radius matches the cards around it (Jim,
+   16 Dec 2026): Glass cards sit at 14px, Classic cards are
+   smaller (8-12px), so task entries follow the theme instead
+   of one big 18px radius everywhere. */
+:root {
+  --task-radius-outer: 14px;
+  --task-radius-inner: 5px;
+}
+html[data-theme="primary"] {
+  --task-radius-outer: 10px;
+  --task-radius-inner: 4px;
+}
+
+/* Own-task entry surface: opaque in every theme/mode so the swipe
+   action layer underneath never shows through; tag tint rides on
+   top as a gradient overlay. */
+.own-task-entry { background-color: #ffffff; }
+html[data-theme="glass"] .own-task-entry { background-color: #f2f6fc; }
+html[data-mode="dark"] .own-task-entry { background-color: #1a2130; }
+html[data-theme="glass"][data-mode="dark"] .own-task-entry { background-color: #1c2739; }

@@ -616,6 +616,7 @@ authRoutes.delete('/api/account', async (c) => {
         )`,
     ).run();
     await c.env.gpa_db.prepare('DELETE FROM user_nav_tabs WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
+    await c.env.gpa_db.prepare('DELETE FROM mcp_activity WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
     await c.env.gpa_db.prepare('DELETE FROM mcp_tokens WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
     await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('DELETE FROM user_preferences WHERE user_id = ?').bind(user.id),

@@ -21,3 +21,21 @@ test('name and code search', () => {
     assert.equal(searchCourses(courses, 'programming fundamentals')[0].code, 'CSC103');
     assert.equal(searchCourses(courses, 'csc241')[0].code, 'CSC241');
 });
+
+import { COURSE_DROPDOWN_MAX_HEIGHT, COURSE_DROPDOWN_MAX_RESULTS, courseDropdownMaxHeight, courseDropdownVisible } from '../src/shared/courseSearch.ts';
+
+test('course dropdown hidden until first character', () => {
+    assert.equal(courseDropdownVisible(''), false);
+    assert.equal(courseDropdownVisible('   '), false);
+    assert.equal(courseDropdownVisible('o'), true);
+    assert.equal(COURSE_DROPDOWN_MAX_RESULTS, 5);
+});
+
+test('course dropdown height capped by keyboard gap and 5 entries', () => {
+    // Plenty of room: 5-entry cap.
+    assert.equal(courseDropdownMaxHeight(200, 800), COURSE_DROPDOWN_MAX_HEIGHT);
+    // Keyboard top close below the field: only the gap (minus margin).
+    assert.equal(courseDropdownMaxHeight(500, 620), 114);
+    // Almost no gap: still one usable row, list scrolls inside.
+    assert.equal(courseDropdownMaxHeight(600, 620), 48);
+});

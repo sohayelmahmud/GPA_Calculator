@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag, homeEntries, isNext24Hours, isPastDeadlineDate, ownTaskKind } from '../src/shared/deadlines.ts';
+import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, homeTaskEntries, isNext24Hours, isPastDeadlineDate, movedDueAt, ownTaskKind } from '../src/shared/deadlines.ts';
 
 const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
 const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
@@ -120,4 +120,144 @@ test('own task kind persists; legacy section row reads as deadline', async () =>
 
   const forbidden = await appFor(student).request('/api/studenthub/cr/deadlines?program=BCS&semester=2&section=2B', {}, env(db));
   assert.equal(forbidden.status, 403);
+});
+
+test('own task groups: overdue/today/today-done/upcoming/done', async () => {
+  const { ownTaskGroups } = await import('../src/shared/deadlines.ts');
+  const t = (id: number, dueDay: number, done = false, doneDay?: number) => ({
+    id, scope: 'personal' as const, dueAt: at(dueDay, 18), done,
+    doneAt: doneDay ? at(doneDay, 10) : null,
+  });
+  const g = ownTaskGroups([
+    t(1, 13),            // overdue
+    t(2, 14),            // today pending
+    t(3, 14, true, 14),  // marked today -> bottom of Today
+    t(4, 12, true, 14),  // scheduled day passed -> Done collapse, even marked today
+    t(5, 15),            // upcoming
+    t(6, 13, true, 13),  // done yesterday -> Done collapse
+    t(7, 14, true),      // legacy no doneAt, due today -> today-done
+    t(8, 15, true, 14),  // tomorrow's task marked done today -> stays tomorrow, faded bottom
+    t(9, 16, true, 14),  // day after, also done early
+    t(10, 16),           // day after pending -> above its done task
+  ], now);
+  assert.deepEqual(g.overdue.map((x) => x.id), [1]);
+  assert.deepEqual(g.today.map((x) => x.id), [2]);
+  assert.deepEqual(g.todayDone.map((x) => x.id).sort(), [3, 7]);
+  assert.deepEqual(g.upcoming.map((x) => x.id), [5, 8, 10, 9]); // done at bottom of its own day
+  assert.deepEqual(g.done.map((x) => x.id).sort(), [4, 6]);
+  // Next day: scheduled day passed -> Done collapse; unfinished
+  // today -> Overdue; tomorrow's early-done task is now today-done.
+  const next = ownTaskGroups([t(2, 14), t(3, 14, true, 14), t(8, 15, true, 14)], new Date(2026, 11, 15, 9, 0));
+  assert.deepEqual(next.overdue.map((x) => x.id), [2]);
+  assert.deepEqual(next.done.map((x) => x.id), [3]);
+  assert.deepEqual(next.todayDone.map((x) => x.id), [8]);
+  assert.equal(next.upcoming.length, 0);
+});
+
+test('task groups: slug mapping is backward compatible', async () => {
+  const { ownTaskKind: kind, taskGroupSlug, taskGroupName } = await import('../src/shared/deadlines.ts');
+  assert.equal(taskGroupSlug('Study'), 'study');
+  assert.equal(taskGroupSlug('My Work!'), 'my-work');
+  assert.equal(taskGroupName('study'), 'Study');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'study' }), 'study');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'my-work' }), 'my-work');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false }), 'personal');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'deadline' }), 'personal');
+  assert.equal(kind({ scope: 'personal', dueAt: at(14), done: false, kind: 'BAD KIND!' }), 'personal');
+});
+
+test('taskGroups preference validates and round-trips', async () => {
+  const { validatePreferences, parseStoredPreferences } = await import('../src/shared/preferences.ts');
+  assert.deepEqual(validatePreferences({ taskGroups: ['Study', 'Work', 'study'] })?.taskGroups, ['Study', 'Work']);
+  assert.equal(validatePreferences({ taskGroups: ['Personal'] }), null);
+  assert.equal(validatePreferences({ taskGroups: 'Study' }), null);
+  assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskGroups: ['Study'] })).taskGroups, ['Study']);
+});
+
+test('task order: manual order wins, unlisted fall back to due', async () => {
+  const { ownTaskGroups } = await import('../src/shared/deadlines.ts');
+  const t = (id: number, hour: number) => ({ id, scope: 'personal' as const, dueAt: at(14, hour), done: false, doneAt: null });
+  const g = ownTaskGroups([t(1, 9), t(2, 10), t(3, 11), t(4, 8)], now, [3, 1]);
+  assert.deepEqual(g.today.map((x) => x.id), [3, 1, 4, 2]);
+});
+
+test('taskOrder preference validates and round-trips', async () => {
+  const { validatePreferences, parseStoredPreferences } = await import('../src/shared/preferences.ts');
+  assert.deepEqual(validatePreferences({ taskOrder: [3, 1, 3] })?.taskOrder, [3, 1]);
+  assert.equal(validatePreferences({ taskOrder: [0] }), null);
+  assert.equal(validatePreferences({ taskOrder: 'x' }), null);
+  assert.deepEqual(parseStoredPreferences(JSON.stringify({ taskOrder: [2] })).taskOrder, [2]);
+});
+
+test('CR deadlines: upcoming on top, past collapsed most-recent first', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(12), done: false },
+    { scope: 'section' as const, dueAt: at(17), done: false },
+    { scope: 'section' as const, dueAt: at(13), done: true },
+    { scope: 'section' as const, dueAt: at(14, 9, 0), done: false },
+    { scope: 'section' as const, dueAt: at(15), done: false },
+  ];
+  const { upcoming, past } = crDeadlineGroups(tasks, now);
+  assert.deepEqual(upcoming.map((t) => t.dueAt), [at(14, 9, 0), at(15), at(17)]);
+  assert.deepEqual(past.map((t) => t.dueAt), [at(13), at(12)]);
+});
+
+test('move keeps time of day, changes only the day', () => {
+  const moved = movedDueAt(at(16, 18, 30), '2026-12-20');
+  const d = new Date(moved!);
+  assert.equal(d.getDate(), 20);
+  assert.equal(d.getHours(), 18);
+  assert.equal(d.getMinutes(), 30);
+  assert.equal(movedDueAt('junk', '2026-12-20'), undefined);
+  assert.equal(movedDueAt(at(16), 'junk'), undefined);
+});
+
+test('task settings: defaults overdue/done on, home/calendar/swipes off', async () => {
+  const { DEFAULT_TASK_SETTINGS, resolveTaskSettings, validatePreferences, parseStoredPreferences } =
+    await import('../src/shared/preferences.ts');
+  assert.deepEqual(DEFAULT_TASK_SETTINGS, {
+    defaultList: 'personal', showOverdue: true, showDone: true,
+    showOnHome: false, homeUpcomingCount: 5, showOnCalendar: false, swipeLeft: 'none', swipeRight: 'none',
+  });
+  assert.equal(resolveTaskSettings(null).swipeLeft, 'none');
+  assert.equal(resolveTaskSettings({ swipeRight: 'move' }).swipeRight, 'move');
+  assert.equal(resolveTaskSettings({ swipeRight: 'move' }).showOverdue, true);
+  const prefs = validatePreferences({ taskSettings: { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow', junk: 1 } });
+  assert.deepEqual(prefs?.taskSettings, { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow' });
+  assert.equal(validatePreferences({ taskSettings: { swipeLeft: 'fling' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { showDone: 'yes' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { defaultList: 'deadline' } }), null);
+  assert.equal(validatePreferences({ taskSettings: { homeUpcomingCount: 0 } })?.taskSettings?.homeUpcomingCount, 0);
+  assert.equal(validatePreferences({ taskSettings: { homeUpcomingCount: 7 } }), null);
+  assert.deepEqual(
+    parseStoredPreferences('{"taskSettings":{"showOnCalendar":true}}').taskSettings,
+    { showOnCalendar: true },
+  );
+});
+
+test('home/calendar: deadlines and own tasks in separate sections', () => {
+  const tasks = [
+    { scope: 'section' as const, dueAt: at(15), done: false },
+    { scope: 'personal' as const, dueAt: at(14, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(14, 11, 0), done: true },
+    { scope: 'personal' as const, dueAt: at(13, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(17, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(18, 10, 0), done: false },
+    { scope: 'personal' as const, dueAt: at(19, 10, 0), done: false },
+  ];
+  // Deadlines card never mixes own tasks in.
+  const deadlines = homeEntries(tasks, now);
+  assert.equal(deadlines.next24.length + deadlines.upcoming.length, 1);
+  // Tasks card: today always (pending only, overdue off),
+  // upcoming capped by picker count, 0 = Off.
+  assert.equal(homeTaskEntries(tasks, now, 5).today.length, 1);
+  assert.equal(homeTaskEntries(tasks, now, 5).upcoming.length, 3);
+  assert.equal(homeTaskEntries(tasks, now, 3).upcoming.length, 3);
+  assert.equal(homeTaskEntries(tasks, now, 0).upcoming.length, 0);
+  assert.equal(homeTaskEntries(tasks, now, 0).today.length, 1);
+  // Calendar sections split the same way.
+  assert.equal(calendarDeadlinesOnDate(tasks, '2026-12-15').length, 1);
+  assert.equal(calendarDeadlinesOnDate(tasks.filter((t) => t.scope === 'personal'), '2026-12-14', true).length, 2);
+  assert.deepEqual([...calendarDeadlineDates(tasks)].sort(), ['2026-12-15']);
+  assert.deepEqual([...calendarDeadlineDates(tasks, true)].sort(), ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-19']);
 });

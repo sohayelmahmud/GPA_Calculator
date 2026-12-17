@@ -13,6 +13,79 @@ export interface UserPreferences {
   mode?: AppModePref;
   onboardingSeen?: boolean;
   activeSemesterId?: string | null;
+  /** Custom own-task group names (Personal is the built-in default). */
+  taskGroups?: string[];
+  /** Own-task manual order (task ids, first = top). */
+  taskOrder?: number[];
+  /** Tasks page settings (drawer). Partial: defaults fill gaps. */
+  taskSettings?: TaskSettings;
+}
+
+export type TaskSwipeAction = 'none' | 'move' | 'tomorrow' | 'delete';
+
+export interface TaskSettings {
+  /** List slug the Tasks page opens on. */
+  defaultList?: string;
+  showOverdue?: boolean;
+  showDone?: boolean;
+  /** Own tasks get their own Tasks card on Home, under Deadlines. */
+  showOnHome?: boolean;
+  /** Upcoming own tasks shown on Home (0 = Off; today always). */
+  homeUpcomingCount?: number;
+  /** Own tasks also appear on Calendar days (with dots). */
+  showOnCalendar?: boolean;
+  swipeLeft?: TaskSwipeAction;
+  swipeRight?: TaskSwipeAction;
+}
+
+export type ResolvedTaskSettings = Required<TaskSettings>;
+
+/** Jim, 16 Dec 2026: overdue/done shown, Home/Calendar off,
+ *  both swipes off until the user turns them on. */
+export const DEFAULT_TASK_SETTINGS: ResolvedTaskSettings = {
+  defaultList: 'personal',
+  showOverdue: true,
+  showDone: true,
+  showOnHome: false,
+  homeUpcomingCount: 5,
+  showOnCalendar: false,
+  swipeLeft: 'none',
+  swipeRight: 'none',
+};
+
+export function resolveTaskSettings(settings?: TaskSettings | null): ResolvedTaskSettings {
+  return { ...DEFAULT_TASK_SETTINGS, ...(settings ?? {}) };
+}
+
+const SWIPE_ACTIONS: TaskSwipeAction[] = ['none', 'move', 'tomorrow', 'delete'];
+
+/** Partial task settings; unknown keys dropped, bad known -> null. */
+export function validateTaskSettings(value: unknown): TaskSettings | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const out: TaskSettings = {};
+  if ('defaultList' in input) {
+    const slug = typeof input.defaultList === 'string' ? input.defaultList.trim().toLowerCase() : '';
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug) || slug === 'deadline') return null;
+    out.defaultList = slug;
+  }
+  for (const key of ['showOverdue', 'showDone', 'showOnHome', 'showOnCalendar'] as const) {
+    if (key in input) {
+      if (typeof input[key] !== 'boolean') return null;
+      out[key] = input[key] as boolean;
+    }
+  }
+  if ('homeUpcomingCount' in input) {
+    if (![0, 3, 4, 5, 6, 10].includes(input.homeUpcomingCount as number)) return null;
+    out.homeUpcomingCount = input.homeUpcomingCount as number;
+  }
+  for (const key of ['swipeLeft', 'swipeRight'] as const) {
+    if (key in input) {
+      if (!SWIPE_ACTIONS.includes(input[key] as TaskSwipeAction)) return null;
+      out[key] = input[key] as TaskSwipeAction;
+    }
+  }
+  return out;
 }
 
 export function validateTheme(value: unknown): AppThemePref | null {
@@ -33,6 +106,31 @@ export function validateActiveSemesterId(value: unknown): string | null | undefi
   if (typeof value !== 'string') return undefined;
   const id = value.trim();
   return id && id.length <= 100 ? id : undefined;
+}
+
+/** Custom task group names: <=10, 1-24 chars, deduped, no Personal/deadline. */
+export function validateTaskGroups(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const seen = new Set<string>(); const groups: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') return null;
+    const name = item.trim().replace(/\s+/g, ' ');
+    if (!name || name.length > 24) return null;
+    const key = name.toLowerCase();
+    if (key === 'personal' || key === 'deadline') return null;
+    if (!seen.has(key)) { seen.add(key); groups.push(name); }
+  }
+  return groups;
+}
+
+export function validateTaskOrder(value: unknown): number[] | null {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const seen = new Set<number>(); const order: number[] = [];
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item <= 0) return null;
+    if (!seen.has(item)) { seen.add(item); order.push(item); }
+  }
+  return order;
 }
 
 /**
@@ -70,6 +168,21 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (id === undefined) return null;
     prefs.activeSemesterId = id;
   }
+  if ('taskGroups' in input) {
+    const groups = validateTaskGroups(input.taskGroups);
+    if (!groups) return null;
+    prefs.taskGroups = groups;
+  }
+  if ('taskOrder' in input) {
+    const order = validateTaskOrder(input.taskOrder);
+    if (!order) return null;
+    prefs.taskOrder = order;
+  }
+  if ('taskSettings' in input) {
+    const settings = validateTaskSettings(input.taskSettings);
+    if (!settings) return null;
+    prefs.taskSettings = settings;
+  }
   return prefs;
 }
 
@@ -92,5 +205,11 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (seen !== null) prefs.onboardingSeen = seen;
   const semesterId = validateActiveSemesterId(input.activeSemesterId);
   if (semesterId !== undefined) prefs.activeSemesterId = semesterId;
+  const taskGroups = validateTaskGroups(input.taskGroups);
+  if (taskGroups) prefs.taskGroups = taskGroups;
+  const taskOrder = validateTaskOrder(input.taskOrder);
+  if (taskOrder) prefs.taskOrder = taskOrder;
+  const taskSettings = validateTaskSettings(input.taskSettings);
+  if (taskSettings) prefs.taskSettings = taskSettings;
   return prefs;
 }

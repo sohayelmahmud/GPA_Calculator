@@ -11,6 +11,7 @@ import PrivacyView from './PrivacyView';
 import TermsView from './TermsView';
 import AboutView, { WhatsNewView } from './AboutView';
 import AiAccessView from './AiAccessView';
+import { historyStateWith, settingsFromSearch, settingsSearch } from '@shared/backNavigation';
 import { loadMode, loadTheme, spreadMode, spreadTheme, THEME_CHANGE_EVENT, type AppMode, type AppTheme } from '@/lib/theme';
 
 export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'about' | 'whatsNew' | 'aiAccess';
@@ -73,7 +74,7 @@ export default function SettingsMenu({
   onLogout,
   onBack,
 }: Props) {
-  const [page, setPage] = useState(initialPage);
+  const [page, setPage] = useState<SettingsPage>(() => settingsFromSearch(window.location.search).page ?? initialPage);
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
   const [mode, setMode] = useState<AppMode>(loadMode);
   // Account theme may land after mount (sign-in sync): re-read it.
@@ -87,12 +88,15 @@ export default function SettingsMenu({
   const [logoutWarning, setLogoutWarning] = useState('');
   const navigate = useNavigate();
   const pushedPagesRef = useRef(0);
+  const pageRef = useRef(page);
+  pageRef.current = page;
 
   // Sub-pages get history entries so the phone/browser back button
   // returns to the settings menu instead of leaving Settings entirely.
+  // Keep the router state in the entry, or the pop reads as Home.
   const openPage = (nextPage: SettingsPage) => {
     setConfirmingLogout(false);
-    window.history.pushState({ settingsPage: nextPage }, '');
+    window.history.pushState(historyStateWith(window.history.state, { settingsPage: nextPage }), '', settingsSearch(nextPage) || window.location.pathname);
     pushedPagesRef.current += 1;
     setPage(nextPage);
   };
@@ -106,9 +110,14 @@ export default function SettingsMenu({
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
       const state = event.state as { settingsPage?: SettingsPage } | null;
-      pushedPagesRef.current = Math.max(0, pushedPagesRef.current - 1);
+      // A pop landing back on the same settings page is an inner
+      // subview closing (MCP token detail -> token list), not a
+      // settings page closing: the pushed page is still on the stack.
+      if (state?.settingsPage !== pageRef.current) {
+        pushedPagesRef.current = Math.max(0, pushedPagesRef.current - 1);
+      }
       setConfirmingLogout(false);
-      setPage(state?.settingsPage ?? 'menu');
+      setPage(state?.settingsPage ?? settingsFromSearch(window.location.search).page ?? 'menu');
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);

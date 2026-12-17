@@ -68,6 +68,12 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
     case 'grip':
       return <svg {...common} strokeWidth={2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
+    case 'pencil':
+      return <svg {...common}><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>;
+    case 'trash':
+      return <svg {...common}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
+    case 'more':
+      return <svg {...common} strokeWidth={2.6}><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg>;
     case 'check':
       return <svg {...common} strokeWidth={Math.max(3, strokeWidth + 0.8)}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':

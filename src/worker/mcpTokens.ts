@@ -24,6 +24,20 @@ export async function ensureMcpTables(db: D1Database): Promise<void> {
                 created_at INTEGER NOT NULL
             )`,
         ).run();
+        await db.prepare(
+            `CREATE TABLE IF NOT EXISTS mcp_activity (
+                id TEXT PRIMARY KEY,
+                token_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                tool TEXT NOT NULL,
+                ok INTEGER NOT NULL,
+                detail TEXT,
+                created_at INTEGER NOT NULL
+            )`,
+        ).run();
+        await db.prepare(
+            'CREATE INDEX IF NOT EXISTS idx_mcp_activity_token ON mcp_activity(token_id, created_at DESC)',
+        ).run();
         ensured = true;
     } catch (error) {
         console.error('mcp ensure failed', error);
@@ -89,6 +103,31 @@ export async function createMcpToken(
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(row.id, userId, row.name, await hashMcpToken(token), row.token_hint, row.scopes_json, row.expires_at, row.created_at).run();
     return { token, row };
+}
+
+export type McpActivityRow = {
+    id: string; tool: string; ok: number; detail: string | null; created_at: number;
+};
+
+/** Log one tool call for the token's Activity list. Best-effort:
+ *  logging must never fail the tool call itself. Keeps the latest
+ *  200 entries per token so the table cannot grow without bound. */
+export async function logMcpActivity(
+    db: D1Database, tokenId: string, userId: string,
+    tool: string, ok: boolean, detail?: string,
+): Promise<void> {
+    try {
+        await ensureMcpTables(db);
+        await db.prepare(
+            'INSERT INTO mcp_activity (id, token_id, user_id, tool, ok, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ).bind(crypto.randomUUID(), tokenId, userId, tool.slice(0, 80), ok ? 1 : 0,
+            detail ? detail.slice(0, 200) : null, Date.now()).run();
+        await db.prepare(
+            `DELETE FROM mcp_activity WHERE token_id = ? AND id NOT IN (
+                SELECT id FROM mcp_activity WHERE token_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200
+            )`,
+        ).bind(tokenId, tokenId).run();
+    } catch { /* activity is a record, not a gate */ }
 }
 
 export type McpAuth = {
