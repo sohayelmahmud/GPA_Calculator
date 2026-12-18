@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 18 Dec 2026 — whole-day / classes-off bulk class changes (branch `new-feat`, not deployed)
+
+- Problem: university closed or all-online for a day meant editing every class one by one; a section-wide break had no single mark.
+- Fix: CR timetable gets **Mark day / classes** — same bottom-sheet form as the per-class change (segmented Cancelled/Online/Class off, From/Until native dates, permanent toggle, note/link, same Save placement) with a Whole day / Classes off scope switch. Whole day applies to every regular class on that date (hybrid/no-day excluded); classes off applies to every dated class for a From–Until range or permanent, past history stays. Stored as one `class_exceptions` row per affected slot sharing `group_id`/`scope`, so student display, hero-skip, offline cache and per-class removal reuse the single-class logic; exact duplicates are skipped with created/skipped counts reported, and the group lists on the CR page with one-tap remove. CR own section only, Owner any.
+- Tests: bulk slot selection (whole-day weekday only, hybrid excluded, classes-off all dated), online times kept, range/permanent forward-only in `tests/cr.test.ts`; bulk create/delete authorization (own/other/student/Owner) and dedupe counts in `tests/cr-authz.test.ts`. Suite 248/248, build pass. Phone-width screenshots checked light/dark (CSS harness).
+
 ## 18 Dec 2026 — class changes: cancelled / online / class off (branch `new-feat`, not deployed)
 
 - Problem: a cancelled, online, or permanently-off class could only be handled by deleting the timetable slot by hand, losing history and giving students no signal.

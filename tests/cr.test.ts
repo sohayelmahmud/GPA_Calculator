@@ -91,6 +91,7 @@ import {
     exceptionCoversDate,
     isHeroEligible,
     parseClassExceptionFields,
+    selectBulkSlots,
     type ClassException,
 } from '../src/shared/classExceptions.ts';
 
@@ -187,4 +188,46 @@ test('parseClassExceptionFields validates type, range, permanent, link', () => {
     assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', endDate: '2026-12-23' }), null);
     assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', link: 'meet.example' }), null);
     assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', link: 'https://meet.example/x' })?.link, 'https://meet.example/x');
+});
+
+test('whole-day bulk selects every regular class that weekday only', () => {
+    const slots = [
+        { id: 'a', day: 'Thu', start: '13:00', end: '14:30', type: 'Lecture' },
+        { id: 'b', day: 'Thu', start: '14:30', end: '16:00', type: 'Lecture' },
+        { id: 'c', day: 'Thu', start: '16:00', end: '17:30', type: 'Lab' },
+        { id: 'd', day: 'Fri', start: '08:30', end: '10:00', type: 'Lecture' },
+        { id: 'e', day: '', start: '', end: '', type: 'Hybrid' },
+        { id: 'f', day: 'Thu', start: '18:00', end: '19:00', type: 'Hybrid' },
+    ];
+    // 2026-12-24 is a Thursday.
+    assert.deepEqual(selectBulkSlots(slots, 'whole-day', '2026-12-24').map((x) => x.id), ['a', 'b', 'c']);
+    assert.deepEqual(selectBulkSlots(slots, 'whole-day', '2026-12-25').map((x) => x.id), ['d']);
+});
+
+test('classes-off bulk selects every dated class; range/permanent hide forward only', () => {
+    const slots = [
+        { id: 'a', day: 'Thu', start: '13:00', end: '14:30', type: 'Lecture' },
+        { id: 'd', day: 'Fri', start: '08:30', end: '10:00', type: 'Lecture' },
+        { id: 'e', day: '', start: '', end: '', type: 'Hybrid' },
+    ];
+    assert.deepEqual(selectBulkSlots(slots, 'classes-off', '2026-12-24').map((x) => x.id), ['a', 'd']);
+    const ranged = [exception({ type: 'off', scope: 'classes-off', groupId: 'g1', startDate: '2026-12-24', endDate: '2027-01-07' })];
+    assert.equal(applyClassExceptions([dsSlot], ranged, '2026-12-17').length, 1);
+    assert.equal(applyClassExceptions([dsSlot], ranged, '2026-12-31').length, 0);
+    assert.equal(applyClassExceptions([dsSlot], ranged, '2027-01-14').length, 1);
+    const permanent = [exception({ type: 'off', scope: 'classes-off', groupId: 'g1', permanent: true, endDate: null })];
+    assert.equal(applyClassExceptions([dsSlot], permanent, '2026-12-17').length, 1);
+    assert.equal(applyClassExceptions([dsSlot], permanent, '2027-06-01').length, 0);
+});
+
+test('whole-day online bulk keeps every class time, room Online', () => {
+    const list = [
+        exception({ id: 'w1', type: 'online', scope: 'whole-day', groupId: 'g2' }),
+        exception({ id: 'w2', type: 'online', scope: 'whole-day', groupId: 'g2', slotId: 'slot-oop', courseCode: 'CSC241', day: 'Thu', start: '08:30', end: '10:00' }),
+    ];
+    const oopThu = { ...oopSlot, day_of_week: 'Thu' };
+    const applied = applyClassExceptions([dsSlot, oopThu], list, '2026-12-24');
+    assert.deepEqual(applied.map((x) => [x.classStatus, x.room, x.start_time]),
+        [['online', 'Online', '16:00'], ['online', 'Online', '08:30']]);
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-31')[0].classStatus, undefined);
 });

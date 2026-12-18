@@ -800,6 +800,8 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
                 permanent: Number(row.permanent ?? 0) === 1,
                 note: row.note ?? '',
                 link: row.link ?? '',
+                groupId: row.group_id ?? '',
+                scope: row.scope ?? 'single',
             }));
     }
 

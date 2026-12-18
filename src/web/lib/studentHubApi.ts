@@ -402,6 +402,8 @@ export function normalizeClassExceptions(list: unknown): ClassException[] {
       permanent: e?.permanent === true,
       note: String(e?.note ?? ''),
       link: String(e?.link ?? ''),
+      groupId: String(e?.groupId ?? ''),
+      scope: e?.scope === 'whole-day' || e?.scope === 'classes-off' ? e.scope : 'single',
     }));
 }
 
@@ -1222,3 +1224,23 @@ export const updateCrClassException = (id: string, input: ClassExceptionInput) =
   crRequest<{ ok: boolean }>(`/api/studenthub/cr/class-exceptions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save class change');
 export const deleteCrClassException = (id: string) =>
   crRequest<{ ok: boolean }>(`/api/studenthub/cr/class-exceptions/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Unable to delete class change');
+
+export interface BulkClassExceptionInput {
+  program: string; semester: number; section: string | null;
+  scope: 'whole-day' | 'classes-off';
+  type: 'cancelled' | 'online' | 'off';
+  startDate: string; endDate: string | null; permanent: boolean;
+  note: string; link: string;
+}
+export const createCrBulkClassException = (input: BulkClassExceptionInput) =>
+  crRequest<{ ok: boolean; groupId: string; created: number; skipped: number }>(
+    '/api/studenthub/cr/class-exceptions/bulk',
+    { method: 'POST', body: JSON.stringify(input) },
+    'Unable to save class change',
+  );
+export const deleteCrBulkClassException = (groupId: string) =>
+  crRequest<{ ok: boolean; deleted: number }>(
+    `/api/studenthub/cr/class-exceptions/bulk/${encodeURIComponent(groupId)}`,
+    { method: 'DELETE' },
+    'Unable to delete class change',
+  );

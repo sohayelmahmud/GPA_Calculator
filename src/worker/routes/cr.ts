@@ -3,7 +3,7 @@ import type { AppContext } from '../types';
 import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
-import { parseClassExceptionFields } from '../../shared/classExceptions.ts';
+import { parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -398,16 +398,11 @@ crRoutes.post('/api/studenthub/cr/apply', async (c) => {
     return c.json({ ok: true, section: sectionShort(target) }, 201);
 });
 
-crRoutes.get('/api/studenthub/cr/slots', async (c) => {
-    const user = c.get('user');
-    if (!user) return c.json({ error: 'Unauthorized' }, 401);
-    const target = parseTarget({
-        program: c.req.query('program'),
-        semester: c.req.query('semester'),
-        section: c.req.query('section'),
-    });
-    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
-    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+// Section slots exactly as the CR timetable page lists them
+// (imported-term rows first, legacy duplicates dropped). Bulk
+// class changes reuse this so a whole-day mark touches the same
+// classes the CR sees.
+async function loadSectionSlots(c: any, target: Target) {
     const canon = canonSection(target.section, target.semester);
     const variants = [...new Set([target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean))] as string[];
     const marks = variants.map(() => '?').join(',');
@@ -503,11 +498,22 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
         const index = DAYS.indexOf(d as (typeof DAYS)[number]);
         return index === -1 ? DAYS.length : index;
     };
-    return c.json({
-        slots: [...slots.values()].sort(
-            (a, b) => dayOrder(a.day) - dayOrder(b.day) || a.start.localeCompare(b.start),
-        ),
+    return [...slots.values()].sort(
+        (a, b) => dayOrder(a.day) - dayOrder(b.day) || a.start.localeCompare(b.start),
+    );
+}
+
+crRoutes.get('/api/studenthub/cr/slots', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const target = parseTarget({
+        program: c.req.query('program'),
+        semester: c.req.query('semester'),
+        section: c.req.query('section'),
     });
+    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    return c.json({ slots: await loadSectionSlots(c, target) });
 });
 
 crRoutes.post('/api/studenthub/cr/slots', async (c) => {
@@ -1011,6 +1017,8 @@ function classExceptionRow(row: any) {
         permanent: Number(row.permanent ?? 0) === 1,
         note: row.note ?? '',
         link: row.link ?? '',
+        groupId: row.group_id ?? '',
+        scope: row.scope ?? 'single',
     };
 }
 
@@ -1057,6 +1065,105 @@ crRoutes.get('/api/studenthub/cr/class-exceptions', async (c) => {
         .filter((row) => canonSection(row.section, target.semester) === canon)
         .map(classExceptionRow);
     return c.json({ classExceptions });
+});
+
+
+// Bulk class changes: whole day (every regular class on one date
+// cancelled / online / off) and classes-off period (every dated
+// class in the section off for a From-Until range or permanent).
+// Stored as one class_exceptions row per affected slot sharing a
+// group id — display, hero-skip, offline cache and per-class
+// removal all reuse the single-class logic, and the group can be
+// removed in one tap. Exact duplicates (same slot, type and dates)
+// are skipped instead of stacking.
+crRoutes.post('/api/studenthub/cr/class-exceptions/bulk', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const body = await c.req.json().catch(() => ({}));
+    const target = parseTarget(body);
+    const scope = body?.scope === 'whole-day' || body?.scope === 'classes-off' ? body.scope : null;
+    // Classes-off period is always type off; whole day takes the
+    // segmented type and is a single date (end = start).
+    const fields = parseClassExceptionFields(scope === 'classes-off'
+        ? { ...body, type: 'off' }
+        : { ...body, endDate: body?.startDate, permanent: false });
+    if (!target || !scope || !fields) {
+        return c.json({ error: 'Pick whole day or classes off, a type and valid dates.' }, 400);
+    }
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    await ensureCrTables(c.env.gpa_db);
+    const slots = selectBulkSlots(await loadSectionSlots(c, target), scope, fields.startDate);
+    if (!slots.length) {
+        return c.json({ error: scope === 'whole-day'
+            ? 'No regular classes on that date for this section.'
+            : 'No dated classes for this section.' }, 400);
+    }
+    const canon = canonSection(target.section, target.semester);
+    const existingRows = await c.env.gpa_db
+        .prepare('SELECT * FROM class_exceptions WHERE UPPER(program) = ? AND semester = ?')
+        .bind(target.program, target.semester)
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    const existing = (existingRows.results as any[])
+        .filter((row) => canonSection(row.section, target.semester) === canon);
+    const isDuplicate = (slot: any) => existing.some((row) =>
+        (String(row.slot_id) === slot.id
+            || (String(row.course_code).toUpperCase() === slot.courseCode.toUpperCase()
+                && String(row.day).slice(0, 3) === slot.day
+                && String(row.start_time) === slot.start
+                && String(row.end_time) === slot.end))
+        && String(row.type) === fields.type
+        && String(row.start_date) === fields.startDate
+        && (row.end_date ?? null) === fields.endDate
+        && (Number(row.permanent ?? 0) === 1) === fields.permanent);
+    const fresh = slots.filter((slot) => !isDuplicate(slot));
+    const groupId = crypto.randomUUID();
+    const now = new Date().toISOString();
+    if (fresh.length) {
+        await c.env.gpa_db.batch(fresh.map((slot) => c.env.gpa_db
+            .prepare(
+                `INSERT INTO class_exceptions
+                 (id, program, semester, section, slot_id, course_code, day, start_time, end_time,
+                  type, start_date, end_date, permanent, note, link, group_id, scope, created_by, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+                crypto.randomUUID(), target.program, target.semester, canon,
+                slot.id, slot.courseCode, slot.day, slot.start, slot.end,
+                fields.type, fields.startDate, fields.endDate,
+                fields.permanent ? 1 : 0, fields.note,
+                fields.type === 'online' ? fields.link : '',
+                groupId, scope, user.id, now,
+            )));
+    }
+    return c.json({
+        ok: true, groupId: fresh.length ? groupId : '',
+        created: fresh.length, skipped: slots.length - fresh.length,
+    }, 201);
+});
+
+crRoutes.delete('/api/studenthub/cr/class-exceptions/bulk/:groupId', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const groupId = c.req.param('groupId');
+    await ensureCrTables(c.env.gpa_db);
+    const row = await c.env.gpa_db
+        .prepare('SELECT * FROM class_exceptions WHERE group_id = ? LIMIT 1')
+        .bind(groupId)
+        .first()
+        .catch(() => null);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    const target = {
+        program: String(row.program).toUpperCase(),
+        semester: Number(row.semester),
+        section: row.section ?? null,
+    } as Target;
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    const result = await c.env.gpa_db
+        .prepare('DELETE FROM class_exceptions WHERE group_id = ?')
+        .bind(groupId)
+        .run();
+    return c.json({ ok: true, deleted: Number(result?.meta?.changes ?? 0) });
 });
 
 crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {

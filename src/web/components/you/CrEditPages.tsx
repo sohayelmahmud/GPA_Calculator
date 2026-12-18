@@ -12,7 +12,9 @@ import {
   updateStudentHubTaskTag,
   createCrMakeup,
   createCrSlot,
+  createCrBulkClassException,
   createCrClassException,
+  deleteCrBulkClassException,
   deleteCrClassException,
   fetchCrClassExceptions,
   updateCrClassException,
@@ -234,6 +236,16 @@ interface MakeupDraft {
   note: string;
 }
 
+interface BulkChangeDraft {
+  scope: 'whole-day' | 'classes-off';
+  type: 'cancelled' | 'online' | 'off';
+  startDate: string;
+  endDate: string;
+  permanent: boolean;
+  note: string;
+  link: string;
+}
+
 interface ClassChangeDraft {
   id: string | null;
   type: 'cancelled' | 'online' | 'off';
@@ -269,6 +281,8 @@ export function CrTimetablePage(props: PageProps) {
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<SlotDraft | null>(null);
   const [change, setChange] = useState<ClassChangeDraft | null>(null);
+  const [bulk, setBulk] = useState<BulkChangeDraft | null>(null);
+  const [bulkResult, setBulkResult] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
   const draftHybrid = draft?.type === 'Hybrid';
@@ -290,7 +304,7 @@ export function CrTimetablePage(props: PageProps) {
       setLoading(false);
     }
   };
-  useEffect(() => { void load(); setDraft(null); setChange(null); }, [targetKey]);
+  useEffect(() => { void load(); setDraft(null); setChange(null); setBulk(null); setBulkResult(''); }, [targetKey]);
 
   const save = async () => {
     if (!target || !draft) return;
@@ -412,6 +426,77 @@ export function CrTimetablePage(props: PageProps) {
     if (!(await confirmDialog(`Remove this ${CLASS_CHANGE_LABELS[exception.type].toLowerCase()} change?`, { title: 'Remove class change', confirmLabel: 'Remove', danger: true }))) return;
     try {
       await deleteCrClassException(exception.id);
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete class change');
+    }
+  };
+
+  // Bulk marks: whole day, or classes off for a period. Same form
+  // shape as the per-class change above (segmented type, From/Until,
+  // permanent toggle, note/link, Save placement) — design constant.
+  const openBulk = () => {
+    const today = localDateString(new Date());
+    setError('');
+    setBulkResult('');
+    setBulk({ scope: 'whole-day', type: 'cancelled', startDate: today, endDate: today, permanent: false, note: '', link: '' });
+  };
+
+  const saveBulk = async () => {
+    if (!target || !bulk) return;
+    if (!bulk.startDate || (bulk.scope === 'classes-off' && !bulk.permanent
+      && (!bulk.endDate || bulk.endDate < bulk.startDate))) {
+      setError('Pick a valid date range for the class change.');
+      return;
+    }
+    if (bulk.link.trim() && !/^https?:\/\/\S+$/.test(bulk.link.trim())) {
+      setError('Online link must start with http:// or https://');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const result = await createCrBulkClassException({
+        program: target.program,
+        semester: target.semester,
+        section: target.section,
+        scope: bulk.scope,
+        type: bulk.scope === 'classes-off' ? 'off' : bulk.type,
+        startDate: bulk.startDate,
+        endDate: bulk.scope === 'whole-day' ? bulk.startDate
+          : bulk.permanent ? null : bulk.endDate,
+        permanent: bulk.scope === 'classes-off' && bulk.permanent,
+        note: bulk.note.trim(),
+        link: bulk.scope === 'whole-day' && bulk.type === 'online' ? bulk.link.trim() : '',
+      });
+      setBulk(null);
+      setBulkResult(result.created
+        ? `Marked ${result.created} class${result.created === 1 ? '' : 'es'}${result.skipped ? `, ${result.skipped} already marked` : ''}.`
+        : 'Already marked — nothing new added.');
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save class change');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const bulkGroups = (() => {
+    const groups = new Map<string, ClassException[]>();
+    for (const exception of exceptions) {
+      if (!exception.groupId) continue;
+      groups.set(exception.groupId, [...(groups.get(exception.groupId) ?? []), exception]);
+    }
+    return [...groups.entries()].map(([groupId, rows]) => ({ groupId, rows, first: rows[0] }));
+  })();
+
+  const removeBulk = async (groupId: string, label: string) => {
+    if (!(await confirmDialog(`Remove this ${label.toLowerCase()} mark for all its classes?`, { title: 'Remove class change', confirmLabel: 'Remove', danger: true }))) return;
+    try {
+      await deleteCrBulkClassException(groupId);
+      setBulkResult('');
       await load();
       props.onChanged();
     } catch (deleteError) {
@@ -619,6 +704,147 @@ export function CrTimetablePage(props: PageProps) {
         </FormPopup>
       )}
 
+
+      {bulk && target && (
+        <FormPopup title="Mark day / classes" error={error} onClose={() => setBulk(null)}>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Mark scope">
+              {([
+                ['whole-day', 'Whole day'],
+                ['classes-off', 'Classes off'],
+              ] as Array<[BulkChangeDraft['scope'], string]>).map(([scope, label]) => (
+                <button
+                  key={scope}
+                  type="button"
+                  aria-pressed={bulk.scope === scope}
+                  onClick={() => setBulk({
+                    ...bulk, scope,
+                    type: scope === 'classes-off' ? 'off' : bulk.type === 'off' ? 'cancelled' : bulk.type,
+                    permanent: scope === 'classes-off' ? bulk.permanent : false,
+                    endDate: scope === 'whole-day' ? bulk.startDate : bulk.endDate < bulk.startDate ? bulk.startDate : bulk.endDate,
+                  })}
+                  className={`rounded-xl border px-2 py-2.5 text-xs font-bold ${bulk.scope === scope
+                    ? 'border-[#16336d] bg-[#16336d] text-white'
+                    : 'border-[#e1e4df] bg-white text-[#172235]'}`}
+                  style={{ minHeight: 0 }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="Class change type">
+              {(Object.keys(CLASS_CHANGE_LABELS) as Array<BulkChangeDraft['type']>).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={bulk.type === type}
+                  disabled={bulk.scope === 'classes-off' && type !== 'off'}
+                  onClick={() => setBulk({ ...bulk, type, permanent: type === 'off' ? bulk.permanent : false })}
+                  className={`rounded-xl border px-2 py-2.5 text-xs font-bold disabled:opacity-40 ${bulk.type === type
+                    ? 'border-[#16336d] bg-[#16336d] text-white'
+                    : 'border-[#e1e4df] bg-white text-[#172235]'}`}
+                  style={{ minHeight: 0 }}
+                >
+                  {CLASS_CHANGE_LABELS[type]}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-[#667085]">
+              {bulk.scope === 'classes-off'
+                ? 'Every dated class in the section hides for this period. Earlier classes stay in history.'
+                : bulk.type === 'cancelled'
+                  ? 'Every regular class that date is cancelled. No replacement date needed; add makeups separately.'
+                  : bulk.type === 'online'
+                    ? 'Every regular class that date keeps its time — room becomes Online.'
+                    : 'Every regular class that date hides. Earlier classes stay in history.'}
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                From
+                <input type="date" value={bulk.startDate} onChange={(event) => setBulk({ ...bulk, startDate: event.target.value, endDate: bulk.scope === 'whole-day' || bulk.endDate < event.target.value ? event.target.value : bulk.endDate })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <label className={labelClass}>
+                Until
+                <input type="date" value={bulk.endDate} disabled={bulk.permanent || bulk.scope === 'whole-day'} onChange={(event) => setBulk({ ...bulk, endDate: event.target.value })} className={`${inputClass} mt-1.5 disabled:opacity-50`} />
+              </label>
+            </div>
+            {bulk.scope === 'classes-off' && (
+              <button
+                type="button"
+                aria-pressed={bulk.permanent}
+                onClick={() => setBulk({ ...bulk, permanent: !bulk.permanent })}
+                className="mt-2 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-left"
+                style={{ minHeight: 0 }}
+              >
+                <span className="text-xs font-semibold text-[#172235]">Permanent (till semester end)</span>
+                <span className={`flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 ${bulk.permanent ? 'justify-end bg-[#16336d]' : 'justify-start bg-[#d7dce5]'}`}>
+                  <span className="h-5 w-5 rounded-full bg-white shadow" />
+                </span>
+              </button>
+            )}
+            <label className={`${labelClass} mt-2`}>
+              Note (optional)
+              <input value={bulk.note} onChange={(event) => setBulk({ ...bulk, note: event.target.value })} placeholder={bulk.scope === 'classes-off' ? 'e.g. Semester break' : 'e.g. University closed'} className={`${inputClass} mt-1.5`} />
+            </label>
+            {bulk.scope === 'whole-day' && bulk.type === 'online' && (
+              <label className={`${labelClass} mt-2`}>
+                Online link (optional)
+                <input value={bulk.link} onChange={(event) => setBulk({ ...bulk, link: event.target.value })} placeholder="https://…" inputMode="url" className={`${inputClass} mt-1.5`} />
+              </label>
+            )}
+            <div className="mt-3 flex gap-4">
+              <button type="button" disabled={saving} onClick={() => void saveBulk()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {saving ? 'Saving…' : 'Add change'}
+              </button>
+              <button type="button" onClick={() => setBulk(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            </div>
+        </FormPopup>
+      )}
+
+      {target && !draft && !bulk && (
+        <button
+          type="button"
+          onClick={openBulk}
+          className="mt-3 flex w-full items-center justify-between rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 text-left"
+          style={{ minHeight: 0 }}
+        >
+          <span>
+            <span className="block text-xs font-bold text-[#172235]">Mark day / classes</span>
+            <span className="mt-0.5 block text-[11px] text-[#667085]">Whole day cancelled, online or off — or classes off for a period</span>
+          </span>
+          <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
+        </button>
+      )}
+      {bulkResult && !bulk && (
+        <p className="mt-2 rounded-md bg-[#e8edf7] px-3 py-2.5 text-xs font-semibold text-[#16336d]">{bulkResult}</p>
+      )}
+      {bulkGroups.length > 0 && !bulk && (
+        <div className="mt-2 space-y-1.5">
+          {bulkGroups.map(({ groupId, rows, first }) => {
+            const label = first.scope === 'classes-off' ? 'Classes off' : `Whole day · ${CLASS_CHANGE_LABELS[first.type]}`;
+            return (
+              <div key={groupId} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-semibold text-[#172235]">
+                    {label} · {first.startDate}
+                    {first.permanent ? ' · Permanent' : first.endDate && first.endDate !== first.startDate ? ` – ${first.endDate}` : ''}
+                    {` · ${rows.length} class${rows.length === 1 ? '' : 'es'}`}
+                  </span>
+                  {first.note && <span className="block truncate text-[11px] text-[#667085]">{first.note}</span>}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Remove ${label} mark`}
+                  onClick={() => void removeBulk(groupId, label)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+                  style={{ minHeight: 0, minWidth: 0 }}
+                >
+                  <Icon name="close" className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {target && !draft && (
         <AddFab label="Add class" onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })} />
       )}

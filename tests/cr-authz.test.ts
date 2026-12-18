@@ -32,6 +32,8 @@ function fakeDb() {
     exceptions: [
       { id: 'ex-a', program: 'BCS', semester: 2, section: '2A', slot_id: 'slot-a', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-21', end_date: '2026-12-21', permanent: 0, note: '', link: '' },
       { id: 'ex-b', program: 'BCS', semester: 2, section: '2B', slot_id: 'slot-b', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-21', end_date: '2026-12-21', permanent: 0, note: '', link: '' },
+      { id: 'ex-ga', program: 'BCS', semester: 2, section: '2A', slot_id: 'slot-a', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-28', end_date: '2026-12-28', permanent: 0, note: '', link: '', group_id: 'grp-a', scope: 'whole-day' },
+      { id: 'ex-gb', program: 'BCS', semester: 2, section: '2B', slot_id: 'slot-b', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-28', end_date: '2026-12-28', permanent: 0, note: '', link: '', group_id: 'grp-b', scope: 'whole-day' },
     ] as any[],
     nextTaskId: 100,
   };
@@ -47,13 +49,21 @@ function fakeDb() {
       if (sql.includes('FROM routine_slots')) return state.slots[0] ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM makeup_classes WHERE id')) return state.makeups.find((m) => m.id === args[0]) ?? null;
+      if (sql.includes('FROM class_exceptions WHERE group_id')) return state.exceptions.find((e) => e.group_id === args[0]) ?? null;
       if (sql.includes('FROM class_exceptions WHERE id')) return state.exceptions.find((e) => e.id === args[0]) ?? null;
       return null;
     },
     all: async () => {
-      if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }] };
+      if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }, { name: 'group_id' }, { name: 'scope' }] };
       if (sql.includes('FROM cr_permissions')) {
         return { results: state.crs.filter((r) => r.user_id === args[0] || (r.email && r.email.toLowerCase() === String(args[1]).toLowerCase())) };
+      }
+      if (sql.includes('FROM routine_slots')) {
+        return { results: state.slots.filter((r) => r.program === args[0] && r.semester === args[1]
+          && args.slice(2).includes(r.section)) };
+      }
+      if (sql.includes('FROM class_exceptions')) {
+        return { results: state.exceptions.filter((r) => r.program === args[0] && r.semester === args[1]) };
       }
       return { results: [] };
     },
@@ -90,9 +100,13 @@ function fakeDb() {
       } else if (sql.startsWith('DELETE FROM makeup_classes')) {
         state.makeups = state.makeups.filter((x) => x.id !== args[0]);
       } else if (sql.startsWith('INSERT INTO class_exceptions')) {
-        state.exceptions.push({ id: args[0], program: args[1], semester: args[2], section: args[3], slot_id: args[4], course_code: args[5], type: args[9] });
+        state.exceptions.push({ id: args[0], program: args[1], semester: args[2], section: args[3], slot_id: args[4], course_code: args[5], day: args[6], start_time: args[7], end_time: args[8], type: args[9], start_date: args[10], end_date: args[11], permanent: args[12], note: args[13], link: args[14], group_id: args[15], scope: args[16] });
       } else if (sql.startsWith('UPDATE class_exceptions')) {
         const e = state.exceptions.find((x) => x.id === args[args.length - 1]); if (e) e.section = args[2]; else changes = 0;
+      } else if (sql.startsWith('DELETE FROM class_exceptions WHERE group_id')) {
+        const before = state.exceptions.length;
+        state.exceptions = state.exceptions.filter((x) => x.group_id !== args[0]);
+        changes = before - state.exceptions.length;
       } else if (sql.startsWith('DELETE FROM class_exceptions')) {
         state.exceptions = state.exceptions.filter((x) => x.id !== args[0] && x.slot_id !== args[0]);
       }
@@ -196,6 +210,20 @@ const ops: Array<{ name: string; ok: number; run: (app: any, db: any, section: s
       { ...target(s), slotId: `slot-${s === '2A' ? 'a' : 'b'}`, courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'off', startDate: '2026-12-21', permanent: true, note: '', link: '' }),
   },
   {
+    name: 'whole-day bulk create', ok: 201,
+    run: (app, db, s) => req(app, db, 'POST', '/api/studenthub/cr/class-exceptions/bulk',
+      { ...target(s), scope: 'whole-day', type: 'cancelled', startDate: '2026-12-21', note: 'Closed', link: '' }),
+  },
+  {
+    name: 'classes-off bulk create', ok: 201,
+    run: (app, db, s) => req(app, db, 'POST', '/api/studenthub/cr/class-exceptions/bulk',
+      { ...target(s), scope: 'classes-off', type: 'off', startDate: '2027-01-20', endDate: '2027-02-01', permanent: false, note: 'Break', link: '' }),
+  },
+  {
+    name: 'bulk group delete', ok: 200,
+    run: (app, db, s) => req(app, db, 'DELETE', `/api/studenthub/cr/class-exceptions/bulk/grp-${s === '2A' ? 'a' : 'b'}`),
+  },
+  {
     name: 'class change delete', ok: 200,
     run: (app, db, s) => req(app, db, 'DELETE', `/api/studenthub/cr/class-exceptions/ex-${s === '2A' ? 'a' : 'b'}`),
   },
@@ -256,4 +284,20 @@ test('moving own deadline/slot/makeup into another section is 403', async () => 
   const exception = await req(appFor(cr), e.db, 'PUT', '/api/studenthub/cr/class-exceptions/ex-b',
     { ...target('2A'), slotId: 'slot-b', courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'cancelled', startDate: '2026-12-21', endDate: '2026-12-21', note: '', link: '' });
   assert.equal(exception.status, 403, await exception.text());
+});
+
+test('bulk whole-day dedupes exact marks and reports created/skipped', async () => {
+  const { db, state } = fakeDb();
+  const body = { ...target('2B'), scope: 'whole-day', type: 'online', startDate: '2026-12-21', note: '', link: '' };
+  const first = await req(appFor(cr), db, 'POST', '/api/studenthub/cr/class-exceptions/bulk', body);
+  assert.equal(first.status, 201, await first.clone().text());
+  const firstJson: any = await first.json();
+  assert.equal(firstJson.created, 1);
+  assert.equal(firstJson.skipped, 0);
+  assert.ok(firstJson.groupId);
+  const second = await req(appFor(cr), db, 'POST', '/api/studenthub/cr/class-exceptions/bulk', body);
+  const secondJson: any = await second.json();
+  assert.equal(secondJson.created, 0);
+  assert.equal(secondJson.skipped, 1);
+  assert.equal(state.exceptions.filter((e) => e.group_id === firstJson.groupId).length, 1);
 });

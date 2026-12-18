@@ -58,6 +58,8 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                     permanent INTEGER NOT NULL DEFAULT 0,
                     note TEXT,
                     link TEXT,
+                    group_id TEXT,
+                    scope TEXT,
                     created_by TEXT,
                     created_at TEXT
                 )`,
@@ -82,6 +84,14 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
         const cols = await db.prepare('PRAGMA table_info(cr_applications)').all<any>();
         if (!cols.results.some((r: any) => r.name === 'screenshots')) {
             await db.prepare('ALTER TABLE cr_applications ADD COLUMN screenshots TEXT').run();
+        }
+        // Bulk class-change group, added later.
+        const exceptionCols = await db.prepare('PRAGMA table_info(class_exceptions)').all<any>();
+        if (!exceptionCols.results.some((r: any) => r.name === 'group_id')) {
+            await db.prepare('ALTER TABLE class_exceptions ADD COLUMN group_id TEXT').run();
+        }
+        if (!exceptionCols.results.some((r: any) => r.name === 'scope')) {
+            await db.prepare('ALTER TABLE class_exceptions ADD COLUMN scope TEXT').run();
         }
         // Makeup type/note, added later.
         const makeupCols = await db.prepare('PRAGMA table_info(makeup_classes)').all<any>();

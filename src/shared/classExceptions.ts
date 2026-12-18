@@ -30,6 +30,11 @@ export interface ClassException {
     permanent: boolean;
     note: string;
     link: string;
+    // Bulk marks (whole day / classes-off period) create one row
+    // per affected slot sharing a group id, so the whole mark can
+    // be listed and removed together. Single marks have no group.
+    groupId?: string;
+    scope?: 'single' | 'whole-day' | 'classes-off';
 }
 
 export interface ExceptionSlotLike {
@@ -165,4 +170,34 @@ export function parseClassExceptionFields(body: any): {
     const link = typeof body?.link === 'string' ? body.link.trim().slice(0, 500) : '';
     if (link && !/^https?:\/\/\S+$/.test(link)) return null;
     return { type, startDate, endDate, permanent, note, link };
+}
+
+export type BulkClassChangeScope = 'whole-day' | 'classes-off';
+
+export interface BulkSlotLike {
+    day: string;
+    start: string;
+    end: string;
+    type: string;
+}
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Which weekly slots a bulk mark touches. Whole day: every regular
+// class on that date's weekday (hybrid/no-day slots have no dated
+// occurrence, so they are left out). Classes-off period: every
+// dated class in the section; the exception's own date range or
+// permanent flag decides which dates hide, past stays history.
+export function selectBulkSlots<T extends BulkSlotLike>(
+    slots: T[],
+    scope: BulkClassChangeScope,
+    startDate: string,
+): T[] {
+    const dated = slots.filter((slot) =>
+        slot.type !== 'Hybrid' && slot.day && slot.start && slot.end && slot.end > slot.start);
+    if (scope === 'classes-off') return dated;
+    const parsed = new Date(`${startDate}T12:00:00Z`);
+    if (Number.isNaN(parsed.getTime())) return [];
+    const weekday = WEEKDAY_NAMES[parsed.getUTCDay()];
+    return dated.filter((slot) => slot.day.slice(0, 3) === weekday);
 }
