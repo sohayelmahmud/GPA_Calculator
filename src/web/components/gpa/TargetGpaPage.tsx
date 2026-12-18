@@ -1,0 +1,225 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { AppData } from '@shared/types';
+import { pruneTargetGpa, type TargetGpaPreference } from '@shared/preferences';
+import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget } from '@shared/targetGpa';
+import { classifySemesters } from '@shared/semesterCompletion';
+import { Card, Icon } from '@/components/shared';
+import {
+  fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId, loadTargetGpa,
+  saveTargetGpa, syncTargetGpa,
+} from '@/lib/studentHubApi';
+
+const EMPTY: TargetGpaPreference = { cgpa: null, semesterId: null, courseTargets: {} };
+const fmt = (value: number | null | undefined, digits = 2) => value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits);
+
+function SimplePicker({ label, value, options, onChange }: {
+  label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.value === value);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
+  return (
+    <span className="relative block">
+      <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 py-2 text-sm font-bold text-[#172235]">
+        <span className="truncate">{selected?.label ?? 'No target'}</span>
+        <span className="flex shrink-0 flex-col items-center leading-none text-[#98a2b3]">
+          <Icon name="chevron" className="h-3 w-3 -rotate-90" />
+          <Icon name="chevron" className="h-3 w-3 rotate-90" />
+        </span>
+      </button>
+      {open && <>
+        <button type="button" aria-label="Close picker" onClick={() => setOpen(false)} className="fixed inset-0 z-[59] cursor-default" style={{ minHeight: 0, minWidth: 0 }} />
+        <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block max-h-64 w-44 overflow-y-auto rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+          {options.map((option) => (
+            <button key={option.value || 'none'} type="button" role="option" aria-selected={option.value === value}
+              onClick={() => { onChange(option.value); setOpen(false); }}
+              className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm ${option.value === value ? 'bg-[#e8eefc] font-extrabold text-[#16336d]' : 'font-semibold text-[#344054]'}`}>
+              {option.label}{option.value === value && <Icon name="check" className="h-4 w-4 shrink-0" />}
+            </button>
+          ))}
+        </span>
+      </>}
+    </span>
+  );
+}
+
+function partLine(part: PartTarget): string {
+  const name = part.part === 'theory' ? 'Theory' : 'Lab';
+  if (part.status === 'secured') return `${name}: already secured for this target.`;
+  if (part.requiredFinalMarks !== null && part.finalMax !== null) {
+    return `${name}: need ${fmt(part.requiredFinalMarks, part.requiredFinalMarks % 1 ? 1 : 0)}/${part.finalMax} in Final (${fmt(part.requiredAvgPercent, 1)}%).`;
+  }
+  if (part.requiredAvgPercent === null) return `${name}: no marks remaining.`;
+  const remaining = part.remainingKinds.map((kind) => kind === 'mid' ? 'Mid' : kind === 'final' ? 'Final' : kind).join(' + ');
+  const scenario = part.scenarioFinalPercent !== null
+    ? ` If Mid is 70%, Final needs ${fmt(Math.max(0, part.scenarioFinalPercent), 1)}%.` : '';
+  return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.${scenario}`;
+}
+
+export default function TargetGpaPage({ data, userId }: { data: AppData; userId: string | null }) {
+  const [pref, setPref] = useState<TargetGpaPreference>(() => loadTargetGpa(userId) ?? EMPTY);
+  const [cgpaText, setCgpaText] = useState(() => pref.cgpa === null ? '' : String(pref.cgpa));
+  const [cgpaError, setCgpaError] = useState('');
+  const syncedForRef = useRef<string | null>(null);
+  const prefRef = useRef(pref);
+  prefRef.current = pref;
+
+  const save = (next: TargetGpaPreference) => {
+    const pruned = pruneTargetGpa(next, data.courses.map((course) => course.id));
+    setPref(pruned);
+    saveTargetGpa(userId, pruned);
+    if (userId) void syncTargetGpa(userId, pruned).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    const local = loadTargetGpa(userId) ?? EMPTY;
+    setPref(local);
+    setCgpaText(local.cgpa === null ? '' : String(local.cgpa));
+    if (!userId || syncedForRef.current === userId) return;
+    syncedForRef.current = userId;
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (hasPendingPreferenceSync(userId, 'targetGpa')) {
+          await syncTargetGpa(userId, loadTargetGpa(userId) ?? EMPTY);
+          return;
+        }
+        const localAtStart = JSON.stringify(loadTargetGpa(userId));
+        const prefs = await fetchPreferences();
+        if (cancelled || JSON.stringify(loadTargetGpa(userId)) !== localAtStart) return;
+        if (prefs && 'targetGpa' in prefs && prefs.targetGpa) {
+          const server = pruneTargetGpa(prefs.targetGpa, data.courses.map((course) => course.id));
+          setPref(server); setCgpaText(server.cgpa === null ? '' : String(server.cgpa)); saveTargetGpa(userId, server);
+        } else if (loadTargetGpa(userId)) {
+          await syncTargetGpa(userId, loadTargetGpa(userId) ?? EMPTY);
+        }
+      } catch { syncedForRef.current = null; }
+    })();
+    return () => { cancelled = true; };
+    // Course ids only prune stale targets; account sync runs once per user.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
+  const { incomplete } = classifySemesters(data.semesters, data.courses, data.marks, data.gradeScale);
+  const activeId = loadActiveSemesterId(userId);
+  const semester = data.semesters.find((s) => s.id === pref.semesterId)
+    ?? data.semesters.find((s) => s.id === activeId)
+    ?? incomplete[0] ?? data.semesters[0] ?? null;
+  const courses = useMemo(() => semester ? data.courses.filter((course) => course.semester_id === semester.id) : [], [data.courses, semester]);
+  const current = currentBeforeSemester(data, semester?.id ?? null);
+  const projection = semester ? projectedTarget(data, semester.id, pref.courseTargets, current.cgpa, current.doneCredits) : null;
+  const required = pref.cgpa !== null && projection
+    ? requiredSgpaForTarget({ targetCgpa: pref.cgpa, currentCgpa: current.cgpa, doneCredits: current.doneCredits, semesterCredits: projection.semesterCredits })
+    : null;
+  const gradeOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return [...data.gradeScale].sort((a, b) => b.min_percent - a.min_percent)
+      .filter((entry) => !seen.has(entry.letter) && seen.add(entry.letter))
+      .map((entry) => ({ value: entry.letter, label: `${entry.letter} · ${fmt(entry.grade_point)}` }));
+  }, [data.gradeScale]);
+
+  if (data.semesters.length === 0 || data.courses.length === 0) {
+    return <Card className="text-center">
+      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="target" /></div>
+      <h2 className="font-semibold text-[#172235]">Add a semester and courses first</h2>
+      <p className="mt-1 text-sm text-[#667085]">Target GPA reads your GPA Calculator courses and marks.</p>
+      <Link to="/gpa" className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open GPA Calculator</Link>
+    </Card>;
+  }
+
+  return (
+    <div className="space-y-3">
+      {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest targets stay on this device. Sign in to sync targets.</p>}
+      <Card>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Current CGPA</p>
+            <p className="mt-1 text-2xl font-extrabold text-[#172235]">{fmt(current.cgpa)}</p>
+            <p className="text-xs text-[#667085]">{current.doneCredits} completed credits</p>
+          </div>
+          <label className="w-32 text-xs font-bold text-[#344054]">Target CGPA
+            <input value={cgpaText} inputMode="decimal" placeholder="3.90" aria-invalid={Boolean(cgpaError)}
+              onChange={(event) => {
+                const text = event.target.value; setCgpaText(text);
+                if (!text.trim()) { setCgpaError(''); save({ ...prefRef.current, cgpa: null }); return; }
+                const value = Number(text);
+                if (!Number.isFinite(value) || value < 0 || value > 4) { setCgpaError('Enter a CGPA from 0.00 to 4.00.'); return; }
+                setCgpaError(''); save({ ...prefRef.current, cgpa: value });
+              }}
+              className={`mt-1 w-full rounded-[10px] border bg-white px-3 py-2 text-base font-bold text-[#172235] ${cgpaError ? 'border-red-500' : 'border-[#d0d5dd]'}`} />
+          </label>
+        </div>
+        {cgpaError && <p className="mt-1 text-right text-xs font-semibold text-red-600">{cgpaError}</p>}
+        {required ? <div className="mt-4 rounded-xl bg-[#f7f8f5] p-3">
+          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Required SGPA this semester</p>
+          <p className="mt-1 text-3xl font-extrabold text-[#16336d]">{fmt(Math.max(0, required.required))}</p>
+          <p className="mt-1 text-sm text-[#344054]">
+            {required.status === 'impossible'
+              ? `Impossible this semester. Max reachable CGPA is ${fmt(required.maxReachableCgpa)}.`
+              : required.status === 'secured'
+                ? 'Already above target — this target is secured.'
+                : required.firstSemester
+                  ? 'First semester — required SGPA equals your target.'
+                  : 'Achievable with the course targets below.'}
+          </p>
+        </div> : <p className="mt-3 text-sm text-[#667085]">Enter a target CGPA to see the SGPA you need.</p>}
+        <div className="mt-3">
+          <p className="mb-1 text-xs font-bold text-[#344054]">Semester</p>
+          <SimplePicker label="Semester" value={semester?.id ?? ''}
+            options={data.semesters.map((item) => ({ value: item.id, label: item.name }))}
+            onChange={(id) => save({ ...prefRef.current, semesterId: id })} />
+        </div>
+      </Card>
+
+      {courses.length === 0 && <Card><p className="text-sm text-[#667085]">No courses in this semester yet. Add them in GPA Calculator.</p></Card>}
+      {courses.map((course) => {
+        const letter = pref.courseTargets[course.id] ?? '';
+        const target = letter ? courseTarget(course, data.marks, data.gradeScale, letter) : null;
+        const chip = target?.status === 'secured' ? 'bg-emerald-100 text-emerald-800'
+          : target?.status === 'impossible' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800';
+        return <Card key={course.id}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-bold text-[#172235]">{course.code ? `${course.code} · ` : ''}{course.name}</h2>
+              <p className="mt-1 text-xs text-[#667085]">{course.credits} credits{target?.currentPercent !== null && target?.currentPercent !== undefined ? ` · now ${fmt(target.currentPercent, 1)}%${target.currentLetter ? ` (${target.currentLetter})` : ''}` : ' · no marks yet'}</p>
+            </div>
+            {target && <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${chip}`}>
+              {target.status === 'secured' ? 'Secured' : target.status === 'impossible' ? 'Impossible' : 'On track'}
+            </span>}
+          </div>
+          <div className="mt-3 flex items-center gap-3">
+            <span className="text-xs font-bold text-[#344054]">Target grade</span>
+            <div className="w-36"><SimplePicker label={`Target grade for ${course.name}`} value={letter}
+              options={[{ value: '', label: 'No target' }, ...gradeOptions]}
+              onChange={(value) => {
+                const courseTargets = { ...prefRef.current.courseTargets };
+                if (value) courseTargets[course.id] = value; else delete courseTargets[course.id];
+                save({ ...prefRef.current, courseTargets });
+              }} /></div>
+          </div>
+          {target && <div className="mt-3 space-y-1 text-sm text-[#344054]">
+            {target.parts.map((part) => <p key={part.part}>{partLine(part)}</p>)}
+            {target.labSchemeMissing && <p className="text-xs font-semibold text-[#667085]">Lab scheme missing — add it in GPA Calculator. Theory only for now.</p>}
+            {target.status === 'impossible' && <p className="font-semibold">Best reachable: {fmt(target.maxReachablePercent, 1)}%{target.maxReachableLetter ? ` (${target.maxReachableLetter})` : ''}.</p>}
+            <p className="text-xs text-[#667085]">Based on entered marks.</p>
+          </div>}
+        </Card>;
+      })}
+
+      {projection && <Card>
+        <h2 className="text-sm font-bold text-[#172235]">If every target is hit</h2>
+        {projection.projectedSgpa !== null ? <>
+          <p className="mt-2 text-sm text-[#344054]">Projected SGPA <b>{fmt(projection.projectedSgpa)}</b> · New CGPA <b>{fmt(projection.projectedCgpa)}</b></p>
+          {required && <p className="mt-1 text-xs text-[#667085]">{projection.projectedSgpa >= required.required ? 'Meets your required SGPA.' : `Below required SGPA by ${fmt(required.required - projection.projectedSgpa)}.`}</p>}
+        </> : <p className="mt-2 text-sm text-[#667085]">Set a target for every course to see the projection ({projection.targetedCredits}/{projection.semesterCredits} credits targeted).</p>}
+      </Card>}
+    </div>
+  );
+}

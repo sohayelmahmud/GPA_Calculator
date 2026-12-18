@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 19 Dec 2026 — Target GPA (branch `terget-gpa`, not deployed)
+
+- Problem: students could calculate current GPA but not the SGPA or final marks needed for a target.
+- Fix: Explore card opens `/target-gpa` (back to Explore). Required SGPA from completed credits + selected semester credits, per-course target grade from the user's grade scale, required average/final marks per theory/lab part, Secured/On track/Impossible states, projected SGPA/CGPA footer. Pure logic in `src/shared/targetGpa.ts` reusing `grade.ts` unchanged. Targets stored as one `targetGpa` key in `user_preferences` (no new table/columns; clean shape for later migration), guest local-only, signed-in cache/sync/offline retry.
+- Tests: `tests/target-gpa.test.ts` (required 3.92, impossible 4.12/max 3.94, OOP 78.7% then 39/50, secured, lab split, custom scale, validation). Suite 252/252, build pass. Phone screenshots light/dark (CSS harness).
+
 ## 18 Dec 2026 — Mark day / classes gold action card (branch `new-feat`, not deployed)
 
 - Problem: the bulk entry card looked like another white class entry, so it was easy to miss above the slot list.

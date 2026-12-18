@@ -19,6 +19,14 @@ export interface UserPreferences {
   taskOrder?: number[];
   /** Tasks page settings (drawer). Partial: defaults fill gaps. */
   taskSettings?: TaskSettings;
+  /** Target GPA choices; clean shape for a later column migration. */
+  targetGpa?: TargetGpaPreference;
+}
+
+export interface TargetGpaPreference {
+  cgpa: number | null;
+  semesterId: string | null;
+  courseTargets: Record<string, string>;
 }
 
 export type TaskSwipeAction = 'none' | 'move' | 'tomorrow' | 'delete';
@@ -133,6 +141,40 @@ export function validateTaskOrder(value: unknown): number[] | null {
   return order;
 }
 
+export function validateTargetGpa(value: unknown): TargetGpaPreference | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  let cgpa: number | null = null;
+  if ('cgpa' in input && input.cgpa !== null) {
+    if (typeof input.cgpa !== 'number' || !Number.isFinite(input.cgpa) || input.cgpa < 0 || input.cgpa > 4) return null;
+    cgpa = input.cgpa;
+  }
+  let semesterId: string | null = null;
+  if ('semesterId' in input && input.semesterId !== null) {
+    const id = validateActiveSemesterId(input.semesterId);
+    if (!id) return null;
+    semesterId = id;
+  }
+  const courseTargets: Record<string, string> = {};
+  if ('courseTargets' in input) {
+    if (!input.courseTargets || typeof input.courseTargets !== 'object' || Array.isArray(input.courseTargets)) return null;
+    const entries = Object.entries(input.courseTargets as Record<string, unknown>);
+    if (entries.length > 30) return null;
+    for (const [courseId, letter] of entries) {
+      const id = courseId.trim();
+      const grade = typeof letter === 'string' ? letter.trim() : '';
+      if (!id || id.length > 100 || !grade || grade.length > 3) return null;
+      courseTargets[id] = grade;
+    }
+  }
+  return { cgpa, semesterId, courseTargets };
+}
+
+export function pruneTargetGpa(value: TargetGpaPreference, courseIds: Iterable<string>): TargetGpaPreference {
+  const allowed = new Set(courseIds);
+  return { ...value, courseTargets: Object.fromEntries(Object.entries(value.courseTargets).filter(([id]) => allowed.has(id))) };
+}
+
 /**
  * Validate an untrusted preferences patch. Known keys must be valid
  * (an invalid known key rejects the whole patch); unknown keys are
@@ -183,6 +225,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!settings) return null;
     prefs.taskSettings = settings;
   }
+  if ('targetGpa' in input) {
+    const targetGpa = validateTargetGpa(input.targetGpa);
+    if (!targetGpa) return null;
+    prefs.targetGpa = targetGpa;
+  }
   return prefs;
 }
 
@@ -211,5 +258,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (taskOrder) prefs.taskOrder = taskOrder;
   const taskSettings = validateTaskSettings(input.taskSettings);
   if (taskSettings) prefs.taskSettings = taskSettings;
+  const targetGpa = validateTargetGpa(input.targetGpa);
+  if (targetGpa) prefs.targetGpa = targetGpa;
   return prefs;
 }
