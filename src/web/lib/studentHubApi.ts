@@ -12,7 +12,8 @@ import type {
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
 import { normalizeNavTabs, validateNavTabs } from '@shared/navTabs';
-import { validatePreferences, type UserPreferences } from '@shared/preferences';
+import { validatePreferences, validateTargetGpa, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
+export type { TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
 export type { TaskQueueOp } from '@shared/offlineQueue';
@@ -175,7 +176,7 @@ export function saveActiveSemesterId(userId: string | null | undefined, id: stri
   } catch { /* storage unavailable */ }
 }
 
-export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId';
+export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa';
 export function hasPendingPreferenceSync(userId: string, key: PreferenceSyncKey): boolean {
   try { return localStorage.getItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`) === 'true'; } catch { return false; }
 }
@@ -213,6 +214,17 @@ export function syncOnboardingSeen(ownerId: string, seen: boolean): Promise<void
     () => loadOnboardingSeen() === seen && loadOnboardingOwner() === ownerId);
 }
 
+const TARGET_GPA_KEY = 'studenthub_target_gpa_v1';
+export function loadTargetGpa(userId?: string | null): TargetGpaPreference | null {
+  try { const raw = localStorage.getItem(`${TARGET_GPA_KEY}_${userId ?? 'guest'}`); return raw ? validateTargetGpa(JSON.parse(raw)) : null; } catch { return null; }
+}
+export function saveTargetGpa(userId: string | null | undefined, value: TargetGpaPreference): void {
+  try { localStorage.setItem(`${TARGET_GPA_KEY}_${userId ?? 'guest'}`, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+export function syncTargetGpa(ownerId: string, value: TargetGpaPreference): Promise<void> {
+  return syncPreferenceKey(ownerId, 'targetGpa', { targetGpa: value },
+    () => JSON.stringify(loadTargetGpa(ownerId)) === JSON.stringify(value));
+}
 export function syncActiveSemesterId(ownerId: string, id: string | null): Promise<void> {
   return syncPreferenceKey(ownerId, 'activeSemesterId', { activeSemesterId: id },
     () => loadActiveSemesterId(ownerId) === id);

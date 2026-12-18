@@ -4,7 +4,7 @@ import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
 import { loadLastStudentHubTab, loadStudentHubTabs } from '@/lib/studentHubApi';
 import { BackButton } from '@/components/shared';
 
-export default function GpaPageLayout({ children }: { children: ReactNode }) {
+export default function GpaPageLayout({ children, title = 'GPA & Marks Calculator', backTab }: { children: ReactNode; title?: string; backTab?: StudentHubTab }) {
   const navigate = useNavigate();
   const selectTab = (tab: StudentHubTab) => {
     navigate('/', { state: { activeTab: tab } });
@@ -15,9 +15,9 @@ export default function GpaPageLayout({ children }: { children: ReactNode }) {
       <div className="mx-auto min-h-screen w-full max-w-md md:max-w-5xl">
         <header className="sticky top-0 z-10 border-b border-[#e7e8e3] bg-[#f3f4f1]/95 px-5 py-2 backdrop-blur sm:px-6">
           <div className="flex items-center gap-2">
-            <BackButton onClick={() => selectTab(loadLastStudentHubTab() ?? 'Today')} aria-label="Back to Student Hub" />
+            <BackButton onClick={() => selectTab(backTab ?? loadLastStudentHubTab() ?? 'Today')} aria-label="Back to Student Hub" />
             <h1 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#172235]">
-              GPA &amp; Marks Calculator
+              {title}
             </h1>
           </div>
         </header>
