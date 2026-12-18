@@ -85,3 +85,106 @@ test('normalizeMakeupType keeps Lecture/Lab/Hybrid, defaults Lecture', () => {
     assert.equal(normalizeMakeupType(undefined), 'Lecture');
     assert.equal(normalizeMakeupType('Seminar'), 'Lecture');
 });
+
+import {
+    applyClassExceptions,
+    exceptionCoversDate,
+    isHeroEligible,
+    parseClassExceptionFields,
+    type ClassException,
+} from '../src/shared/classExceptions.ts';
+
+const dsSlot = {
+    id: 'slot-ds', course_code: 'CSC102', day_of_week: 'Thu',
+    start_time: '16:00', end_time: '17:30', room: '107',
+};
+const oopSlot = {
+    id: 'slot-oop', course_code: 'CSC241', day_of_week: 'Fri',
+    start_time: '08:30', end_time: '10:00', room: 'CL-8',
+};
+const exception = (over: Partial<ClassException>): ClassException => ({
+    id: 'ex-1', program: 'BCS', semester: 2, section: '2B',
+    slotId: 'slot-ds', courseCode: 'CSC102', day: 'Thu',
+    start: '16:00', end: '17:30', type: 'cancelled',
+    startDate: '2026-12-24', endDate: '2026-12-24', permanent: false,
+    note: '', link: '', ...over,
+});
+
+test('cancelled: greyed on its date only, hero skips it, no replacement needed', () => {
+    const list = [exception({})];
+    const onDay = applyClassExceptions([dsSlot, oopSlot], list, '2026-12-24');
+    assert.equal(onDay.length, 2);
+    assert.equal(onDay[0].classStatus, 'cancelled');
+    assert.equal(isHeroEligible(onDay[0]), false);
+    assert.equal(isHeroEligible(onDay[1]), true);
+    const otherDay = applyClassExceptions([dsSlot], list, '2026-12-31');
+    assert.equal(otherDay[0].classStatus, undefined);
+});
+
+test('cancelled date range covers every date inside it', () => {
+    const ranged = exception({ startDate: '2026-12-24', endDate: '2027-01-07' });
+    assert.equal(exceptionCoversDate(ranged, '2026-12-23'), false);
+    assert.equal(exceptionCoversDate(ranged, '2026-12-24'), true);
+    assert.equal(exceptionCoversDate(ranged, '2026-12-31'), true);
+    assert.equal(exceptionCoversDate(ranged, '2027-01-07'), true);
+    assert.equal(exceptionCoversDate(ranged, '2027-01-08'), false);
+});
+
+test('online: same day/time, room becomes Online, note/link carried', () => {
+    const list = [exception({ type: 'online', note: 'Meet link in group', link: 'https://meet.example/x' })];
+    const [slot] = applyClassExceptions([dsSlot], list, '2026-12-24');
+    assert.equal(slot.classStatus, 'online');
+    assert.equal(slot.room, 'Online');
+    assert.equal(slot.start_time, '16:00');
+    assert.equal(slot.end_time, '17:30');
+    assert.equal(slot.exceptionNote, 'Meet link in group');
+    assert.equal(slot.exceptionLink, 'https://meet.example/x');
+    assert.equal(isHeroEligible(slot), true);
+});
+
+test('class off range hides forward, past history stays', () => {
+    const list = [exception({ type: 'off', startDate: '2026-12-24', endDate: '2027-01-07' })];
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-17').length, 1);
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-24').length, 0);
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-31').length, 0);
+    assert.equal(applyClassExceptions([dsSlot], list, '2027-01-14').length, 1);
+});
+
+test('class off permanent hides every date from start, never before', () => {
+    const list = [exception({ type: 'off', permanent: true, endDate: null })];
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-17').length, 1);
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-24').length, 0);
+    assert.equal(applyClassExceptions([dsSlot], list, '2027-06-01').length, 0);
+});
+
+test('exception matches by course/day/time when slot id differs (shared slot)', () => {
+    const list = [exception({ slotId: 'shared-copy-id' })];
+    const [slot] = applyClassExceptions([dsSlot], list, '2026-12-24');
+    assert.equal(slot.classStatus, 'cancelled');
+    const [other] = applyClassExceptions([oopSlot], list, '2026-12-24');
+    assert.equal(other.classStatus, undefined);
+});
+
+test('strongest change wins: off over cancelled over online', () => {
+    const list = [
+        exception({ id: 'a', type: 'online' }),
+        exception({ id: 'b', type: 'cancelled' }),
+    ];
+    assert.equal(applyClassExceptions([dsSlot], list, '2026-12-24')[0].classStatus, 'cancelled');
+    assert.equal(applyClassExceptions([dsSlot], [...list, exception({ id: 'c', type: 'off' })], '2026-12-24').length, 0);
+});
+
+test('parseClassExceptionFields validates type, range, permanent, link', () => {
+    assert.deepEqual(
+        parseClassExceptionFields({ type: 'cancelled', startDate: '2026-12-24' }),
+        { type: 'cancelled', startDate: '2026-12-24', endDate: '2026-12-24', permanent: false, note: '', link: '' },
+    );
+    assert.equal(parseClassExceptionFields({ type: 'off', startDate: '2026-12-24', permanent: true })?.endDate, null);
+    // Permanent is class-off only; cancelled keeps its range.
+    assert.equal(parseClassExceptionFields({ type: 'cancelled', startDate: '2026-12-24', permanent: true })?.permanent, false);
+    assert.equal(parseClassExceptionFields({ type: 'nope', startDate: '2026-12-24' }), null);
+    assert.equal(parseClassExceptionFields({ type: 'online', startDate: '24-12-2026' }), null);
+    assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', endDate: '2026-12-23' }), null);
+    assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', link: 'meet.example' }), null);
+    assert.equal(parseClassExceptionFields({ type: 'online', startDate: '2026-12-24', link: 'https://meet.example/x' })?.link, 'https://meet.example/x');
+});

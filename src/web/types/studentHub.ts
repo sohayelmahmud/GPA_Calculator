@@ -1,4 +1,7 @@
 import type { AuthUser } from '@/pages/Auth';
+import type { ClassException, ClassStatus } from '@shared/classExceptions';
+
+export type { ClassException, ClassStatus };
 
 export type StudentHubTab = 'Today' | 'Timetable' | 'Tasks' | 'Papers' | 'Explore' | 'You';
 export const NULL_SECTION_SELECTION = '__studenthub_null_section__';
@@ -76,6 +79,12 @@ export interface RoutineSlot {
   makeup?: boolean;
   makeupDate?: string;
   makeupNote?: string;
+  // Class change for the date this slot is shown on: cancelled stays
+  // greyed with a tag, online keeps day/time with room "Online".
+  // Class-off slots are removed before display, never tagged.
+  classStatus?: ClassStatus;
+  exceptionNote?: string;
+  exceptionLink?: string;
 }
 
 export interface MakeupClass {
@@ -104,6 +113,7 @@ export interface StudentHubSchedule {
   needsSection?: boolean;
   hasOverrides?: boolean;
   makeupClasses?: MakeupClass[];
+  classExceptions?: ClassException[];
 }
 
 export interface StudentHubAvailability {

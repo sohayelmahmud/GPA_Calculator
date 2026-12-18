@@ -29,6 +29,10 @@ function fakeDb() {
       { id: 'mk-a', program: 'BCS', semester: 2, section: '2A', course_code: 'CSC241', date: '2026-12-20', start_time: '10:00', end_time: '11:30', room: '107', teacher: 'T', type: 'Lecture', note: '' },
       { id: 'mk-b', program: 'BCS', semester: 2, section: '2B', course_code: 'CSC241', date: '2026-12-20', start_time: '10:00', end_time: '11:30', room: '107', teacher: 'T', type: 'Lecture', note: '' },
     ] as any[],
+    exceptions: [
+      { id: 'ex-a', program: 'BCS', semester: 2, section: '2A', slot_id: 'slot-a', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-21', end_date: '2026-12-21', permanent: 0, note: '', link: '' },
+      { id: 'ex-b', program: 'BCS', semester: 2, section: '2B', slot_id: 'slot-b', course_code: 'CSC241', day: 'Mon', start_time: '08:30', end_time: '10:00', type: 'cancelled', start_date: '2026-12-21', end_date: '2026-12-21', permanent: 0, note: '', link: '' },
+    ] as any[],
     nextTaskId: 100,
   };
   const stmt = (sql: string, args: any[] = []): any => ({
@@ -43,6 +47,7 @@ function fakeDb() {
       if (sql.includes('FROM routine_slots')) return state.slots[0] ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
       if (sql.includes('FROM makeup_classes WHERE id')) return state.makeups.find((m) => m.id === args[0]) ?? null;
+      if (sql.includes('FROM class_exceptions WHERE id')) return state.exceptions.find((e) => e.id === args[0]) ?? null;
       return null;
     },
     all: async () => {
@@ -84,6 +89,12 @@ function fakeDb() {
         const m = state.makeups.find((x) => x.id === args[args.length - 1]); if (m) m.section = args[2]; else changes = 0;
       } else if (sql.startsWith('DELETE FROM makeup_classes')) {
         state.makeups = state.makeups.filter((x) => x.id !== args[0]);
+      } else if (sql.startsWith('INSERT INTO class_exceptions')) {
+        state.exceptions.push({ id: args[0], program: args[1], semester: args[2], section: args[3], slot_id: args[4], course_code: args[5], type: args[9] });
+      } else if (sql.startsWith('UPDATE class_exceptions')) {
+        const e = state.exceptions.find((x) => x.id === args[args.length - 1]); if (e) e.section = args[2]; else changes = 0;
+      } else if (sql.startsWith('DELETE FROM class_exceptions')) {
+        state.exceptions = state.exceptions.filter((x) => x.id !== args[0] && x.slot_id !== args[0]);
       }
       return { meta: { last_row_id: state.nextTaskId - 1, changes } };
     },
@@ -174,6 +185,20 @@ const ops: Array<{ name: string; ok: number; run: (app: any, db: any, section: s
     name: 'makeup delete', ok: 200,
     run: (app, db, s) => req(app, db, 'DELETE', `/api/studenthub/cr/makeup/mk-${s === '2A' ? 'a' : 'b'}`),
   },
+  {
+    name: 'class change create', ok: 201,
+    run: (app, db, s) => req(app, db, 'POST', '/api/studenthub/cr/class-exceptions',
+      { ...target(s), slotId: `slot-${s === '2A' ? 'a' : 'b'}`, courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'online', startDate: '2026-12-21', endDate: '2026-12-21', note: '', link: '' }),
+  },
+  {
+    name: 'class change edit', ok: 200,
+    run: (app, db, s) => req(app, db, 'PUT', `/api/studenthub/cr/class-exceptions/ex-${s === '2A' ? 'a' : 'b'}`,
+      { ...target(s), slotId: `slot-${s === '2A' ? 'a' : 'b'}`, courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'off', startDate: '2026-12-21', permanent: true, note: '', link: '' }),
+  },
+  {
+    name: 'class change delete', ok: 200,
+    run: (app, db, s) => req(app, db, 'DELETE', `/api/studenthub/cr/class-exceptions/ex-${s === '2A' ? 'a' : 'b'}`),
+  },
 ];
 
 for (const op of ops) {
@@ -226,4 +251,9 @@ test('moving own deadline/slot/makeup into another section is 403', async () => 
   const makeup = await req(appFor(cr), m.db, 'PUT', '/api/studenthub/cr/makeup/mk-b',
     { ...target('2A'), courseCode: 'CSC241', date: '2026-12-23', start: '10:00', end: '11:30', type: 'Lecture', room: '107', teacher: 'T' });
   assert.equal(makeup.status, 403, await makeup.text());
+
+  const e = fakeDb();
+  const exception = await req(appFor(cr), e.db, 'PUT', '/api/studenthub/cr/class-exceptions/ex-b',
+    { ...target('2A'), slotId: 'slot-b', courseCode: 'CSC241', day: 'Mon', start: '08:30', end: '10:00', type: 'cancelled', startDate: '2026-12-21', endDate: '2026-12-21', note: '', link: '' });
+  assert.equal(exception.status, 403, await exception.text());
 });

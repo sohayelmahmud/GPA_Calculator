@@ -3,6 +3,7 @@ import type { AppContext } from '../types';
 import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
+import { parseClassExceptionFields } from '../../shared/classExceptions.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -630,6 +631,13 @@ crRoutes.delete('/api/studenthub/cr/slots/:id', async (c) => {
     if (optionSlot) {
         try { await refreshOptionCount(c, String(optionSlot.option_id)); } catch { /* option already gone */ }
     }
+    // Class changes for a deleted slot have nothing left to change.
+    await ensureCrTables(c.env.gpa_db);
+    await c.env.gpa_db
+        .prepare('DELETE FROM class_exceptions WHERE slot_id = ?')
+        .bind(id)
+        .run()
+        .catch(() => {});
     return c.json({ ok: true });
 });
 
@@ -959,5 +967,163 @@ crRoutes.delete('/api/studenthub/cr/makeup/:id', async (c) => {
     if (!existing) return c.json({ error: 'Not found' }, 404);
     if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
     await c.env.gpa_db.prepare('DELETE FROM makeup_classes WHERE id = ?').bind(id).run();
+    return c.json({ ok: true });
+});
+
+// Class changes: cancelled / online / class off for one weekly slot.
+// Cancelled needs no replacement date (makeup is separate), online
+// keeps the same day/time, class off takes a date range or permanent.
+// Same authorization as makeup: CR own section, Owner any section.
+// Rows are never auto-deleted; students receive them merged into the
+// schedule response and apply them per date on the client.
+function parseClassExceptionBody(body: any) {
+    const target = parseTarget(body);
+    const fields = parseClassExceptionFields(body);
+    const slotId = norm(body?.slotId ?? body?.slot_id);
+    const courseCode = norm(body?.courseCode ?? body?.course_code)?.toUpperCase();
+    const dayRaw = norm(body?.day ?? body?.day_of_week);
+    const day = dayRaw ? DAYS.find((d) => d.toLowerCase() === dayRaw.slice(0, 3).toLowerCase()) : undefined;
+    const start = body?.start ?? body?.start_time;
+    const end = body?.end ?? body?.end_time;
+    if (!target || !fields || !slotId || slotId.length > 120) return null;
+    if (!courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
+    if (!day || !validTime(start) || !validTime(end) || end <= start) return null;
+    return {
+        target, ...fields, slotId, courseCode, day,
+        start: start as string, end: end as string,
+    };
+}
+
+function classExceptionRow(row: any) {
+    return {
+        id: String(row.id),
+        program: String(row.program).toUpperCase(),
+        semester: Number(row.semester),
+        section: row.section ?? null,
+        slotId: String(row.slot_id ?? ''),
+        courseCode: String(row.course_code ?? '').toUpperCase(),
+        day: String(row.day ?? '').slice(0, 3),
+        start: String(row.start_time ?? ''),
+        end: String(row.end_time ?? ''),
+        type: String(row.type ?? ''),
+        startDate: String(row.start_date ?? ''),
+        endDate: row.end_date ?? null,
+        permanent: Number(row.permanent ?? 0) === 1,
+        note: row.note ?? '',
+        link: row.link ?? '',
+    };
+}
+
+async function loadClassException(c: any, id: string) {
+    await ensureCrTables(c.env.gpa_db);
+    const row = await c.env.gpa_db
+        .prepare('SELECT * FROM class_exceptions WHERE id = ?')
+        .bind(id)
+        .first()
+        .catch(() => null);
+    if (!row) return null;
+    return {
+        row,
+        target: {
+            program: String(row.program).toUpperCase(),
+            semester: Number(row.semester),
+            section: row.section ?? null,
+        } as Target,
+    };
+}
+
+crRoutes.get('/api/studenthub/cr/class-exceptions', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const target = parseTarget({
+        program: c.req.query('program'),
+        semester: c.req.query('semester'),
+        section: c.req.query('section'),
+    });
+    if (!target) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
+    await ensureCrTables(c.env.gpa_db);
+    const rows = await c.env.gpa_db
+        .prepare(
+            `SELECT * FROM class_exceptions
+             WHERE UPPER(program) = ? AND semester = ?
+             ORDER BY start_date ASC, start_time ASC`,
+        )
+        .bind(target.program, target.semester)
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    const canon = canonSection(target.section, target.semester);
+    const classExceptions = (rows.results as any[])
+        .filter((row) => canonSection(row.section, target.semester) === canon)
+        .map(classExceptionRow);
+    return c.json({ classExceptions });
+});
+
+crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const exception = parseClassExceptionBody(await c.req.json().catch(() => ({})));
+    if (!exception) return c.json({ error: 'Pick a class, a change type and valid dates.' }, 400);
+    if (!(await authorize(c, exception.target))) return c.json({ error: 'Forbidden' }, 403);
+    await ensureCrTables(c.env.gpa_db);
+    const id = crypto.randomUUID();
+    await c.env.gpa_db
+        .prepare(
+            `INSERT INTO class_exceptions
+             (id, program, semester, section, slot_id, course_code, day, start_time, end_time,
+              type, start_date, end_date, permanent, note, link, created_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+            id, exception.target.program, exception.target.semester,
+            canonSection(exception.target.section, exception.target.semester),
+            exception.slotId, exception.courseCode, exception.day,
+            exception.start, exception.end, exception.type,
+            exception.startDate, exception.endDate, exception.permanent ? 1 : 0,
+            exception.note, exception.link, user.id, new Date().toISOString(),
+        )
+        .run();
+    return c.json({ ok: true, id }, 201);
+});
+
+crRoutes.put('/api/studenthub/cr/class-exceptions/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadClassException(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    const body = await c.req.json().catch(() => ({}));
+    const exception = parseClassExceptionBody({ ...existing.target, ...body });
+    if (!exception) return c.json({ error: 'Pick a class, a change type and valid dates.' }, 400);
+    // Moving a change needs rights on the destination section too.
+    if (!(await authorize(c, exception.target))) return c.json({ error: 'Forbidden' }, 403);
+    await c.env.gpa_db
+        .prepare(
+            `UPDATE class_exceptions SET program = ?, semester = ?, section = ?,
+               slot_id = ?, course_code = ?, day = ?, start_time = ?, end_time = ?,
+               type = ?, start_date = ?, end_date = ?, permanent = ?, note = ?, link = ?
+             WHERE id = ?`,
+        )
+        .bind(
+            exception.target.program, exception.target.semester,
+            canonSection(exception.target.section, exception.target.semester),
+            exception.slotId, exception.courseCode, exception.day,
+            exception.start, exception.end, exception.type,
+            exception.startDate, exception.endDate, exception.permanent ? 1 : 0,
+            exception.note, exception.link, id,
+        )
+        .run();
+    return c.json({ ok: true });
+});
+
+crRoutes.delete('/api/studenthub/cr/class-exceptions/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    const id = c.req.param('id');
+    const existing = await loadClassException(c, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!(await authorize(c, existing.target))) return c.json({ error: 'Forbidden' }, 403);
+    await c.env.gpa_db.prepare('DELETE FROM class_exceptions WHERE id = ?').bind(id).run();
     return c.json({ ok: true });
 });

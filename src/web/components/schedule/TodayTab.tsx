@@ -8,6 +8,8 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
 import { loadMode, spreadMode, THEME_CHANGE_EVENT, type AppMode } from '@/lib/theme';
+import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
+import { localDateString } from '@shared/makeup';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -50,10 +52,32 @@ function formatHeroTimeRange(start: string, end: string): string {
 
 function MakeupTag() {
   return (
-    <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">
+    <span className="ml-1.5 shrink-0 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">
       MAKEUP
     </span>
   );
+}
+
+function CancelledTag() {
+  return (
+    <span className="ml-1.5 shrink-0 rounded bg-red-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-red-800">
+      CANCELLED
+    </span>
+  );
+}
+
+function OnlineTag() {
+  return (
+    <span className="ml-1.5 shrink-0 rounded bg-blue-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-blue-800">
+      ONLINE
+    </span>
+  );
+}
+
+function ClassStatusTag({ slot }: { slot: RoutineSlot }) {
+  if (slot.classStatus === 'cancelled') return <CancelledTag />;
+  if (slot.classStatus === 'online') return <OnlineTag />;
+  return null;
 }
 
 export default function TodayTab({
@@ -137,10 +161,15 @@ export default function TodayTab({
   const todayIndex = (new Date().getDay() + 6) % 7; // Mon=0 … Sun=6
   const tomorrowName = weekDays[(todayIndex + 1) % 7];
   const isNight = nowMinutes >= 20 * 60;
+  const tomorrowDate = localDateString(new Date(Date.now() + 24 * 60 * 60 * 1000));
   const upcomingSlot = heroSlot || !isNight
     ? undefined
-    : schedule.slots
-      .filter((slot) => slot.day_of_week === tomorrowName)
+    : applyClassExceptions(
+        schedule.slots.filter((slot) => slot.day_of_week === tomorrowName),
+        schedule.classExceptions ?? [],
+        tomorrowDate,
+      )
+      .filter(isHeroEligible)
       .map((slot) => ({ slot, startMins: parseMinutes(slot.start_time) ?? 0 }))
       .sort((a, b) => a.startMins - b.startMins)[0];
   const upcomingLabel = upcomingSlot ? 'Tomorrow' : '';
@@ -275,6 +304,7 @@ export default function TodayTab({
                   schedule.courses.find((course) => course.code === heroSlot.course_code)?.name ??
                   'Class'}
                 {heroSlot.makeup && <MakeupTag />}
+                <ClassStatusTag slot={heroSlot} />
               </h2>
               <p className="mt-1 text-xs font-medium text-white/80">
                 {heroSlot.makeup && !heroSlot.room && heroSlot.slot_type
@@ -283,6 +313,14 @@ export default function TodayTab({
               </p>
               {heroSlot.makeup && heroSlot.makeupNote && (
                 <p className="mt-1 text-xs text-white/75">{heroSlot.makeupNote}</p>
+              )}
+              {heroSlot.exceptionNote && (
+                <p className="mt-1 text-xs text-white/75">{heroSlot.exceptionNote}</p>
+              )}
+              {heroSlot.exceptionLink && (
+                <a href={heroSlot.exceptionLink} target="_blank" rel="noreferrer" className="mt-1 block truncate text-xs font-semibold text-[#dce6ff] underline">
+                  Join online class
+                </a>
               )}
               {heroSlot.room && (
                 <div className="mt-3">
@@ -360,7 +398,7 @@ export default function TodayTab({
               return (
                 <div
                   key={slot.id}
-                  className="flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0"
+                  className={`flex items-stretch gap-2 border-t border-[#eef0ec] pt-2 first:border-0 first:pt-0 ${slot.classStatus === 'cancelled' ? 'opacity-55' : ''}`}
                 >
                   <div className="w-[64px] shrink-0 text-xs font-semibold text-[#16336d]">
                     {formatStudentHubTime(slot.start_time)}
@@ -375,10 +413,11 @@ export default function TodayTab({
                   />
 
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-[#172235]">
-                      {slot.course_code} · {courseTitle}
+                    <p className={`flex items-center text-xs font-semibold text-[#172235] ${slot.classStatus === 'cancelled' ? 'line-through' : ''}`}>
+                      <span className="min-w-0 truncate">{slot.course_code} · {courseTitle}</span>
                       {slot.makeup && <MakeupTag />}
-                      {(parseMinutes(slot.start_time) ?? Infinity) <= nowMinutes && (
+                      <ClassStatusTag slot={slot} />
+                      {slot.classStatus !== 'cancelled' && (parseMinutes(slot.start_time) ?? Infinity) <= nowMinutes && (
                         <span className="ml-1.5 rounded bg-emerald-100 px-1 py-0.5 text-[9px] font-bold text-emerald-800">
                           NOW
                         </span>
@@ -389,6 +428,14 @@ export default function TodayTab({
                     </p>
                     {slot.makeup && slot.makeupNote && (
                       <p className="mt-0.5 text-[11px] text-[#667085]">{slot.makeupNote}</p>
+                    )}
+                    {slot.exceptionNote && (
+                      <p className="mt-0.5 text-[11px] text-[#667085]">{slot.exceptionNote}</p>
+                    )}
+                    {slot.exceptionLink && (
+                      <a href={slot.exceptionLink} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[11px] font-semibold text-[#16336d] underline">
+                        Join online class
+                      </a>
                     )}
                     {slot.room && (
                       <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#16336d]">

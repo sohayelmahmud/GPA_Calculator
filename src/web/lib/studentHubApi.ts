@@ -5,6 +5,7 @@ import type {
   SavedAcademicProfile,
   StudentHubAvailability,
   MakeupClass,
+  ClassException,
   StudentHubSchedule,
   StudentHubTab,
 } from '@/types/studentHub';
@@ -380,6 +381,30 @@ export function normalizeMakeupClasses(list: unknown): MakeupClass[] {
   }));
 }
 
+// Old cached schedules predate class changes — default them.
+export function normalizeClassExceptions(list: unknown): ClassException[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((e: any) => ['cancelled', 'online', 'off'].includes(String(e?.type ?? '')))
+    .map((e: any) => ({
+      id: String(e?.id ?? ''),
+      program: String(e?.program ?? ''),
+      semester: Number(e?.semester ?? 0),
+      section: e?.section ?? null,
+      slotId: String(e?.slotId ?? ''),
+      courseCode: String(e?.courseCode ?? ''),
+      day: String(e?.day ?? ''),
+      start: String(e?.start ?? ''),
+      end: String(e?.end ?? ''),
+      type: e.type,
+      startDate: String(e?.startDate ?? ''),
+      endDate: e?.endDate ?? null,
+      permanent: e?.permanent === true,
+      note: String(e?.note ?? ''),
+      link: String(e?.link ?? ''),
+    }));
+}
+
 export function loadStudentHubSchedule(
   program: string,
   semester: number,
@@ -400,7 +425,11 @@ export function loadStudentHubSchedule(
       return null;
     }
     const parsed = schedule as StudentHubSchedule;
-    return { ...parsed, makeupClasses: normalizeMakeupClasses(parsed.makeupClasses) };
+    return {
+      ...parsed,
+      makeupClasses: normalizeMakeupClasses(parsed.makeupClasses),
+      classExceptions: normalizeClassExceptions(parsed.classExceptions),
+    };
   } catch (error) {
     console.error('Unable to load the cached StudentHub schedule:', error);
     return null;
@@ -654,6 +683,7 @@ export async function fetchStudentHubSchedule(
     needsSection: result.needsSection ?? false,
     hasOverrides: result.hasOverrides ?? false,
     makeupClasses: normalizeMakeupClasses(result.makeupClasses),
+    classExceptions: normalizeClassExceptions(result.classExceptions),
   };
 }
 
@@ -1164,3 +1194,31 @@ export const updateCrMakeup = (id: string, input: MakeupInput) =>
   crRequest<{ ok: boolean }>(`/api/studenthub/cr/makeup/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save makeup class');
 export const deleteCrMakeup = (id: string) =>
   crRequest<{ ok: boolean }>(`/api/studenthub/cr/makeup/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Unable to delete makeup class');
+
+export type { ClassException } from '@/types/studentHub';
+export interface ClassExceptionInput {
+  program: string; semester: number; section: string | null;
+  slotId: string; courseCode: string; day: string; start: string; end: string;
+  type: 'cancelled' | 'online' | 'off';
+  startDate: string; endDate: string | null; permanent: boolean;
+  note: string; link: string;
+}
+export async function fetchCrClassExceptions(target: { program: string; semester: number; section: string | null }): Promise<ClassException[]> {
+  const query = new URLSearchParams({ program: target.program, semester: String(target.semester) });
+  if (target.section) query.set('section', target.section);
+  const data = await crRequest<{ classExceptions?: ClassException[] }>(
+    `/api/studenthub/cr/class-exceptions?${query.toString()}`, {}, 'Unable to load class changes',
+  );
+  return normalizeClassExceptions(data.classExceptions).map((e) => ({
+    ...e,
+    program: e.program || target.program,
+    semester: e.semester || target.semester,
+    section: e.section ?? target.section,
+  }));
+}
+export const createCrClassException = (input: ClassExceptionInput) =>
+  crRequest<{ ok: boolean; id: string }>('/api/studenthub/cr/class-exceptions', { method: 'POST', body: JSON.stringify(input) }, 'Unable to save class change');
+export const updateCrClassException = (id: string, input: ClassExceptionInput) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/class-exceptions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, 'Unable to save class change');
+export const deleteCrClassException = (id: string) =>
+  crRequest<{ ok: boolean }>(`/api/studenthub/cr/class-exceptions/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Unable to delete class change');

@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 18 Dec 2026 — class changes: cancelled / online / class off (branch `new-feat`, not deployed)
+
+- Problem: a cancelled, online, or permanently-off class could only be handled by deleting the timetable slot by hand, losing history and giving students no signal.
+- Fix: new runtime table `class_exceptions` (section + slot identity + type + start/end/permanent + note/link), CR CRUD at `/api/studenthub/cr/class-exceptions` (own section only, Owner any), merged into the schedule response so Home/Calendar/offline cache share it. Cancelled needs no replacement date (makeup stays separate), online keeps day/time with room "Online" plus optional note/link, class off takes a date range or permanent and hides forward only. CR timetable entries are now tap-to-edit like Tasks, with class-change options and Delete inside the form. Student cards: cancelled greyed/strikethrough with red CANCELLED tag and hero skips it, online blue ONLINE tag. MCP `get_schedule` exposes explicit `classExceptions`.
+- Tests: pure logic (range, permanent, hero skip, online room, shared-slot match, priority, validation) in `tests/cr.test.ts`, authorization create/edit/delete/move in `tests/cr-authz.test.ts`. Suite 235/235, build pass. Phone-width screenshots checked light/dark.
+
 - 12 Dec 2026 evening: PR #3 (leak fixes H3/H4/M18 + round-3 worth-fixing + batch 2), PR #4 (live UX batch, Today hero night rule, profile card, availability Retry), PR #5 (availability auto-retry on 5xx; root cause intermittent endpoint 500s from D1 contention, not user network) merged and deployed, verified live 21:56 PKT. Deploy lesson: wrangler neither pulls nor builds. Feature branch is now `muse/new-feat`; first commit removes You Settings tile, GPA becomes full-width horizontal card. Exam datesheet feature planned from Jim's Terminal FA26 v1.3 PDF — see exam-datesheet-plan.md. Archived round-3.md and course-db-plan.md (done) into report/archive/.
 
 

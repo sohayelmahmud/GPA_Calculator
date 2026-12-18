@@ -42,6 +42,27 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                 )`,
             ),
             db.prepare(
+                `CREATE TABLE IF NOT EXISTS class_exceptions (
+                    id TEXT PRIMARY KEY,
+                    program TEXT NOT NULL,
+                    semester INTEGER NOT NULL,
+                    section TEXT NOT NULL,
+                    slot_id TEXT NOT NULL,
+                    course_code TEXT NOT NULL,
+                    day TEXT NOT NULL,
+                    start_time TEXT NOT NULL,
+                    end_time TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT,
+                    permanent INTEGER NOT NULL DEFAULT 0,
+                    note TEXT,
+                    link TEXT,
+                    created_by TEXT,
+                    created_at TEXT
+                )`,
+            ),
+            db.prepare(
                 `CREATE TABLE IF NOT EXISTS cr_applications (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id TEXT NOT NULL,
