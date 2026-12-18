@@ -155,14 +155,32 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
         || crSections.some((e) => e.program === String(t.program ?? '').toUpperCase() && e.semester === Number(t.semester)));
     return wholeSemester || profileMatch(t) || appointedMatch(t);
   });
+  // Dropped courses hide their deadlines in every student view
+  // (Home/Calendar/Tasks/MCP ride this response), even for the
+  // Owner/creator/CR who added them for others. The CR manage list
+  // (/cr/deadlines) is separate and still shows everything. Hidden
+  // courses are not in user_removed_courses, so their deadlines stay.
+  let droppedCodes = new Set<string>();
+  try {
+    const droppedRows = await c.env.gpa_db.prepare(
+      'SELECT course_code FROM user_removed_courses WHERE user_id = ?',
+    ).bind(user.id).all();
+    droppedCodes = new Set((droppedRows.results as any[]).map((r) => String(r.course_code).toUpperCase()));
+  } catch { /* table not created yet: nothing dropped */ }
   // Course section tasks: only students whose visible schedule
   // (overrides/dropped/added applied client-side) contains a CR slot.
-  // No-course section tasks: whole same section. Owner/creator and
-  // the section's CR always see theirs for CRUD. Legacy course tasks
-  // (no slot ids stored yet) stay section-visible until edited.
+  // No-course section tasks: whole same section. Legacy course tasks
+  // (no slot ids stored yet) stay section-visible until edited,
+  // unless their course is dropped (checked above).
+  // Old logic: Owner/creator and the section's CR always saw theirs
+  // here for CRUD — that leaked dropped-course deadlines (e.g.
+  // Pre-Calculus) into the Owner's own Home. CRUD lives on the CR
+  // manage list now, so the exception only applies to courses the
+  // user has not dropped.
   const mySlots = new Set((c.req.query('slotIds') ?? '').split(',').map((s: string) => s.trim()).filter(Boolean));
   const visibleRows = sectionRows.filter((r) => {
     if (r.scope !== 'section' || !r.course_code) return true;
+    if (droppedCodes.has(String(r.course_code).toUpperCase())) return false;
     if (isAdmin(c) || r.created_by === user.id || appointedMatch(r)) return true;
     const ids = parseSlotIds(r.slot_ids_json);
     if (ids === null) return true;

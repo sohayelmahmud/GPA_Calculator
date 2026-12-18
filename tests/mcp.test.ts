@@ -1127,6 +1127,23 @@ test('dropped/hidden courses do not leak into schedule, exams, makeup or deadlin
   const crDeadlines = await callTool(app, db, cr.token, 'cr_list_deadlines');
   ok(crDeadlines, 'cr_list_deadlines unfiltered');
   assert.ok(crDeadlines.body.result.structuredContent.tasks.some((t: any) => t.title === 'Math assignment'));
+
+  // Owner who created a dropped-course deadline for others (legacy
+  // row, no slot ids) must not see it in student views either;
+  // hidden-course deadline stays, CR manage list still shows all.
+  state.tasks.push({ id: 17, scope: 'section', kind: 'deadline', program: 'BCS', semester: 2, section: '2B', title: 'Math quiz legacy', tag: '', tag_color: '#16336d', tags_json: '[]', course_code: 'MTH092', slot_ids_json: null, due_at: '2026-12-20T00:00:00.000Z', place: null, created_by: 'own1', done: 0 });
+  state.removedCourses.push({ user_id: 'own1', course_code: 'MTH092' });
+  state.hiddenCourses.push({ user_id: 'own1', course_code: 'CSC241' });
+  const owner = await createToken(app, db, 'own1', ['deadlines:read', 'cr:deadlines:write']);
+  const ownerDeadlines = await callTool(app, db, owner.token, 'list_deadlines');
+  ok(ownerDeadlines, 'owner list_deadlines dropped');
+  assert.deepEqual(
+    ownerDeadlines.body.result.structuredContent.deadlines.map((t: any) => t.title).sort(),
+    ['OOP assignment', 'Quiz 2A', 'Quiz 4'],
+  );
+  const ownerCrList = await callTool(app, db, owner.token, 'cr_list_deadlines');
+  ok(ownerCrList, 'owner cr_list_deadlines unfiltered');
+  assert.ok(ownerCrList.body.result.structuredContent.tasks.some((t: any) => t.title === 'Math quiz legacy'));
 });
 
 test('routine-override drop applies over MCP (no session cookie)', async () => {

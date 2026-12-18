@@ -620,6 +620,14 @@ export default function StudentHub({
     }
   };
 
+  // Dropped-course deadlines leave student views instantly, even
+  // from the offline cache and even for the Owner/creator/CR who
+  // added them for others (server filters too; CR manage list is
+  // separate and unfiltered). Hidden courses keep their deadlines.
+  const visibleTasks = tasks.filter((task) =>
+    task.scope !== 'section' || !task.courseCode
+    || !droppedCourseSet.has(task.courseCode.toUpperCase()));
+
   const myCourseCodes = schedule.courses
     .map((course) => course.code.toUpperCase())
     .filter((code) => !droppedCourseSet.has(code));
@@ -1379,7 +1387,7 @@ export default function StudentHub({
           showPapersCard={!navigationTabs.includes('Papers')}
           onOpenTimetable={() => selectTab('Timetable')}
           onOpenTasks={() => selectTab('Tasks')}
-          tasks={tasks}
+          tasks={visibleTasks}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
           needsSectionGuide={needsSectionGuide}
@@ -1404,8 +1412,8 @@ export default function StudentHub({
           onResetRoutine={resetRoutine}
           openAddSignal={openAddSignal}
           makeupClasses={visibleMakeup}
-          deadlines={tasks.filter((task) => task.scope === 'section')}
-          ownTasks={tasks.filter((task) => task.scope === 'personal')}
+          deadlines={visibleTasks.filter((task) => task.scope === 'section')}
+          ownTasks={visibleTasks.filter((task) => task.scope === 'personal')}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           courses={visibleSchedule.courses}
           onToggleDeadline={(task) => void toggleTask(task)}
@@ -1437,7 +1445,7 @@ export default function StudentHub({
       )}
       {activeTab === 'Tasks' && (
         <TasksPage
-          tasks={tasks}
+          tasks={visibleTasks}
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           canUse={Boolean(user)}

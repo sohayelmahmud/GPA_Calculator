@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 19 Dec 2026 — dropped-course deadlines hidden for Owner too (branch `studenthub`, not deployed)
+
+- Problem: Owner dropped Pre-Calculus (MTH092) but its deadlines, created by him for the section, still showed on his Home — the Owner/creator/CR exception in the tasks response overrode the dropped-course filter.
+- Fix: tasks response checks `user_removed_courses` first — dropped-course section deadlines leave every student view (Home/Calendar/Tasks/MCP) for Owner/creator/CR too, legacy no-slot rows included; hidden-course deadlines stay; CR manage list (`/cr/deadlines`) still shows everything. Client also filters cached section tasks by dropped codes so they vanish instantly on drop. Old exception logic kept commented in `src/worker/routes/tasks.ts`.
+- Tests: MCP dropped/hidden test extended — Owner-created legacy dropped deadline absent from `list_deadlines`, hidden-course deadline present, Owner CR list still contains it.
+
 ## 18 Dec 2026 — Mark day / classes gold action card (branch `new-feat`, not deployed)
 
 - Problem: the bulk entry card looked like another white class entry, so it was easy to miss above the slot list.
