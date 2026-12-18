@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { courseTarget, projectedTarget, requiredSgpaForTarget } from '../src/shared/targetGpa.ts';
+import { courseTarget, projectedTarget, requiredSgpaForTarget, tradeoffTable, type PartTarget } from '../src/shared/targetGpa.ts';
 import { validatePreferences, validateTargetGpa } from '../src/shared/preferences.ts';
 import { DEFAULT_GRADE_SCALE, type Course, type Mark } from '../src/shared/types.ts';
 
@@ -46,6 +46,38 @@ test('target GPA: secured, lab split, custom scale, projection', () => {
   assert.equal(courseTarget(course(), [], custom, 'A')?.parts[0].requiredAvgPercent, 90);
   const data = { semesters: [{ id: 's1', user_id: 'u', name: 'Sem 2', sort_order: 0 }], courses: [course()], marks: [], gradeScale: scale, previousSemesters: [] };
   assert.equal(projectedTarget(data, 's1', { c1: 'A-' }, 3.88, 17).projectedSgpa?.toFixed(2), '3.66');
+});
+
+const part = (over: Partial<PartTarget>): PartTarget => ({
+  part: 'theory', earned: 40, remainingWeight: 50, requiredAvgPercent: 90, status: 'on-track',
+  remainingKinds: ['final'], finalMax: 50, requiredFinalMarks: 45, scenarioFinalPercent: null,
+  requiredMarks: [{ kind: 'final', need: 45, max: 50 }], ...over,
+});
+const tradeoff = (theory: PartTarget, lab: PartTarget) => tradeoffTable({
+  targetPercent: 85, theoryCredits: 3, labCredits: 1, theory, lab, theoryFinalWeight: 50, labFinalWeight: 50,
+});
+
+test('target GPA tradeoff table: theory x, lab y, 6 values', () => {
+  const table = tradeoff(part({}), part({ part: 'lab', earned: 46.5, requiredAvgPercent: 77, requiredMarks: [{ kind: 'final', need: 38.5, max: 50 }] }));
+  assert.deepEqual(table?.columns.map((c) => c.theoryFinal), [47, 46, 45, 44, 43, 42]);
+  assert.deepEqual(table?.columns.map((c) => c.labNeed), [32.5, 35.5, 38.5, 41.5, 44.5, 47.5]);
+  assert.equal(table?.defaultIndex, 2);
+  // Mid still remaining in a part: no table, fixed lines stay.
+  assert.equal(tradeoff(part({ remainingKinds: ['mid', 'final'] }), part({ part: 'lab' })), null);
+});
+
+test('target GPA tradeoff table: edge window, impossible and secured lab', () => {
+  const lab = part({ part: 'lab', earned: 46.5, requiredAvgPercent: 77, requiredMarks: [{ kind: 'final', need: 38.5, max: 50 }] });
+  const nearTop = tradeoff(part({ earned: 36, requiredAvgPercent: 98 }), lab);
+  assert.deepEqual(nearTop?.columns.map((c) => c.theoryFinal), [50, 49, 48, 47, 46, 45]);
+  const nearZero = tradeoff(part({ earned: 84, requiredAvgPercent: 2 }), lab);
+  assert.deepEqual(nearZero?.columns.map((c) => c.theoryFinal), [5, 4, 3, 2, 1, 0]);
+  const hardLab = part({ part: 'lab', earned: 30, requiredAvgPercent: 110, status: 'impossible', requiredMarks: [{ kind: 'final', need: 55, max: 50 }] });
+  const impossible = tradeoff(part({}), hardLab);
+  assert.ok(impossible?.columns.some((c) => c.labStatus === 'impossible' && c.labNeed > 50));
+  const easyLab = part({ part: 'lab', earned: 84, requiredAvgPercent: 2, requiredMarks: [{ kind: 'final', need: 1, max: 50 }] });
+  const secured = tradeoff(part({ earned: 45, requiredAvgPercent: 80 }), easyLab);
+  assert.ok(secured?.columns.some((c) => c.labStatus === 'secured' && c.labNeed === 0));
 });
 
 test('target GPA preference validation', () => {

@@ -69,10 +69,48 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
   return { part, earned, remainingWeight, requiredAvgPercent, status, remainingKinds: remaining.map((c) => c.kind), finalMax: finalItem?.max ?? null, requiredFinalMarks, scenarioFinalPercent, requiredMarks };
 }
 
+// Theory/lab tradeoff (Jim, 19 Dec 2026): theory final is x, lab final
+// needed for the target grade is y — 6 scenarios, step 1 mark, centred on
+// the current same-% required theory final. Only when Final is the sole
+// remaining unknown in both parts; otherwise the fixed lines stay.
+export interface TradeoffColumn {
+  theoryFinal: number; theoryMax: number;
+  labNeed: number; labMax: number; labStatus: TargetStatus;
+}
+export interface TradeoffTable { columns: TradeoffColumn[]; defaultIndex: number; }
+export function tradeoffTable(input: {
+  targetPercent: number; theoryCredits: number; labCredits: number;
+  theory: PartTarget; lab: PartTarget; theoryFinalWeight: number; labFinalWeight: number;
+}): TradeoffTable | null {
+  const { targetPercent, theoryCredits, labCredits, theory, lab, theoryFinalWeight, labFinalWeight } = input;
+  if (theoryCredits <= 0 || labCredits <= 0 || theoryFinalWeight <= 0 || labFinalWeight <= 0) return null;
+  const finalOnly = (part: PartTarget) => part.remainingKinds.length === 1 && part.remainingKinds[0] === 'final';
+  if (!finalOnly(theory) || !finalOnly(lab)) return null;
+  const theoryMax = theory.requiredMarks.find((m) => m.kind === 'final')?.max ?? theory.finalMax ?? DEFAULT_MARK_MAX.final;
+  const labMax = lab.requiredMarks.find((m) => m.kind === 'final')?.max ?? lab.finalMax ?? DEFAULT_MARK_MAX.final;
+  const centreRaw = theory.requiredAvgPercent === null ? theoryMax / 2 : (theory.requiredAvgPercent / 100) * theoryMax;
+  const centre = Math.min(theoryMax, Math.max(0, Math.round(centreRaw)));
+  // Window of 6 descending values, centre third, shifted at the 0/max edges.
+  const top = Math.min(theoryMax, Math.max(5, centre + 2));
+  const totalCredits = theoryCredits + labCredits;
+  const columns: TradeoffColumn[] = [];
+  for (let i = 0; i < 6; i += 1) {
+    const theoryFinal = top - i;
+    const theoryPercent = theory.earned + (theoryFinal / theoryMax) * theoryFinalWeight;
+    const neededLabPercent = (targetPercent - theoryPercent * (theoryCredits / totalCredits)) / (labCredits / totalCredits);
+    const rawLabNeed = ((neededLabPercent - lab.earned) / labFinalWeight) * labMax;
+    const labStatus: TargetStatus = rawLabNeed <= 0 ? 'secured' : rawLabNeed > labMax ? 'impossible' : 'on-track';
+    columns.push({ theoryFinal, theoryMax, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus });
+  }
+  const defaultIndex = Math.max(0, columns.findIndex((column) => column.theoryFinal === centre));
+  return { columns, defaultIndex };
+}
+
 export interface CourseTarget {
   entry: GradeScaleEntry; currentPercent: number | null; currentLetter: string | null;
   parts: PartTarget[]; status: TargetStatus; labSchemeMissing: boolean;
   maxReachablePercent: number; maxReachableLetter: string | null;
+  tradeoff: TradeoffTable | null;
 }
 export function courseTarget(course: Course, marks: Mark[], gradeScale: GradeScaleEntry[], letter: string): CourseTarget | null {
   const entry = gradeScale.find((g) => g.letter === letter);
@@ -92,7 +130,12 @@ export function courseTarget(course: Course, marks: Mark[], gradeScale: GradeSca
   }, 0) : 0;
   const sorted = [...gradeScale].sort((a, b) => b.min_percent - a.min_percent);
   const maxReachableLetter = sorted.find((g) => Math.round(maxReachablePercent * 100) / 100 >= g.min_percent)?.letter ?? null;
-  return { entry, currentPercent: current.coursePercent, currentLetter: current.letter, parts, status, labSchemeMissing, maxReachablePercent, maxReachableLetter };
+  const tradeoff = parts.length === 2 && course.scheme.lab ? tradeoffTable({
+    targetPercent: entry.min_percent, theoryCredits, labCredits,
+    theory: parts[0], lab: parts[1],
+    theoryFinalWeight: course.scheme.theory.final, labFinalWeight: course.scheme.lab.final,
+  }) : null;
+  return { entry, currentPercent: current.coursePercent, currentLetter: current.letter, parts, status, labSchemeMissing, maxReachablePercent, maxReachableLetter, tradeoff };
 }
 
 export function projectedTarget(data: AppData, semesterId: string, courseTargets: Record<string, string>, currentCgpa: number | null, doneCredits: number) {

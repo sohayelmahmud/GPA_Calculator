@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AppData } from '@shared/types';
 import { pruneTargetGpa, type TargetGpaPreference } from '@shared/preferences';
-import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget } from '@shared/targetGpa';
+import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget, type TradeoffTable } from '@shared/targetGpa';
 import { classifySemesters } from '@shared/semesterCompletion';
 import { Card, Icon } from '@/components/shared';
 import {
@@ -68,6 +68,48 @@ function partLine(part: PartTarget): string {
   }
   const remaining = part.remainingKinds.map((kind) => kind === 'mid' ? 'Mid' : kind === 'final' ? 'Final' : kind).join(' + ');
   return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
+}
+
+const markText = (need: number, max: number) => {
+  const percent = (need / max) * 100;
+  return `${fmt(need, need % 1 ? 1 : 0)}/${max} (${fmt(percent, percent % 1 ? 1 : 0)}%)`;
+};
+
+// Theory final x → lab final y needed (Jim, 19 Dec 2026): 2-row, 6-value
+// table in the same space as the fixed lines. Tap a column to select it.
+function Tradeoff({ table }: { table: TradeoffTable }) {
+  const [selected, setSelected] = useState(table.defaultIndex);
+  const column = table.columns[selected] ?? table.columns[table.defaultIndex];
+  const cell = (index: number, content: string, impossible = false) => (
+    <td key={index} className="p-0">
+      <button type="button" aria-pressed={index === selected} onClick={() => setSelected(index)}
+        style={{ minWidth: 0, minHeight: 0 }}
+        className={`w-full min-w-0 px-0.5 py-2 text-center ${index === selected ? 'rounded-lg bg-[#e8eefc] font-extrabold text-[#16336d] outline outline-2 outline-[#16336d]' : impossible ? 'font-bold text-red-600' : 'font-semibold text-[#344054]'}`}>
+        {content}
+      </button>
+    </td>
+  );
+  return <div>
+    <table className="w-full border-collapse text-[13px] min-[360px]:text-sm">
+      <tbody>
+        <tr className="border-b border-[#e4e6e1]">
+          <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Theory Final</th>
+          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0)))}
+        </tr>
+        <tr>
+          <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Lab Final</th>
+          {table.columns.map((item, index) => cell(index,
+            item.labStatus === 'impossible' ? `>${item.labMax}` : fmt(item.labNeed, item.labNeed % 1 ? 1 : 0),
+            item.labStatus === 'impossible'))}
+        </tr>
+      </tbody>
+    </table>
+    <p className="mt-1 text-xs text-[#667085]">
+      Theory {markText(column.theoryFinal, column.theoryMax)} → Lab need{' '}
+      {column.labStatus === 'impossible' ? `>${column.labMax} (impossible)` : markText(column.labNeed, column.labMax)}
+      {column.labStatus === 'secured' ? ' — already secured' : ''}
+    </p>
+  </div>;
 }
 
 export default function TargetGpaPage({ data, userId }: { data: AppData; userId: string | null }) {
@@ -212,7 +254,9 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
               }} /></div>
           </div>
           {target && <div className="mt-3 space-y-1 text-sm text-[#344054]">
-            {target.parts.map((part) => <p key={part.part}>{partLine(part)}</p>)}
+            {target.tradeoff
+              ? <Tradeoff key={`${course.id}-${letter}`} table={target.tradeoff} />
+              : target.parts.map((part) => <p key={part.part}>{partLine(part)}</p>)}
             {target.labSchemeMissing && <p className="text-xs font-semibold text-[#667085]">Lab scheme missing — add it in GPA Calculator. Theory only for now.</p>}
             {target.status === 'impossible' && <p className="font-semibold">Best reachable: {fmt(target.maxReachablePercent, 1)}%{target.maxReachableLetter ? ` (${target.maxReachableLetter})` : ''}.</p>}
             <p className="text-xs text-[#667085]">Based on entered marks.</p>
