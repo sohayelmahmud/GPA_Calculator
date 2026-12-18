@@ -390,6 +390,16 @@ html[data-mode="dark"] [class*="text-[#7f5d22]"] { color: #e3b96f !important; }
 .cr-row-tile { background-color: #f7ecd4; color: #8a6420; }
 html[data-theme="glass"] .cr-row-tile { background-color: rgba(184,134,75,.18); }
 html[data-mode="dark"] .cr-row-tile { background-color: rgba(212,175,55,.18); color: #e3c878; }
+/* CR timetable bulk action card (Mark day / classes): full muted-gold
+   surface so it reads as an action, not another white class entry. */
+.cr-bulk-card { background-color: #f3e5c3 !important; border-color: #e0c88f !important; color: #3d2f10; }
+html[data-theme="glass"] .cr-bulk-card { background-color: rgba(227,197,130,.42) !important; border-color: rgba(184,134,75,.45) !important; backdrop-filter: blur(24px) saturate(130%); -webkit-backdrop-filter: blur(24px) saturate(130%); }
+html[data-mode="dark"] .cr-bulk-card { background-color: #2a2114 !important; border-color: rgba(227,185,111,.4) !important; color: #f3e5c3; }
+html[data-theme="glass"][data-mode="dark"] .cr-bulk-card { background-color: rgba(58,45,20,.72) !important; }
+.cr-bulk-icon { background-color: rgba(255,255,255,.55); color: #8a6420; }
+html[data-mode="dark"] .cr-bulk-icon { background-color: rgba(212,175,55,.2); color: #e3c878; }
+.cr-bulk-subtitle { color: #7a5c1e; }
+html[data-mode="dark"] .cr-bulk-subtitle { color: #cbb27a; }
 
 /* Past papers sub-button (Home exam card + Papers doorway card):
    bg-[#f2f6fd] only had a Glass-dark override, so Classic-dark kept the

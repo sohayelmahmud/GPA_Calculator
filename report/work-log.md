@@ -1,5 +1,10 @@
 # Work log — everything
 
+## 18 Dec 2026 — Mark day / classes gold action card (branch `new-feat`, not deployed)
+
+- Problem: the bulk entry card looked like another white class entry, so it was easy to miss above the slot list.
+- Fix: visual only — muted-gold surface matching the CR card colour family (`.cr-bulk-card`, Glass/Classic light/dark), calendar SVG icon in a light translucent squircle, subtitle "Whole day or classes off period", chevron right. Click behaviour, form and bulk groups unchanged.
+
 ## 18 Dec 2026 — whole-day / classes-off bulk class changes (branch `new-feat`, not deployed)
 
 - Problem: university closed or all-online for a day meant editing every class one by one; a section-wide break had no single mark.

@@ -804,14 +804,17 @@ export function CrTimetablePage(props: PageProps) {
         <button
           type="button"
           onClick={openBulk}
-          className="mt-3 flex w-full items-center justify-between rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 text-left"
+          className="cr-bulk-card mt-3 flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left"
           style={{ minHeight: 0 }}
         >
-          <span>
-            <span className="block text-xs font-bold text-[#172235]">Mark day / classes</span>
-            <span className="mt-0.5 block text-[11px] text-[#667085]">Whole day cancelled, online or off — or classes off for a period</span>
+          <span className="cr-bulk-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
+            <Icon name="calendar" className="h-5 w-5" />
           </span>
-          <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">Mark day / classes</span>
+            <span className="cr-bulk-subtitle mt-0.5 block text-xs">Whole day or classes off period</span>
+          </span>
+          <Icon name="chevron" className="h-4 w-4 shrink-0 opacity-70" />
         </button>
       )}
       {bulkResult && !bulk && (
