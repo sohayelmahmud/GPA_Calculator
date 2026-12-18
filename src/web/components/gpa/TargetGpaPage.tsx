@@ -186,14 +186,15 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
   return (
     <div className="space-y-3">
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest targets stay on this device. Sign in to sync targets.</p>}
+      {/* Combined hero (Jim, 19 Dec 2026): projected summary moved from the
+          bottom card into this hero — no sticky floating card, no duplicate. */}
       <Card>
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Current CGPA</p>
-            <p className="mt-1 text-2xl font-extrabold text-[#172235]">{fmt(current.cgpa)}</p>
-            <p className="text-xs text-[#667085]">{current.doneCredits} completed credits</p>
+            <p className="mt-1 text-sm text-[#344054]"><b className="text-base text-[#172235]">{fmt(current.cgpa)}</b> · {current.doneCredits} credits done</p>
           </div>
-          <label className="w-32 text-xs font-bold text-[#344054]">Target CGPA
+          <label className="w-28 shrink-0 text-right text-xs font-bold text-[#344054]">Target CGPA
             <input value={cgpaText} inputMode="decimal" placeholder="3.90" aria-invalid={Boolean(cgpaError)}
               onChange={(event) => {
                 const text = event.target.value; setCgpaText(text);
@@ -202,24 +203,58 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
                 if (!Number.isFinite(value) || value < 0 || value > 4) { setCgpaError('Enter a CGPA from 0.00 to 4.00.'); return; }
                 setCgpaError(''); save({ ...prefRef.current, cgpa: value });
               }}
-              className={`mt-1 w-full rounded-[10px] border bg-white px-3 py-2 text-base font-bold text-[#172235] ${cgpaError ? 'border-red-500' : 'border-[#d0d5dd]'}`} />
+              className={`mt-1 w-full rounded-[10px] border bg-white px-3 py-2 text-right text-base font-bold text-[#172235] ${cgpaError ? 'border-red-500' : 'border-[#d0d5dd]'}`} />
           </label>
         </div>
         {cgpaError && <p className="mt-1 text-right text-xs font-semibold text-red-600">{cgpaError}</p>}
-        {required ? <div className="mt-4 rounded-xl bg-[#f7f8f5] p-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Required SGPA this semester</p>
-          <p className="mt-1 text-3xl font-extrabold text-[#16336d]">{fmt(Math.max(0, required.required))}</p>
-          <p className="mt-1 text-sm text-[#344054]">
-            {required.status === 'impossible'
-              ? `Impossible this semester. Max reachable CGPA is ${fmt(required.maxReachableCgpa)}.`
-              : required.status === 'secured'
-                ? 'Already above target — this target is secured.'
-                : required.firstSemester
-                  ? 'First semester — required SGPA equals your target.'
-                  : 'Achievable with the course targets below.'}
+        <hr className="my-4 border-[#e4e6e1]" />
+        {required ? <div className="flex items-end justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Required SGPA</p>
+            <p className="mt-1 text-4xl font-extrabold leading-none text-[#16336d]">{fmt(Math.max(0, required.required))}</p>
+          </div>
+          <p className={`shrink-0 text-right text-sm font-extrabold ${required.status === 'impossible' ? 'text-red-600' : 'text-emerald-700'}`}>
+            {required.status === 'impossible' ? 'Impossible' : required.status === 'secured' ? 'Secured ✓' : 'Achievable ✓'}
           </p>
-        </div> : <p className="mt-3 text-sm text-[#667085]">Enter a target CGPA to see the SGPA you need.</p>}
-        <div className="mt-3">
+        </div> : <p className="text-sm text-[#667085]">Enter a target CGPA to see the SGPA you need.</p>}
+        {required && (required.status === 'impossible'
+          ? <p className="mt-2 text-sm text-[#344054]">Impossible this semester. Max reachable CGPA is {fmt(required.maxReachableCgpa)}.</p>
+          : required.status === 'secured'
+            ? <p className="mt-2 text-sm text-[#344054]">Already above target — this target is secured.</p>
+            : required.firstSemester
+              ? <p className="mt-2 text-sm text-[#344054]">First semester — required SGPA equals your target.</p>
+              : null)}
+        {projection && projection.projectedSgpa !== null && <>
+          <hr className="my-4 border-[#e4e6e1]" />
+          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
+          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-[#667085]">Projected SGPA</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#16336d]">{fmt(projection.projectedSgpa)}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-[#667085]">New CGPA</p>
+              <p className="mt-1 text-2xl font-extrabold text-[#16336d]">{fmt(projection.projectedCgpa)}</p>
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold text-[#667085]">Buffer</p>
+              {required
+                ? <p className={`mt-1 text-2xl font-extrabold ${projection.projectedSgpa >= required.required ? 'text-emerald-700' : 'text-red-600'}`}>
+                    {projection.projectedSgpa >= required.required ? '+' : '−'}{fmt(Math.abs(projection.projectedSgpa - required.required))}
+                  </p>
+                : <p className="mt-1 text-2xl font-extrabold text-[#98a2b3]">—</p>}
+            </div>
+          </div>
+          {required && <p className="mt-3 text-sm text-[#344054]">
+            {projection.projectedSgpa >= required.required ? 'Meets your required SGPA.' : `Below required SGPA by ${fmt(required.required - projection.projectedSgpa)}.`}
+          </p>}
+        </>}
+        {projection && projection.projectedSgpa === null && projection.targetedCredits > 0 && <>
+          <hr className="my-4 border-[#e4e6e1]" />
+          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
+          <p className="mt-2 text-sm text-[#667085]">Set a target for every course to see the projection ({projection.targetedCredits}/{projection.semesterCredits} credits targeted).</p>
+        </>}
+        <div className="mt-4">
           <p className="mb-1 text-xs font-bold text-[#344054]">Semester</p>
           <SimplePicker label="Semester" value={semester?.id ?? ''}
             options={data.semesters.map((item) => ({ value: item.id, label: item.name }))}
@@ -263,14 +298,6 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           </div>}
         </Card>;
       })}
-
-      {projection && <Card>
-        <h2 className="text-sm font-bold text-[#172235]">If every target is hit</h2>
-        {projection.projectedSgpa !== null ? <>
-          <p className="mt-2 text-sm text-[#344054]">Projected SGPA <b>{fmt(projection.projectedSgpa)}</b> · New CGPA <b>{fmt(projection.projectedCgpa)}</b></p>
-          {required && <p className="mt-1 text-xs text-[#667085]">{projection.projectedSgpa >= required.required ? 'Meets your required SGPA.' : `Below required SGPA by ${fmt(required.required - projection.projectedSgpa)}.`}</p>}
-        </> : <p className="mt-2 text-sm text-[#667085]">Set a target for every course to see the projection ({projection.targetedCredits}/{projection.semesterCredits} credits targeted).</p>}
-      </Card>}
     </div>
   );
 }
