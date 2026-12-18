@@ -13,8 +13,8 @@ import {
 const EMPTY: TargetGpaPreference = { cgpa: null, semesterId: null, courseTargets: {} };
 const fmt = (value: number | null | undefined, digits = 2) => value === null || value === undefined || !Number.isFinite(value) ? '—' : value.toFixed(digits);
 
-function SimplePicker({ label, value, options, onChange }: {
-  label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void;
+function SimplePicker({ label, value, options, onChange, compact = false }: {
+  label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void; compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value);
@@ -27,7 +27,8 @@ function SimplePicker({ label, value, options, onChange }: {
   return (
     <span className="relative block">
       <button type="button" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 py-2 text-sm font-bold text-[#172235]">
+        style={compact ? { minHeight: 36 } : undefined}
+        className={`flex w-full items-center justify-between gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 text-sm font-bold text-[#172235] ${compact ? 'py-1.5' : 'py-2'}`}>
         <span className="truncate">{selected?.label ?? 'No target'}</span>
         <span className="flex shrink-0 flex-col items-center leading-none text-[#98a2b3]">
           <Icon name="chevron" className="h-3 w-3 -rotate-90" />
@@ -227,16 +228,24 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
         </div>
       )}
       {/* Combined hero (Jim, 19 Dec 2026): projected summary moved from the
-          bottom card into this hero — no sticky floating card, no duplicate. */}
+          bottom card into this hero — no sticky floating card, no duplicate.
+          Compacted same day at Jim's request: three-column top
+          (Current | Target | Required), projected columns below, Meets
+          line dropped (Buffer says it), semester picker outside the hero. */}
       <div ref={heroRef}>
-      <Card>
-        <div className="flex items-start justify-between gap-3">
+      <Card dense>
+        {/* Three-column top (Jim, 19 Dec 2026): Current | Target | Required,
+            then projected columns. Meets line dropped — Buffer says it.
+            Semester picker sits outside the hero as its own row below. */}
+        <div className="grid grid-cols-3 gap-2 text-center">
           <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Current CGPA</p>
-            <p className="mt-1 text-sm text-[#344054]"><b className="text-base text-[#172235]">{fmt(current.cgpa)}</b> · {current.doneCredits} credits done</p>
+            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Current CGPA</p>
+            <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#172235]">{fmt(current.cgpa)}</p>
+            <p className="whitespace-nowrap text-[10px] text-[#667085] min-[360px]:text-[11px]">{current.doneCredits} credits done</p>
           </div>
-          <label className="w-28 shrink-0 text-right text-xs font-bold text-[#344054]">Target CGPA
-            <input value={cgpaText} inputMode="decimal" placeholder="3.90" aria-invalid={Boolean(cgpaError)}
+          <div className="min-w-0">
+            <label className="block text-[10px] font-bold uppercase tracking-wide text-[#344054] min-[360px]:text-[11px]">Target CGPA
+              <input value={cgpaText} inputMode="decimal" placeholder="3.90" aria-invalid={Boolean(cgpaError)} style={{ minHeight: 36 }}
               onChange={(event) => {
                 const text = event.target.value; setCgpaText(text);
                 if (!text.trim()) { setCgpaError(''); save({ ...prefRef.current, cgpa: null }); return; }
@@ -244,64 +253,63 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
                 if (!Number.isFinite(value) || value < 0 || value > 4) { setCgpaError('Enter a CGPA from 0.00 to 4.00.'); return; }
                 setCgpaError(''); save({ ...prefRef.current, cgpa: value });
               }}
-              className={`mt-1 w-full rounded-[10px] border bg-white px-3 py-2 text-right text-base font-bold text-[#172235] ${cgpaError ? 'border-red-500' : 'border-[#d0d5dd]'}`} />
-          </label>
-        </div>
-        {cgpaError && <p className="mt-1 text-right text-xs font-semibold text-red-600">{cgpaError}</p>}
-        <hr className="my-4 border-[#e4e6e1]" />
-        {required ? <div className="flex items-end justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">Required SGPA</p>
-            <p className="mt-1 text-4xl font-extrabold leading-none text-[#16336d]">{fmt(Math.max(0, required.required))}</p>
+              className={`mt-0.5 w-full rounded-[10px] border bg-white px-2 py-1 text-center text-sm font-bold text-[#172235] ${cgpaError ? 'border-red-500' : 'border-[#d0d5dd]'}`} />
+            </label>
+            <p className="mt-0.5 whitespace-nowrap text-[10px] text-[#667085]">tap to edit</p>
           </div>
-          <p className={`shrink-0 text-right text-sm font-extrabold ${required.status === 'impossible' ? 'text-red-600' : 'text-emerald-700'}`}>
-            {required.status === 'impossible' ? 'Impossible' : required.status === 'secured' ? 'Secured ✓' : 'Achievable ✓'}
-          </p>
-        </div> : <p className="text-sm text-[#667085]">Enter a target CGPA to see the SGPA you need.</p>}
+          <div className="min-w-0">
+            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Required SGPA</p>
+            <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#16336d]">{required ? fmt(Math.max(0, required.required)) : '—'}</p>
+            <p className={`whitespace-nowrap text-[11px] font-extrabold ${required?.status === 'impossible' ? 'text-red-600' : 'text-emerald-700'}`}>
+              {required ? (required.status === 'impossible' ? 'Impossible' : required.status === 'secured' ? 'Secured ✓' : 'Achievable ✓') : 'set target'}
+            </p>
+          </div>
+        </div>
+        {cgpaError && <p className="mt-0.5 text-center text-[11px] font-semibold text-red-600">{cgpaError}</p>}
         {required && (required.status === 'impossible'
-          ? <p className="mt-2 text-sm text-[#344054]">Impossible this semester. Max reachable CGPA is {fmt(required.maxReachableCgpa)}.</p>
+          ? <p className="mt-1 text-center text-xs text-[#344054]">Impossible this semester. Max reachable CGPA is {fmt(required.maxReachableCgpa)}.</p>
           : required.status === 'secured'
-            ? <p className="mt-2 text-sm text-[#344054]">Already above target — this target is secured.</p>
+            ? <p className="mt-1 text-center text-xs text-[#344054]">Already above target — this target is secured.</p>
             : required.firstSemester
-              ? <p className="mt-2 text-sm text-[#344054]">First semester — required SGPA equals your target.</p>
+              ? <p className="mt-1 text-center text-xs text-[#344054]">First semester — required SGPA equals your target.</p>
               : null)}
         {projection && projection.projectedSgpa !== null && <>
-          <hr className="my-4 border-[#e4e6e1]" />
-          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <hr className="my-2.5 border-[#e4e6e1]" />
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
+          <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#667085]">Projected SGPA</p>
-              <p className="mt-1 text-2xl font-extrabold text-[#16336d]">{fmt(projection.projectedSgpa)}</p>
+              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Projected SGPA</p>
+              <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedSgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#667085]">New CGPA</p>
-              <p className="mt-1 text-2xl font-extrabold text-[#16336d]">{fmt(projection.projectedCgpa)}</p>
+              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">New CGPA</p>
+              <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedCgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#667085]">Buffer</p>
+              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Buffer</p>
               {required
-                ? <p className={`mt-1 text-2xl font-extrabold ${projection.projectedSgpa >= required.required ? 'text-emerald-700' : 'text-red-600'}`}>
+                ? <p className={`mt-0.5 text-xl font-extrabold leading-tight ${projection.projectedSgpa >= required.required ? 'text-emerald-700' : 'text-red-600'}`}>
                     {projection.projectedSgpa >= required.required ? '+' : '−'}{fmt(Math.abs(projection.projectedSgpa - required.required))}
                   </p>
-                : <p className="mt-1 text-2xl font-extrabold text-[#98a2b3]">—</p>}
+                : <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#98a2b3]">—</p>}
             </div>
           </div>
-          {required && <p className="mt-3 text-sm text-[#344054]">
-            {projection.projectedSgpa >= required.required ? 'Meets your required SGPA.' : `Below required SGPA by ${fmt(required.required - projection.projectedSgpa)}.`}
-          </p>}
         </>}
         {projection && projection.projectedSgpa === null && projection.targetedCredits > 0 && <>
-          <hr className="my-4 border-[#e4e6e1]" />
-          <p className="text-xs font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
-          <p className="mt-2 text-sm text-[#667085]">Set a target for every course to see the projection ({projection.targetedCredits}/{projection.semesterCredits} credits targeted).</p>
+          <hr className="my-2.5 border-[#e4e6e1]" />
+          <p className="text-[11px] font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
+          <p className="mt-1 text-xs text-[#667085]">Set a target for every course to see the projection ({projection.targetedCredits}/{projection.semesterCredits} credits targeted).</p>
         </>}
-        <div className="mt-4">
-          <p className="mb-1 text-xs font-bold text-[#344054]">Semester</p>
-          <SimplePicker label="Semester" value={semester?.id ?? ''}
+      </Card>
+      </div>
+
+      <div className="flex items-center gap-2.5 px-1">
+        <p className="shrink-0 text-[11px] font-bold text-[#344054]">Semester</p>
+        <div className="min-w-0 flex-1">
+          <SimplePicker compact label="Semester" value={semester?.id ?? ''}
             options={data.semesters.map((item) => ({ value: item.id, label: item.name }))}
             onChange={(id) => save({ ...prefRef.current, semesterId: id })} />
         </div>
-      </Card>
       </div>
 
       {courses.length === 0 && <Card><p className="text-sm text-[#667085]">No courses in this semester yet. Add them in GPA Calculator.</p></Card>}
