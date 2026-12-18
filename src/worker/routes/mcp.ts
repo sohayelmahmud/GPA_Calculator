@@ -273,7 +273,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'get_schedule', scope: 'schedule:read',
-        description: 'Weekly class schedule and upcoming makeup classes for your section. Each course has status "visible" or "hidden": hidden means the student hid it from the timetable only — its deadlines, exam and credits still count, and it has no slots here. droppedCourses lists course codes the student dropped; dropped courses are removed everywhere (schedule, deadlines, exams).',
+        description: 'Weekly class schedule and upcoming makeup classes for your section. Each course has status "visible" or "hidden": hidden means the student hid it from the timetable only — its deadlines, exam and credits still count, and it has no slots here. droppedCourses lists course codes the student dropped; dropped courses are removed everywhere (schedule, deadlines, exams). classExceptions lists class changes for specific dates: type "cancelled" (class not happening on covered dates, no replacement unless a makeup exists), "online" (same day/time, room Online, optional note/link), or "off" (hidden from startDate until endDate, or permanent; earlier dates stay normal). Match an exception to a slot by slotId, or by courseCode+day+start+end. Rows sharing a groupId are one bulk mark: scope "whole-day" (every class that date) or "classes-off" (every dated class off for the range/permanent).',
         inputSchema: obj({ ...targetProps }),
         run: async (ctx, args) => {
             const [data, { dropped, hidden }] = await Promise.all([
@@ -293,6 +293,7 @@ const TOOLS: Tool[] = [
                 droppedCourses: [...dropped].sort(),
                 slots: (data.slots ?? []).filter((slot: any) => !slotGone(slot.course_code)),
                 makeupClasses: (data.makeupClasses ?? []).filter((m: any) => !slotGone(m.courseCode)),
+                classExceptions: (data.classExceptions ?? []).filter((e: any) => !slotGone(e.courseCode)),
                 needsSection: data.needsSection,
             };
         },

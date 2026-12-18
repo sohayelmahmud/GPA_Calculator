@@ -11,6 +11,7 @@ import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
 import { localDateString } from '@shared/makeup';
+import { applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
@@ -273,6 +274,10 @@ export default function TimetableTab({
     taskSettings.showOnCalendar);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
+  const classExceptions = schedule.classExceptions ?? [];
+  const hasClassChangeOn = (key: string, dayShort: string) =>
+    classExceptions.some((exception) =>
+      exception.day.slice(0, 3) === dayShort && exceptionCoversDate(exception, key));
   // Proportional cells: 7 x 1fr, square via aspect-ratio. Narrow
   // phones shrink peek/gap so the full week fits; >=320px strip keeps
   // the original 10px peek + 6px gap exactly.
@@ -415,8 +420,15 @@ export default function TimetableTab({
       makeupDate: makeup.date,
       makeupNote: makeup.note,
     }));
+  // Class changes for the selected date: cancelled greyed, online
+  // room Online, class off removed (past dates before its start
+  // stay normal history).
   const selectedSlots = [
-    ...(isValidWeekDay(selectedDay) ? schedule.slots.filter((slot) => slot.day_of_week === selectedDay) : []),
+    ...applyClassExceptions(
+      isValidWeekDay(selectedDay) ? schedule.slots.filter((slot) => slot.day_of_week === selectedDay) : [],
+      schedule.classExceptions ?? [],
+      selectedDate,
+    ),
     ...selectedMakeup,
   ].sort((a, b) => timeInMinutes(a.start_time) - timeInMinutes(b.start_time));
   const availableCourses = useMemo(() => groupOptions(schedule.options ?? []), [schedule.options]);
@@ -490,6 +502,7 @@ export default function TimetableTab({
           {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
           {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
           {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
+          {hasClassChangeOn(key, WEEKDAY_SHORT[(date.getDay() + 6) % 7]) && <span className="h-1.5 w-1.5 rounded-full bg-[#d92d20]" />}
         </span>
       </button>
     );
@@ -926,7 +939,7 @@ export default function TimetableTab({
           {selectedSlots.map((slot, index) => (
             <div
               key={slot.id}
-              className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(23,34,53,0.03)]"
+              className={`flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 shadow-[0_2px_8px_rgba(23,34,53,0.03)] ${slot.classStatus === 'cancelled' ? 'opacity-55' : ''}`}
             >
               <div className="w-[68px] shrink-0 text-xs font-semibold text-[#16336d]">
                 {formatStudentHubTime(slot.start_time)}
@@ -934,10 +947,16 @@ export default function TimetableTab({
               </div>
               <span aria-hidden="true" className={`h-9 w-1 shrink-0 rounded-md ${slotAccentBars[index % slotAccentBars.length]}`} />
               <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-semibold text-[#172235]">
-                  {slot.course_code} - {getCourseName(slot, schedule)}
+                <p className={`flex items-center text-xs font-semibold text-[#172235] ${slot.classStatus === 'cancelled' ? 'line-through' : ''}`}>
+                  <span className="min-w-0 truncate">{slot.course_code} - {getCourseName(slot, schedule)}</span>
                   {slot.makeup && (
-                    <span className="ml-1.5 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">MAKEUP</span>
+                    <span className="ml-1.5 shrink-0 rounded bg-violet-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-violet-800">MAKEUP</span>
+                  )}
+                  {slot.classStatus === 'cancelled' && (
+                    <span className="ml-1.5 shrink-0 rounded bg-red-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-red-800">CANCELLED</span>
+                  )}
+                  {slot.classStatus === 'online' && (
+                    <span className="ml-1.5 shrink-0 rounded bg-blue-100 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-blue-800">ONLINE</span>
                   )}
                 </p>
                 <p className="mt-0.5 truncate text-[11px] text-[#667085]">
@@ -959,6 +978,14 @@ export default function TimetableTab({
                 </p>
                 {slot.makeup && slot.makeupNote && (
                   <p className="mt-0.5 text-[11px] text-[#667085]">{slot.makeupNote}</p>
+                )}
+                {slot.exceptionNote && (
+                  <p className="mt-0.5 text-[11px] text-[#667085]">{slot.exceptionNote}</p>
+                )}
+                {slot.exceptionLink && (
+                  <a href={slot.exceptionLink} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[11px] font-semibold text-[#16336d] underline">
+                    Join online class
+                  </a>
                 )}
               </div>
             </div>
