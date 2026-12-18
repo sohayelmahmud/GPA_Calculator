@@ -70,12 +70,16 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
 }
 
 // Theory/lab tradeoff (Jim, 19 Dec 2026): theory final is x, lab final
-// needed for the target grade is y — 6 scenarios, step 1 mark, window
-// centred on the current same-% required theory final. Default highlight
-// is the column where |theoryFinal - labNeed| is minimum (most balanced
-// pair); impossible lab columns are excluded when a feasible column
-// exists, ties take the first column from the left. Only when Final is
-// the sole remaining unknown in both parts; otherwise fixed lines stay.
+// needed for the target grade is y — 6 scenarios, step 1 mark. Default
+// highlight is the column where |theoryFinal - labNeed| is minimum (most
+// balanced pair); impossible lab columns are excluded when a feasible
+// column exists, ties take the first column from the left. The window is
+// shifted around the balanced point (theoryFinal ≈ labNeed) so that
+// highlighted column lands 3rd or 4th, closer to the middle, choosing
+// the window with fewer impossible columns; near the 0/max edges the
+// clamp can leave it nearer an end, which is unavoidable there. Only
+// when Final is the sole remaining unknown in both parts; otherwise
+// fixed lines stay.
 export interface TradeoffColumn {
   theoryFinal: number; theoryMax: number;
   labNeed: number; labMax: number; labStatus: TargetStatus;
@@ -91,28 +95,57 @@ export function tradeoffTable(input: {
   if (!finalOnly(theory) || !finalOnly(lab)) return null;
   const theoryMax = theory.requiredMarks.find((m) => m.kind === 'final')?.max ?? theory.finalMax ?? DEFAULT_MARK_MAX.final;
   const labMax = lab.requiredMarks.find((m) => m.kind === 'final')?.max ?? lab.finalMax ?? DEFAULT_MARK_MAX.final;
-  const centreRaw = theory.requiredAvgPercent === null ? theoryMax / 2 : (theory.requiredAvgPercent / 100) * theoryMax;
-  const centre = Math.min(theoryMax, Math.max(0, Math.round(centreRaw)));
-  // Window of 6 descending values, centre third, shifted at the 0/max edges.
-  const top = Math.min(theoryMax, Math.max(5, centre + 2));
   const totalCredits = theoryCredits + labCredits;
-  const columns: TradeoffColumn[] = [];
-  for (let i = 0; i < 6; i += 1) {
-    const theoryFinal = top - i;
+  const rawLabNeedAt = (theoryFinal: number) => {
     const theoryPercent = theory.earned + (theoryFinal / theoryMax) * theoryFinalWeight;
     const neededLabPercent = (targetPercent - theoryPercent * (theoryCredits / totalCredits)) / (labCredits / totalCredits);
-    const rawLabNeed = ((neededLabPercent - lab.earned) / labFinalWeight) * labMax;
+    return ((neededLabPercent - lab.earned) / labFinalWeight) * labMax;
+  };
+  const buildColumns = (top: number): TradeoffColumn[] => Array.from({ length: 6 }, (_, i) => {
+    const theoryFinal = top - i;
+    const rawLabNeed = rawLabNeedAt(theoryFinal);
     const labStatus: TargetStatus = rawLabNeed <= 0 ? 'secured' : rawLabNeed > labMax ? 'impossible' : 'on-track';
-    columns.push({ theoryFinal, theoryMax, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus });
-  }
-  const feasible = columns.some((column) => column.labStatus !== 'impossible');
-  let defaultIndex = 0; let bestDiff = Infinity;
-  columns.forEach((column, index) => {
-    if (feasible && column.labStatus === 'impossible') return;
-    const diff = Math.abs(column.theoryFinal - column.labNeed);
-    if (diff < bestDiff) { bestDiff = diff; defaultIndex = index; }
+    return { theoryFinal, theoryMax, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus };
   });
-  return { columns, defaultIndex };
+  const defaultIndexOf = (columns: TradeoffColumn[]) => {
+    const feasible = columns.some((column) => column.labStatus !== 'impossible');
+    let defaultIndex = 0; let bestDiff = Infinity;
+    columns.forEach((column, index) => {
+      if (feasible && column.labStatus === 'impossible') return;
+      const diff = Math.abs(column.theoryFinal - column.labNeed);
+      if (diff < bestDiff) { bestDiff = diff; defaultIndex = index; }
+    });
+    return defaultIndex;
+  };
+  // Balanced point: solve theoryFinal = rawLabNeed(theoryFinal), a line
+  // rawLabNeed = intercept - slope * theoryFinal.
+  const intercept = rawLabNeedAt(0);
+  const slope = intercept - rawLabNeedAt(1);
+  const balancedRaw = slope > -1 ? intercept / (1 + slope) : theoryMax / 2;
+  const balanced = Math.min(theoryMax, Math.max(0, Math.round(balancedRaw)));
+  // Candidate windows around the balanced point; score prefers the
+  // highlight in column 3/4 (index 2/3), then fewer impossible columns,
+  // then highlight closer to the middle, then window closer to balanced.
+  const minTop = Math.min(5, theoryMax);
+  const clampTop = (top: number) => Math.min(theoryMax, Math.max(minTop, top));
+  const candidateTops = [...new Set(
+    Array.from({ length: 10 }, (_, i) => clampTop(balanced - 3 + i)),
+  )];
+  let best: TradeoffTable | null = null; let bestScore: number[] | null = null;
+  for (const top of candidateTops) {
+    const columns = buildColumns(top);
+    const defaultIndex = defaultIndexOf(columns);
+    const score = [
+      defaultIndex === 2 || defaultIndex === 3 ? 0 : 1,
+      columns.filter((column) => column.labStatus === 'impossible').length,
+      Math.abs(defaultIndex - 2.5),
+      Math.abs(top - (balanced + 2.5)),
+    ];
+    const better = bestScore === null || score.some((value, i) => value !== bestScore![i] && value < bestScore![i]
+      && score.slice(0, i).every((prev, j) => prev === bestScore![j]));
+    if (better) { best = { columns, defaultIndex }; bestScore = score; }
+  }
+  return best;
 }
 
 export interface CourseTarget {

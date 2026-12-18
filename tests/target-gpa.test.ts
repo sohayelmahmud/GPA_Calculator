@@ -59,31 +59,47 @@ const tradeoff = (theory: PartTarget, lab: PartTarget) => tradeoffTable({
 
 test('target GPA tradeoff table: theory x, lab y, 6 values', () => {
   const table = tradeoff(part({}), part({ part: 'lab', earned: 46.5, requiredAvgPercent: 77, requiredMarks: [{ kind: 'final', need: 38.5, max: 50 }] }));
-  assert.deepEqual(table?.columns.map((c) => c.theoryFinal), [47, 46, 45, 44, 43, 42]);
-  assert.deepEqual(table?.columns.map((c) => c.labNeed), [32.5, 35.5, 38.5, 41.5, 44.5, 47.5]);
+  // Window shifted so the balanced column is 4th (index 3): 46..41 has
+  // one impossible column (41/50.5); 45..40 would put it 3rd but with
+  // two impossible columns, so fewer impossible wins.
+  assert.deepEqual(table?.columns.map((c) => c.theoryFinal), [46, 45, 44, 43, 42, 41]);
+  assert.deepEqual(table?.columns.map((c) => c.labNeed), [35.5, 38.5, 41.5, 44.5, 47.5, 50.5]);
   // Default highlight = minimum |theory - lab| column: 43 / 44.5, diff 1.5.
-  assert.equal(table?.defaultIndex, 4);
+  assert.equal(table?.defaultIndex, 3);
   // Mid still remaining in a part: no table, fixed lines stay.
   assert.equal(tradeoff(part({ remainingKinds: ['mid', 'final'] }), part({ part: 'lab' })), null);
 });
 
 test('target GPA tradeoff table: edge window, impossible and secured lab', () => {
-  const lab = part({ part: 'lab', earned: 46.5, requiredAvgPercent: 77, requiredMarks: [{ kind: 'final', need: 38.5, max: 50 }] });
-  const nearTop = tradeoff(part({ earned: 36, requiredAvgPercent: 98 }), lab);
+  // Balanced point 49/49 near the max edge: window clamps to 50..45 and
+  // the highlight stays 2nd — closer to the middle is impossible there.
+  const nearTop = tradeoff(
+    part({ earned: 35, requiredAvgPercent: 100, requiredMarks: [{ kind: 'final', need: 50, max: 50 }] }),
+    part({ part: 'lab', earned: 39, requiredAvgPercent: 98, requiredMarks: [{ kind: 'final', need: 49, max: 50 }] }),
+  );
   assert.deepEqual(nearTop?.columns.map((c) => c.theoryFinal), [50, 49, 48, 47, 46, 45]);
-  const nearZero = tradeoff(part({ earned: 84, requiredAvgPercent: 2 }), lab);
+  assert.equal(nearTop?.defaultIndex, 1);
+  // Balanced point 1/1 near zero: window clamps to 5..0, highlight 5th,
+  // and the high-theory columns are secured (lab need 0).
+  const nearZero = tradeoff(
+    part({ earned: 84, requiredAvgPercent: 2 }),
+    part({ part: 'lab', earned: 84, requiredAvgPercent: 2, requiredMarks: [{ kind: 'final', need: 1, max: 50 }] }),
+  );
   assert.deepEqual(nearZero?.columns.map((c) => c.theoryFinal), [5, 4, 3, 2, 1, 0]);
+  assert.equal(nearZero?.defaultIndex, 4);
+  assert.ok(nearZero?.columns.some((c) => c.labStatus === 'secured' && c.labNeed === 0));
   const hardLab = part({ part: 'lab', earned: 30, requiredAvgPercent: 110, status: 'impossible', requiredMarks: [{ kind: 'final', need: 55, max: 50 }] });
   const impossible = tradeoff(part({}), hardLab);
   assert.ok(impossible?.columns.some((c) => c.labStatus === 'impossible' && c.labNeed > 50));
-  const easyLab = part({ part: 'lab', earned: 84, requiredAvgPercent: 2, requiredMarks: [{ kind: 'final', need: 1, max: 50 }] });
-  const secured = tradeoff(part({ earned: 45, requiredAvgPercent: 80 }), easyLab);
-  assert.ok(secured?.columns.some((c) => c.labStatus === 'secured' && c.labNeed === 0));
+  // Balanced tie 48/46 vs 47/49 still lands 3rd even with impossible
+  // columns present.
+  assert.equal(impossible?.defaultIndex, 2);
 });
 
 test('target GPA tradeoff default: min difference, tie first-left, impossible excluded', () => {
   // Tie: 44/42 and 43/45 both diff 2 — first from the left wins.
   const tie = tradeoff(part({}), part({ part: 'lab', earned: 46, requiredAvgPercent: 78, requiredMarks: [{ kind: 'final', need: 39, max: 50 }] }));
+  assert.deepEqual(tie?.columns.map((c) => c.theoryFinal), [47, 46, 45, 44, 43, 42]);
   assert.deepEqual(tie?.columns.map((c) => c.labNeed), [33, 36, 39, 42, 45, 48]);
   assert.equal(tie?.defaultIndex, 3);
   // Impossible 49/50.5 has smaller diff (1.5) than feasible 50/47.5 (2.5),
