@@ -8,6 +8,7 @@ import Profile from '@/pages/Profile';
 import Auth from '@/pages/Auth';
 import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
+import TargetGpaPage from '@/components/gpa/TargetGpaPage';
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 
@@ -117,6 +118,14 @@ export default function App() {
         element={
           <GpaPage>
             <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
+          </GpaPage>
+        }
+      />
+      <Route
+        path="/target-gpa"
+        element={
+          <GpaPage title="Target GPA" backTab="Explore">
+            <TargetGpaPage data={dataHook.data} userId={user?.id ?? null} />
           </GpaPage>
         }
       />
