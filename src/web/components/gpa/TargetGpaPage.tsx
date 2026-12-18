@@ -53,14 +53,21 @@ function SimplePicker({ label, value, options, onChange }: {
 function partLine(part: PartTarget): string {
   const name = part.part === 'theory' ? 'Theory' : 'Lab';
   if (part.status === 'secured') return `${name}: already secured for this target.`;
-  if (part.requiredFinalMarks !== null && part.finalMax !== null) {
-    return `${name}: need ${fmt(part.requiredFinalMarks, part.requiredFinalMarks % 1 ? 1 : 0)}/${part.finalMax} in Final (${fmt(part.requiredAvgPercent, 1)}%).`;
-  }
   if (part.requiredAvgPercent === null) return `${name}: no marks remaining.`;
+  // Marks numbers first (Mid /25, Final /50), percent secondary — Jim, 19 Dec 2026.
+  // Old avg%-only line kept for reference:
+  // return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
+  if (part.requiredMarks.length > 0) {
+    const marks = part.requiredMarks
+      .map((item) => {
+        const percent = (item.need / item.max) * 100;
+        return `${item.kind === 'mid' ? 'Mid' : 'Final'} ${fmt(item.need, item.need % 1 ? 1 : 0)}/${item.max} (${fmt(percent, percent % 1 ? 1 : 0)}%)`;
+      })
+      .join(' · ');
+    return `${name}: ${marks}`;
+  }
   const remaining = part.remainingKinds.map((kind) => kind === 'mid' ? 'Mid' : kind === 'final' ? 'Final' : kind).join(' + ');
-  const scenario = part.scenarioFinalPercent !== null
-    ? ` If Mid is 70%, Final needs ${fmt(Math.max(0, part.scenarioFinalPercent), 1)}%.` : '';
-  return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.${scenario}`;
+  return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
 }
 
 export default function TargetGpaPage({ data, userId }: { data: AppData; userId: string | null }) {

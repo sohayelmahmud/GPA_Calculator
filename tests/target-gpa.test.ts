@@ -19,8 +19,17 @@ test('target GPA: required SGPA and impossible max reachable', () => {
 test('target GPA: OOP before mid average, after mid exact final', () => {
   const before = courseTarget(course(), [mark('assignment', 9, 10), mark('quiz', 12, 15), mark('final', null, 50)], scale, 'A-');
   assert.equal(before?.parts[0].requiredAvgPercent?.toFixed(1), '78.7');
+  // Before mid: expected Mid /25 and Final /50 numbers, ceil to 0.5.
+  assert.deepEqual(before?.parts[0].requiredMarks, [
+    { kind: 'mid', need: 20, max: 25 },
+    { kind: 'final', need: 39.5, max: 50 },
+  ]);
   const after = courseTarget(course(), [mark('assignment', 9, 10), mark('quiz', 12, 15), mark('mid', 40, 50), mark('final', null, 50)], scale, 'A-');
   assert.equal(after?.parts[0].requiredFinalMarks, 39);
+  assert.deepEqual(after?.parts[0].requiredMarks, [{ kind: 'final', need: 39, max: 50 }]);
+  // No final mark item entered: Final defaults to /50, Mid to /25.
+  const noItems = courseTarget(course(), [mark('assignment', 9, 10), mark('quiz', 12, 15), mark('mid', 20, 25)], scale, 'A-');
+  assert.deepEqual(noItems?.parts[0].requiredMarks, [{ kind: 'final', need: 39, max: 50 }]);
 });
 
 test('target GPA: secured, lab split, custom scale, projection', () => {
@@ -29,6 +38,10 @@ test('target GPA: secured, lab split, custom scale, projection', () => {
   const labCourse = course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 }, lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } });
   const lab = courseTarget(labCourse, [mark('assignment', 25, 25, 'lab')], scale, 'A-');
   assert.equal(lab?.parts.length, 2); assert.equal(lab?.parts[1].earned, 25);
+  assert.deepEqual(lab?.parts[1].requiredMarks, [
+    { kind: 'mid', need: 18.5, max: 25 },
+    { kind: 'final', need: 37, max: 50 },
+  ]);
   const custom = scale.map((g) => g.letter === 'A' ? { ...g, min_percent: 90 } : g);
   assert.equal(courseTarget(course(), [], custom, 'A')?.parts[0].requiredAvgPercent, 90);
   const data = { semesters: [{ id: 's1', user_id: 'u', name: 'Sem 2', sort_order: 0 }], courses: [course()], marks: [], gradeScale: scale, previousSemesters: [] };

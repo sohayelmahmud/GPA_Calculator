@@ -25,11 +25,16 @@ export function currentBeforeSemester(data: AppData, semesterId: string | null) 
   return { cgpa: result.cgpa, doneCredits: result.totalCredits };
 }
 
+export interface RequiredMark { kind: 'mid' | 'final'; need: number; max: number; }
 export interface PartTarget {
   part: MarkPart; earned: number; remainingWeight: number; requiredAvgPercent: number | null;
   status: TargetStatus; remainingKinds: MarkKind[]; finalMax: number | null;
   requiredFinalMarks: number | null; scenarioFinalPercent: number | null;
+  requiredMarks: RequiredMark[];
 }
+// Jim, 19 Dec 2026: show marks numbers — Mid based on 25, Final based on 50,
+// unless an entered mark item carries its own total.
+export const DEFAULT_MARK_MAX: Record<'mid' | 'final', number> = { mid: 25, final: 50 };
 const KINDS: MarkKind[] = ['assignment', 'quiz', 'mid', 'final'];
 export function partTarget(course: Course, marks: Mark[], part: MarkPart, weights: Record<MarkKind, number>, targetPercent: number): PartTarget {
   const partMarks = marks.filter((m) => m.course_id === course.id && m.part === part);
@@ -50,7 +55,18 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
   if (mid && final && !mid.graded && !final.graded && mid.weight > 0 && final.weight > 0) {
     scenarioFinalPercent = ((targetPercent - earned - 0.7 * mid.weight) / final.weight) * 100;
   }
-  return { part, earned, remainingWeight, requiredAvgPercent, status, remainingKinds: remaining.map((c) => c.kind), finalMax: finalItem?.max ?? null, requiredFinalMarks, scenarioFinalPercent };
+  // Expected Mid/Final marks at the required average: before mid is entered
+  // both numbers show; after mid, only the exact Final number remains.
+  const requiredMarks: RequiredMark[] = [];
+  if (requiredAvgPercent !== null && requiredAvgPercent > 0 && status !== 'secured') {
+    for (const kind of ['mid', 'final'] as const) {
+      if (!remaining.some((c) => c.kind === kind)) continue;
+      const item = partMarks.find((m) => m.kind === kind && m.max > 0);
+      const max = item?.max ?? DEFAULT_MARK_MAX[kind];
+      requiredMarks.push({ kind, need: ceilHalf((requiredAvgPercent / 100) * max), max });
+    }
+  }
+  return { part, earned, remainingWeight, requiredAvgPercent, status, remainingKinds: remaining.map((c) => c.kind), finalMax: finalItem?.max ?? null, requiredFinalMarks, scenarioFinalPercent, requiredMarks };
 }
 
 export interface CourseTarget {
