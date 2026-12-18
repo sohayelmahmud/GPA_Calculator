@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
 import { localDateString, weekdayOfDate } from '@shared/makeup';
+import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
@@ -848,8 +849,15 @@ export default function StudentHub({
       makeupDate: makeup.date,
       makeupNote: makeup.note,
     }));
+  // Class changes for today: cancelled stays greyed in the list,
+  // online keeps day/time with room Online, class off is removed.
+  // Makeup slots are separate classes and never take the change.
   const todaySlots = [
-    ...timetableSchedule.slots.filter((slot) => slot.day_of_week === todayDay),
+    ...applyClassExceptions(
+      timetableSchedule.slots.filter((slot) => slot.day_of_week === todayDay),
+      timetableSchedule.classExceptions ?? [],
+      todayDate,
+    ),
     ...todayMakeupSlots,
   ].sort((a, b) => {
       const [ah, am] = a.start_time.split(':').map(Number);
@@ -857,12 +865,16 @@ export default function StudentHub({
       return (ah * 60 + am || 0) - (bh * 60 + bm || 0);
     });
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
-  const activeSlot = todaySlots.find((slot) => {
+  // Hero picks skip cancelled classes; they stay greyed in Rest of
+  // today. (Before class changes, hero took the first active/next
+  // slot with no status check.)
+  const heroSlots = todaySlots.filter(isHeroEligible);
+  const activeSlot = heroSlots.find((slot) => {
     const [startHour, startMinute] = slot.start_time.split(':').map(Number);
     const [endHour, endMinute] = slot.end_time.split(':').map(Number);
     return nowMinutes >= startHour * 60 + startMinute && nowMinutes < endHour * 60 + endMinute;
   });
-  const nextSlot = activeSlot ?? todaySlots.find((slot) => {
+  const nextSlot = activeSlot ?? heroSlots.find((slot) => {
     const [hour, minute] = slot.start_time.split(':').map(Number);
     return hour * 60 + minute > nowMinutes;
   });

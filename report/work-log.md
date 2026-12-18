@@ -1,5 +1,22 @@
 # Work log — everything
 
+## 18 Dec 2026 — Mark day / classes gold action card (branch `new-feat`, not deployed)
+
+- Problem: the bulk entry card looked like another white class entry, so it was easy to miss above the slot list.
+- Fix: visual only — muted-gold surface matching the CR card colour family (`.cr-bulk-card`, Glass/Classic light/dark), calendar SVG icon in a light translucent squircle, subtitle "Whole day or classes off period", chevron right. Click behaviour, form and bulk groups unchanged.
+
+## 18 Dec 2026 — whole-day / classes-off bulk class changes (branch `new-feat`, not deployed)
+
+- Problem: university closed or all-online for a day meant editing every class one by one; a section-wide break had no single mark.
+- Fix: CR timetable gets **Mark day / classes** — same bottom-sheet form as the per-class change (segmented Cancelled/Online/Class off, From/Until native dates, permanent toggle, note/link, same Save placement) with a Whole day / Classes off scope switch. Whole day applies to every regular class on that date (hybrid/no-day excluded); classes off applies to every dated class for a From–Until range or permanent, past history stays. Stored as one `class_exceptions` row per affected slot sharing `group_id`/`scope`, so student display, hero-skip, offline cache and per-class removal reuse the single-class logic; exact duplicates are skipped with created/skipped counts reported, and the group lists on the CR page with one-tap remove. CR own section only, Owner any.
+- Tests: bulk slot selection (whole-day weekday only, hybrid excluded, classes-off all dated), online times kept, range/permanent forward-only in `tests/cr.test.ts`; bulk create/delete authorization (own/other/student/Owner) and dedupe counts in `tests/cr-authz.test.ts`. Suite 248/248, build pass. Phone-width screenshots checked light/dark (CSS harness).
+
+## 18 Dec 2026 — class changes: cancelled / online / class off (branch `new-feat`, not deployed)
+
+- Problem: a cancelled, online, or permanently-off class could only be handled by deleting the timetable slot by hand, losing history and giving students no signal.
+- Fix: new runtime table `class_exceptions` (section + slot identity + type + start/end/permanent + note/link), CR CRUD at `/api/studenthub/cr/class-exceptions` (own section only, Owner any), merged into the schedule response so Home/Calendar/offline cache share it. Cancelled needs no replacement date (makeup stays separate), online keeps day/time with room "Online" plus optional note/link, class off takes a date range or permanent and hides forward only. CR timetable entries are now tap-to-edit like Tasks, with class-change options and Delete inside the form. Student cards: cancelled greyed/strikethrough with red CANCELLED tag and hero skips it, online blue ONLINE tag. MCP `get_schedule` exposes explicit `classExceptions`.
+- Tests: pure logic (range, permanent, hero skip, online room, shared-slot match, priority, validation) in `tests/cr.test.ts`, authorization create/edit/delete/move in `tests/cr-authz.test.ts`. Suite 235/235, build pass. Phone-width screenshots checked light/dark.
+
 - 12 Dec 2026 evening: PR #3 (leak fixes H3/H4/M18 + round-3 worth-fixing + batch 2), PR #4 (live UX batch, Today hero night rule, profile card, availability Retry), PR #5 (availability auto-retry on 5xx; root cause intermittent endpoint 500s from D1 contention, not user network) merged and deployed, verified live 21:56 PKT. Deploy lesson: wrangler neither pulls nor builds. Feature branch is now `muse/new-feat`; first commit removes You Settings tile, GPA becomes full-width horizontal card. Exam datesheet feature planned from Jim's Terminal FA26 v1.3 PDF — see exam-datesheet-plan.md. Archived round-3.md and course-db-plan.md (done) into report/archive/.
 
 

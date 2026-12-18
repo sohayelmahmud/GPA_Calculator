@@ -763,11 +763,54 @@ routineRoutes.get('/api/studenthub/schedule', async (c) => {
             }));
     }
 
+    // Class changes (cancelled / online / class off) for this
+    // section, merged like makeup so Home/Calendar/offline cache
+    // share them. All rows ride along, past included: a past
+    // cancelled class stays greyed history on Calendar, and class
+    // off only hides dates from its start forward. The client
+    // applies them per date (shared/classExceptions).
+    let classExceptions: unknown[] = [];
+    if (!needsSection && selectedChoice) {
+        await ensureCrTables(c.env.gpa_db);
+        const canon = canonSection(selectedChoice.section_code, semester);
+        const rows = await c.env.gpa_db
+            .prepare(
+                `SELECT * FROM class_exceptions
+                 WHERE UPPER(program) = ? AND semester = ?
+                 ORDER BY start_date ASC, start_time ASC`,
+            )
+            .bind(program, semester)
+            .all()
+            .catch(() => ({ results: [] as any[] }));
+        classExceptions = (rows.results as any[])
+            .filter((row) => canonSection(row.section, semester) === canon)
+            .map((row) => ({
+                id: String(row.id),
+                program,
+                semester,
+                section: row.section ?? null,
+                slotId: String(row.slot_id ?? ''),
+                courseCode: String(row.course_code ?? '').toUpperCase(),
+                day: String(row.day ?? '').slice(0, 3),
+                start: String(row.start_time ?? ''),
+                end: String(row.end_time ?? ''),
+                type: String(row.type ?? ''),
+                startDate: String(row.start_date ?? ''),
+                endDate: row.end_date ?? null,
+                permanent: Number(row.permanent ?? 0) === 1,
+                note: row.note ?? '',
+                link: row.link ?? '',
+                groupId: row.group_id ?? '',
+                scope: row.scope ?? 'single',
+            }));
+    }
+
     return c.json({
         term: effectiveTerm,
         courses: [...courses.values()],
         slots,
         makeupClasses,
+        classExceptions,
         options,
         groups,
         sectionChoices,

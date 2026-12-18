@@ -42,6 +42,29 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                 )`,
             ),
             db.prepare(
+                `CREATE TABLE IF NOT EXISTS class_exceptions (
+                    id TEXT PRIMARY KEY,
+                    program TEXT NOT NULL,
+                    semester INTEGER NOT NULL,
+                    section TEXT NOT NULL,
+                    slot_id TEXT NOT NULL,
+                    course_code TEXT NOT NULL,
+                    day TEXT NOT NULL,
+                    start_time TEXT NOT NULL,
+                    end_time TEXT NOT NULL,
+                    type TEXT NOT NULL,
+                    start_date TEXT NOT NULL,
+                    end_date TEXT,
+                    permanent INTEGER NOT NULL DEFAULT 0,
+                    note TEXT,
+                    link TEXT,
+                    group_id TEXT,
+                    scope TEXT,
+                    created_by TEXT,
+                    created_at TEXT
+                )`,
+            ),
+            db.prepare(
                 `CREATE TABLE IF NOT EXISTS cr_applications (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id TEXT NOT NULL,
@@ -61,6 +84,14 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
         const cols = await db.prepare('PRAGMA table_info(cr_applications)').all<any>();
         if (!cols.results.some((r: any) => r.name === 'screenshots')) {
             await db.prepare('ALTER TABLE cr_applications ADD COLUMN screenshots TEXT').run();
+        }
+        // Bulk class-change group, added later.
+        const exceptionCols = await db.prepare('PRAGMA table_info(class_exceptions)').all<any>();
+        if (!exceptionCols.results.some((r: any) => r.name === 'group_id')) {
+            await db.prepare('ALTER TABLE class_exceptions ADD COLUMN group_id TEXT').run();
+        }
+        if (!exceptionCols.results.some((r: any) => r.name === 'scope')) {
+            await db.prepare('ALTER TABLE class_exceptions ADD COLUMN scope TEXT').run();
         }
         // Makeup type/note, added later.
         const makeupCols = await db.prepare('PRAGMA table_info(makeup_classes)').all<any>();

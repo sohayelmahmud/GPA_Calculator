@@ -12,6 +12,13 @@ import {
   updateStudentHubTaskTag,
   createCrMakeup,
   createCrSlot,
+  createCrBulkClassException,
+  createCrClassException,
+  deleteCrBulkClassException,
+  deleteCrClassException,
+  fetchCrClassExceptions,
+  updateCrClassException,
+  type ClassException,
   crSectionLabel,
   deleteCrExam,
   deleteCrMakeup,
@@ -229,12 +236,53 @@ interface MakeupDraft {
   note: string;
 }
 
+interface BulkChangeDraft {
+  scope: 'whole-day' | 'classes-off';
+  type: 'cancelled' | 'online' | 'off';
+  startDate: string;
+  endDate: string;
+  permanent: boolean;
+  note: string;
+  link: string;
+}
+
+interface ClassChangeDraft {
+  id: string | null;
+  type: 'cancelled' | 'online' | 'off';
+  startDate: string;
+  endDate: string;
+  permanent: boolean;
+  note: string;
+  link: string;
+}
+
+// Next date (today included) falling on the slot's weekday, so the
+// class-change form opens on the class's next occurrence.
+function nextOccurrence(day: string): string {
+  const index = DAYS.indexOf(day);
+  const now = new Date();
+  if (index === -1) return localDateString(now);
+  const todayIndex = (now.getDay() + 6) % 7; // Mon=0 … Sun=6
+  const add = (index - todayIndex + 7) % 7;
+  return localDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + add));
+}
+
+const CLASS_CHANGE_LABELS: Record<ClassChangeDraft['type'], string> = {
+  cancelled: 'Cancelled',
+  online: 'Online',
+  off: 'Class off',
+};
+
 export function CrTimetablePage(props: PageProps) {
   const { options, target, setKey, setOwnerTarget } = useTarget(props);
   const [slots, setSlots] = useState<CrSlot[]>([]);
+  const [exceptions, setExceptions] = useState<ClassException[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [draft, setDraft] = useState<SlotDraft | null>(null);
+  const [change, setChange] = useState<ClassChangeDraft | null>(null);
+  const [bulk, setBulk] = useState<BulkChangeDraft | null>(null);
+  const [bulkResult, setBulkResult] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
   const draftHybrid = draft?.type === 'Hybrid';
@@ -243,7 +291,12 @@ export function CrTimetablePage(props: PageProps) {
     if (!target) { setLoading(false); return; }
     setLoading(true);
     try {
-      setSlots(await fetchCrSlots(target));
+      const [slotList, exceptionList] = await Promise.all([
+        fetchCrSlots(target),
+        fetchCrClassExceptions(target).catch(() => [] as ClassException[]),
+      ]);
+      setSlots(slotList);
+      setExceptions(exceptionList);
       setError('');
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
@@ -251,7 +304,7 @@ export function CrTimetablePage(props: PageProps) {
       setLoading(false);
     }
   };
-  useEffect(() => { void load(); setDraft(null); }, [targetKey]);
+  useEffect(() => { void load(); setDraft(null); setChange(null); setBulk(null); setBulkResult(''); }, [targetKey]);
 
   const save = async () => {
     if (!target || !draft) return;
@@ -299,11 +352,155 @@ export function CrTimetablePage(props: PageProps) {
     if (!(await confirmDialog(`Delete ${slot.courseCode}${slot.day ? ` on ${slot.day}` : ''}? This changes the timetable for the whole section.`, { title: 'Delete class', confirmLabel: 'Delete', danger: true }))) return;
     try {
       await deleteCrSlot(slot.id);
-      if (draft?.id === slot.id) setDraft(null);
+      if (draft?.id === slot.id) { setDraft(null); setChange(null); }
       await load();
       props.onChanged();
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete class');
+    }
+  };
+
+  // Entry tap opens the form (like Tasks). The old per-entry
+  // edit/delete buttons are gone; delete lives at the form bottom
+  // and class-change options sit inside the same form.
+  const openSlot = (slot: CrSlot) => {
+    setError('');
+    setDraft({
+      id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
+      start: slot.start, end: slot.end, room: slot.room,
+      teacher: slot.teacher, type: slot.type,
+    });
+    const date = nextOccurrence(slot.day);
+    setChange({ id: null, type: 'cancelled', startDate: date, endDate: date, permanent: false, note: '', link: '' });
+  };
+
+  const slotExceptions = draft?.id
+    ? exceptions.filter((exception) => exception.slotId === draft.id
+      || (exception.courseCode.toUpperCase() === draft.courseCode.toUpperCase()
+        && exception.day === draft.day && exception.start === draft.start && exception.end === draft.end))
+    : [];
+
+  const saveChange = async () => {
+    if (!target || !draft?.id || !change) return;
+    if (!change.startDate || (!change.permanent && (!change.endDate || change.endDate < change.startDate))) {
+      setError('Pick a valid date range for the class change.');
+      return;
+    }
+    if (change.link.trim() && !/^https?:\/\/\S+$/.test(change.link.trim())) {
+      setError('Online link must start with http:// or https://');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    const input = {
+      program: target.program,
+      semester: target.semester,
+      section: target.section,
+      slotId: draft.id,
+      courseCode: draft.courseCode.trim().toUpperCase(),
+      day: draft.day,
+      start: draft.start,
+      end: draft.end,
+      type: change.type,
+      startDate: change.startDate,
+      endDate: change.permanent ? null : change.endDate,
+      permanent: change.type === 'off' && change.permanent,
+      note: change.note.trim(),
+      link: change.type === 'online' ? change.link.trim() : '',
+    };
+    try {
+      if (change.id) await updateCrClassException(change.id, input);
+      else await createCrClassException(input);
+      setDraft(null);
+      setChange(null);
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save class change');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeChange = async (exception: ClassException) => {
+    if (!(await confirmDialog(`Remove this ${CLASS_CHANGE_LABELS[exception.type].toLowerCase()} change?`, { title: 'Remove class change', confirmLabel: 'Remove', danger: true }))) return;
+    try {
+      await deleteCrClassException(exception.id);
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete class change');
+    }
+  };
+
+  // Bulk marks: whole day, or classes off for a period. Same form
+  // shape as the per-class change above (segmented type, From/Until,
+  // permanent toggle, note/link, Save placement) — design constant.
+  const openBulk = () => {
+    const today = localDateString(new Date());
+    setError('');
+    setBulkResult('');
+    setBulk({ scope: 'whole-day', type: 'cancelled', startDate: today, endDate: today, permanent: false, note: '', link: '' });
+  };
+
+  const saveBulk = async () => {
+    if (!target || !bulk) return;
+    if (!bulk.startDate || (bulk.scope === 'classes-off' && !bulk.permanent
+      && (!bulk.endDate || bulk.endDate < bulk.startDate))) {
+      setError('Pick a valid date range for the class change.');
+      return;
+    }
+    if (bulk.link.trim() && !/^https?:\/\/\S+$/.test(bulk.link.trim())) {
+      setError('Online link must start with http:// or https://');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const result = await createCrBulkClassException({
+        program: target.program,
+        semester: target.semester,
+        section: target.section,
+        scope: bulk.scope,
+        type: bulk.scope === 'classes-off' ? 'off' : bulk.type,
+        startDate: bulk.startDate,
+        endDate: bulk.scope === 'whole-day' ? bulk.startDate
+          : bulk.permanent ? null : bulk.endDate,
+        permanent: bulk.scope === 'classes-off' && bulk.permanent,
+        note: bulk.note.trim(),
+        link: bulk.scope === 'whole-day' && bulk.type === 'online' ? bulk.link.trim() : '',
+      });
+      setBulk(null);
+      setBulkResult(result.created
+        ? `Marked ${result.created} class${result.created === 1 ? '' : 'es'}${result.skipped ? `, ${result.skipped} already marked` : ''}.`
+        : 'Already marked — nothing new added.');
+      await load();
+      props.onChanged();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save class change');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const bulkGroups = (() => {
+    const groups = new Map<string, ClassException[]>();
+    for (const exception of exceptions) {
+      if (!exception.groupId) continue;
+      groups.set(exception.groupId, [...(groups.get(exception.groupId) ?? []), exception]);
+    }
+    return [...groups.entries()].map(([groupId, rows]) => ({ groupId, rows, first: rows[0] }));
+  })();
+
+  const removeBulk = async (groupId: string, label: string) => {
+    if (!(await confirmDialog(`Remove this ${label.toLowerCase()} mark for all its classes?`, { title: 'Remove class change', confirmLabel: 'Remove', danger: true }))) return;
+    try {
+      await deleteCrBulkClassException(groupId);
+      setBulkResult('');
+      await load();
+      props.onChanged();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete class change');
     }
   };
 
@@ -312,7 +509,7 @@ export function CrTimetablePage(props: PageProps) {
       <SectionPicker props={props} options={options} target={target} onChange={setKey} onOwnerChange={setOwnerTarget} />
       {error && !draft && <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2.5 text-xs text-red-800">{error}</p>}
       {draft && target && (
-        <FormPopup title={draft.id ? 'Edit class' : 'Add class'} error={error} onClose={() => setDraft(null)}>
+        <FormPopup title={draft.id ? 'Edit class' : 'Add class'} error={error} onClose={() => { setDraft(null); setChange(null); }}>
             <CourseSearchPicker
               autoFocus
               value={draft.courseCode}
@@ -370,17 +567,309 @@ export function CrTimetablePage(props: PageProps) {
               <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
                 {saving ? 'Saving…' : 'Save'}
               </button>
-              <button type="button" onClick={() => setDraft(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+              <button type="button" onClick={() => { setDraft(null); setChange(null); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+            </div>
+
+            {draft.id && change && (
+              <div className="border-t border-[#e4e9f2] pt-3">
+                <p className="text-sm font-bold text-[#172235]">Class change</p>
+                {slotExceptions.length > 0 && (
+                  <div className="mt-2 space-y-1.5">
+                    {slotExceptions.map((exception) => (
+                      <div key={exception.id} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2">
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left"
+                          style={{ minHeight: 0 }}
+                          onClick={() => setChange({
+                            id: exception.id, type: exception.type,
+                            startDate: exception.startDate,
+                            endDate: exception.endDate ?? exception.startDate,
+                            permanent: exception.permanent,
+                            note: exception.note, link: exception.link,
+                          })}
+                        >
+                          <span className="block truncate text-xs font-semibold text-[#172235]">
+                            {CLASS_CHANGE_LABELS[exception.type]} · {exception.startDate}
+                            {exception.permanent ? ' · Permanent' : exception.endDate && exception.endDate !== exception.startDate ? ` – ${exception.endDate}` : ''}
+                          </span>
+                          {exception.note && <span className="block truncate text-[11px] text-[#667085]">{exception.note}</span>}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Remove class change"
+                          onClick={() => void removeChange(exception)}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+                          style={{ minHeight: 0, minWidth: 0 }}
+                        >
+                          <Icon name="close" className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="Class change type">
+                  {(Object.keys(CLASS_CHANGE_LABELS) as Array<ClassChangeDraft['type']>).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      aria-pressed={change.type === type}
+                      onClick={() => setChange({ ...change, type, permanent: type === 'off' ? change.permanent : false })}
+                      className={`rounded-xl border px-2 py-2.5 text-xs font-bold ${change.type === type
+                        ? 'border-[#16336d] bg-[#16336d] text-white'
+                        : 'border-[#e1e4df] bg-white text-[#172235]'}`}
+                      style={{ minHeight: 0 }}
+                    >
+                      {CLASS_CHANGE_LABELS[type]}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] text-[#667085]">
+                  {change.type === 'cancelled'
+                    ? 'No replacement date needed. Add a makeup class separately if the teacher gives one.'
+                    : change.type === 'online'
+                      ? 'Same day, same time — room becomes Online.'
+                      : 'Hidden from the start date. Earlier classes stay in history.'}
+                </p>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <label className={labelClass}>
+                    From
+                    <input type="date" value={change.startDate} onChange={(event) => setChange({ ...change, startDate: event.target.value, endDate: change.endDate < event.target.value ? event.target.value : change.endDate })} className={`${inputClass} mt-1.5`} />
+                  </label>
+                  <label className={labelClass}>
+                    Until
+                    <input type="date" value={change.endDate} disabled={change.permanent} onChange={(event) => setChange({ ...change, endDate: event.target.value })} className={`${inputClass} mt-1.5 disabled:opacity-50`} />
+                  </label>
+                </div>
+                {change.type === 'off' && (
+                  <button
+                    type="button"
+                    aria-pressed={change.permanent}
+                    onClick={() => setChange({ ...change, permanent: !change.permanent })}
+                    className="mt-2 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-left"
+                    style={{ minHeight: 0 }}
+                  >
+                    <span className="text-xs font-semibold text-[#172235]">Permanent (till semester end)</span>
+                    <span className={`flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 ${change.permanent ? 'justify-end bg-[#16336d]' : 'justify-start bg-[#d7dce5]'}`}>
+                      <span className="h-5 w-5 rounded-full bg-white shadow" />
+                    </span>
+                  </button>
+                )}
+                <label className={`${labelClass} mt-2`}>
+                  Note (optional)
+                  <input value={change.note} onChange={(event) => setChange({ ...change, note: event.target.value })} placeholder="e.g. Teacher on leave" className={`${inputClass} mt-1.5`} />
+                </label>
+                {change.type === 'online' && (
+                  <label className={`${labelClass} mt-2`}>
+                    Online link (optional)
+                    <input value={change.link} onChange={(event) => setChange({ ...change, link: event.target.value })} placeholder="https://…" inputMode="url" className={`${inputClass} mt-1.5`} />
+                  </label>
+                )}
+                <div className="mt-3 flex gap-4">
+                  <button type="button" disabled={saving} onClick={() => void saveChange()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                    {saving ? 'Saving…' : change.id ? 'Save change' : 'Add change'}
+                  </button>
+                  {change.id && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const date = nextOccurrence(draft.day);
+                        setChange({ id: null, type: 'cancelled', startDate: date, endDate: date, permanent: false, note: '', link: '' });
+                      }}
+                      className="text-sm font-semibold text-[#667085]"
+                      style={{ minHeight: 0 }}
+                    >
+                      New change
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {draft.id && (
+              <div className="border-t border-[#e4e9f2] pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const slot = slots.find((item) => item.id === draft.id);
+                    if (slot) void remove(slot);
+                  }}
+                  className="text-sm font-bold text-red-600"
+                  style={{ minHeight: 0 }}
+                >
+                  Delete class
+                </button>
+              </div>
+            )}
+        </FormPopup>
+      )}
+
+
+      {bulk && target && (
+        <FormPopup title="Mark day / classes" error={error} onClose={() => setBulk(null)}>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Mark scope">
+              {([
+                ['whole-day', 'Whole day'],
+                ['classes-off', 'Classes off'],
+              ] as Array<[BulkChangeDraft['scope'], string]>).map(([scope, label]) => (
+                <button
+                  key={scope}
+                  type="button"
+                  aria-pressed={bulk.scope === scope}
+                  onClick={() => setBulk({
+                    ...bulk, scope,
+                    type: scope === 'classes-off' ? 'off' : bulk.type === 'off' ? 'cancelled' : bulk.type,
+                    permanent: scope === 'classes-off' ? bulk.permanent : false,
+                    endDate: scope === 'whole-day' ? bulk.startDate : bulk.endDate < bulk.startDate ? bulk.startDate : bulk.endDate,
+                  })}
+                  className={`rounded-xl border px-2 py-2.5 text-xs font-bold ${bulk.scope === scope
+                    ? 'border-[#16336d] bg-[#16336d] text-white'
+                    : 'border-[#e1e4df] bg-white text-[#172235]'}`}
+                  style={{ minHeight: 0 }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5" role="group" aria-label="Class change type">
+              {(Object.keys(CLASS_CHANGE_LABELS) as Array<BulkChangeDraft['type']>).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  aria-pressed={bulk.type === type}
+                  disabled={bulk.scope === 'classes-off' && type !== 'off'}
+                  onClick={() => setBulk({ ...bulk, type, permanent: type === 'off' ? bulk.permanent : false })}
+                  className={`rounded-xl border px-2 py-2.5 text-xs font-bold disabled:opacity-40 ${bulk.type === type
+                    ? 'border-[#16336d] bg-[#16336d] text-white'
+                    : 'border-[#e1e4df] bg-white text-[#172235]'}`}
+                  style={{ minHeight: 0 }}
+                >
+                  {CLASS_CHANGE_LABELS[type]}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-[#667085]">
+              {bulk.scope === 'classes-off'
+                ? 'Every dated class in the section hides for this period. Earlier classes stay in history.'
+                : bulk.type === 'cancelled'
+                  ? 'Every regular class that date is cancelled. No replacement date needed; add makeups separately.'
+                  : bulk.type === 'online'
+                    ? 'Every regular class that date keeps its time — room becomes Online.'
+                    : 'Every regular class that date hides. Earlier classes stay in history.'}
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <label className={labelClass}>
+                From
+                <input type="date" value={bulk.startDate} onChange={(event) => setBulk({ ...bulk, startDate: event.target.value, endDate: bulk.scope === 'whole-day' || bulk.endDate < event.target.value ? event.target.value : bulk.endDate })} className={`${inputClass} mt-1.5`} />
+              </label>
+              <label className={labelClass}>
+                Until
+                <input type="date" value={bulk.endDate} disabled={bulk.permanent || bulk.scope === 'whole-day'} onChange={(event) => setBulk({ ...bulk, endDate: event.target.value })} className={`${inputClass} mt-1.5 disabled:opacity-50`} />
+              </label>
+            </div>
+            {bulk.scope === 'classes-off' && (
+              <button
+                type="button"
+                aria-pressed={bulk.permanent}
+                onClick={() => setBulk({ ...bulk, permanent: !bulk.permanent })}
+                className="mt-2 flex w-full items-center justify-between rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-left"
+                style={{ minHeight: 0 }}
+              >
+                <span className="text-xs font-semibold text-[#172235]">Permanent (till semester end)</span>
+                <span className={`flex h-6 w-11 shrink-0 items-center rounded-full px-0.5 ${bulk.permanent ? 'justify-end bg-[#16336d]' : 'justify-start bg-[#d7dce5]'}`}>
+                  <span className="h-5 w-5 rounded-full bg-white shadow" />
+                </span>
+              </button>
+            )}
+            <label className={`${labelClass} mt-2`}>
+              Note (optional)
+              <input value={bulk.note} onChange={(event) => setBulk({ ...bulk, note: event.target.value })} placeholder={bulk.scope === 'classes-off' ? 'e.g. Semester break' : 'e.g. University closed'} className={`${inputClass} mt-1.5`} />
+            </label>
+            {bulk.scope === 'whole-day' && bulk.type === 'online' && (
+              <label className={`${labelClass} mt-2`}>
+                Online link (optional)
+                <input value={bulk.link} onChange={(event) => setBulk({ ...bulk, link: event.target.value })} placeholder="https://…" inputMode="url" className={`${inputClass} mt-1.5`} />
+              </label>
+            )}
+            <div className="mt-3 flex gap-4">
+              <button type="button" disabled={saving} onClick={() => void saveBulk()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                {saving ? 'Saving…' : 'Add change'}
+              </button>
+              <button type="button" onClick={() => setBulk(null)} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
             </div>
         </FormPopup>
       )}
 
+      {target && !draft && !bulk && (
+        <button
+          type="button"
+          onClick={openBulk}
+          className="cr-bulk-card mt-3 flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 text-left"
+          style={{ minHeight: 0 }}
+        >
+          <span className="cr-bulk-icon flex h-10 w-10 shrink-0 items-center justify-center rounded-xl">
+            <Icon name="calendar" className="h-5 w-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold">Mark day / classes</span>
+            <span className="cr-bulk-subtitle mt-0.5 block text-xs">Whole day or classes off period</span>
+          </span>
+          <Icon name="chevron" className="h-4 w-4 shrink-0 opacity-70" />
+        </button>
+      )}
+      {bulkResult && !bulk && (
+        <p className="mt-2 rounded-md bg-[#e8edf7] px-3 py-2.5 text-xs font-semibold text-[#16336d]">{bulkResult}</p>
+      )}
+      {bulkGroups.length > 0 && !bulk && (
+        <div className="mt-2 space-y-1.5">
+          {bulkGroups.map(({ groupId, rows, first }) => {
+            const label = first.scope === 'classes-off' ? 'Classes off' : `Whole day · ${CLASS_CHANGE_LABELS[first.type]}`;
+            return (
+              <div key={groupId} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-semibold text-[#172235]">
+                    {label} · {first.startDate}
+                    {first.permanent ? ' · Permanent' : first.endDate && first.endDate !== first.startDate ? ` – ${first.endDate}` : ''}
+                    {` · ${rows.length} class${rows.length === 1 ? '' : 'es'}`}
+                  </span>
+                  {first.note && <span className="block truncate text-[11px] text-[#667085]">{first.note}</span>}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Remove ${label} mark`}
+                  onClick={() => void removeBulk(groupId, label)}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
+                  style={{ minHeight: 0, minWidth: 0 }}
+                >
+                  <Icon name="close" className="h-4 w-4" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
       {target && !draft && (
         <AddFab label="Add class" onClick={() => setDraft({ id: null, courseCode: '', courseName: '', day: 'Mon', start: '08:30', end: '10:00', room: '', teacher: '', type: 'Lecture' })} />
       )}
       <div className="mt-3 space-y-2">
-        {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => (
-          <div key={slot.id} className="flex items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5">
+        {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => {
+          const today = localDateString(new Date());
+          const activeChange = exceptions.find((exception) =>
+            (exception.slotId === slot.id
+              || (exception.courseCode.toUpperCase() === slot.courseCode.toUpperCase()
+                && exception.day === slot.day && exception.start === slot.start && exception.end === slot.end))
+            && (exception.permanent || !exception.endDate || exception.endDate >= today));
+          return (
+          // Tap the entry to edit (like Tasks); class-change options
+          // and Delete live inside the form, not as entry buttons.
+          <button
+            key={slot.id}
+            type="button"
+            aria-label={`Edit ${slot.courseCode} class`}
+            onClick={() => openSlot(slot)}
+            className="flex w-full items-center gap-2 rounded-xl border border-[#e6e8e3] bg-white px-3 py-2.5 text-left"
+            style={{ minHeight: 0 }}
+          >
             <div className="w-[76px] shrink-0 text-xs font-semibold text-[#16336d]">
               {slot.day || 'Hybrid'}
               <span className="mt-0.5 block text-[11px] font-normal text-[#667085]">
@@ -390,30 +879,26 @@ export function CrTimetablePage(props: PageProps) {
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-semibold text-[#172235]">{slot.courseCode} · {slot.courseName}</p>
+              <p className="flex items-center text-xs font-semibold text-[#172235]">
+                <span className="min-w-0 truncate">{slot.courseCode} · {slot.courseName}</span>
+                {activeChange && (
+                  <span className={`ml-1.5 shrink-0 rounded px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide ${activeChange.type === 'cancelled'
+                    ? 'bg-red-100 text-red-800'
+                    : activeChange.type === 'online'
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'bg-[#e8edf7] text-[#16336d]'}`}>
+                    {CLASS_CHANGE_LABELS[activeChange.type].toUpperCase()}
+                  </span>
+                )}
+              </p>
               <p className="mt-0.5 truncate text-[11px] text-[#667085]">
                 {slot.type}{slot.room ? ` · ${slot.room}` : ''}{slot.teacher ? ` · ${slot.teacher}` : ''}
               </p>
             </div>
-            <PencilButton
-              label={`Edit ${slot.courseCode} class`}
-              onClick={() => setDraft({
-                id: slot.id, courseCode: slot.courseCode, courseName: slot.courseName, day: slot.day,
-                start: slot.start, end: slot.end, room: slot.room,
-                teacher: slot.teacher, type: slot.type,
-              })}
-            />
-            <button
-              type="button"
-              aria-label={`Delete ${slot.courseCode} class`}
-              onClick={() => void remove(slot)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-50"
-              style={{ minHeight: 0, minWidth: 0 }}
-            >
-              <Icon name="close" className="h-4 w-4" />
-            </button>
-          </div>
-        )) : (
+            <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
+          </button>
+          );
+        }) : (
           <Card compact dense><EmptyState>No classes for this section yet.</EmptyState></Card>
         )}
       </div>
