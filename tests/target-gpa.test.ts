@@ -61,7 +61,8 @@ test('target GPA tradeoff table: theory x, lab y, 6 values', () => {
   const table = tradeoff(part({}), part({ part: 'lab', earned: 46.5, requiredAvgPercent: 77, requiredMarks: [{ kind: 'final', need: 38.5, max: 50 }] }));
   assert.deepEqual(table?.columns.map((c) => c.theoryFinal), [47, 46, 45, 44, 43, 42]);
   assert.deepEqual(table?.columns.map((c) => c.labNeed), [32.5, 35.5, 38.5, 41.5, 44.5, 47.5]);
-  assert.equal(table?.defaultIndex, 2);
+  // Default highlight = minimum |theory - lab| column: 43 / 44.5, diff 1.5.
+  assert.equal(table?.defaultIndex, 4);
   // Mid still remaining in a part: no table, fixed lines stay.
   assert.equal(tradeoff(part({ remainingKinds: ['mid', 'final'] }), part({ part: 'lab' })), null);
 });
@@ -78,6 +79,22 @@ test('target GPA tradeoff table: edge window, impossible and secured lab', () =>
   const easyLab = part({ part: 'lab', earned: 84, requiredAvgPercent: 2, requiredMarks: [{ kind: 'final', need: 1, max: 50 }] });
   const secured = tradeoff(part({ earned: 45, requiredAvgPercent: 80 }), easyLab);
   assert.ok(secured?.columns.some((c) => c.labStatus === 'secured' && c.labNeed === 0));
+});
+
+test('target GPA tradeoff default: min difference, tie first-left, impossible excluded', () => {
+  // Tie: 44/42 and 43/45 both diff 2 — first from the left wins.
+  const tie = tradeoff(part({}), part({ part: 'lab', earned: 46, requiredAvgPercent: 78, requiredMarks: [{ kind: 'final', need: 39, max: 50 }] }));
+  assert.deepEqual(tie?.columns.map((c) => c.labNeed), [33, 36, 39, 42, 45, 48]);
+  assert.equal(tie?.defaultIndex, 3);
+  // Impossible 49/50.5 has smaller diff (1.5) than feasible 50/47.5 (2.5),
+  // but impossible columns are excluded while a feasible column exists.
+  const excluded = tradeoff(
+    part({ earned: 35, requiredAvgPercent: 100, requiredMarks: [{ kind: 'final', need: 50, max: 50 }] }),
+    part({ part: 'lab', earned: 37.5, requiredAvgPercent: 95, requiredMarks: [{ kind: 'final', need: 47.5, max: 50 }] }),
+  );
+  assert.deepEqual(excluded?.columns.map((c) => c.theoryFinal), [50, 49, 48, 47, 46, 45]);
+  assert.equal(excluded?.columns[1].labStatus, 'impossible');
+  assert.equal(excluded?.defaultIndex, 0);
 });
 
 test('target GPA preference validation', () => {

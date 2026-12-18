@@ -70,9 +70,12 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
 }
 
 // Theory/lab tradeoff (Jim, 19 Dec 2026): theory final is x, lab final
-// needed for the target grade is y — 6 scenarios, step 1 mark, centred on
-// the current same-% required theory final. Only when Final is the sole
-// remaining unknown in both parts; otherwise the fixed lines stay.
+// needed for the target grade is y — 6 scenarios, step 1 mark, window
+// centred on the current same-% required theory final. Default highlight
+// is the column where |theoryFinal - labNeed| is minimum (most balanced
+// pair); impossible lab columns are excluded when a feasible column
+// exists, ties take the first column from the left. Only when Final is
+// the sole remaining unknown in both parts; otherwise fixed lines stay.
 export interface TradeoffColumn {
   theoryFinal: number; theoryMax: number;
   labNeed: number; labMax: number; labStatus: TargetStatus;
@@ -102,7 +105,13 @@ export function tradeoffTable(input: {
     const labStatus: TargetStatus = rawLabNeed <= 0 ? 'secured' : rawLabNeed > labMax ? 'impossible' : 'on-track';
     columns.push({ theoryFinal, theoryMax, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus });
   }
-  const defaultIndex = Math.max(0, columns.findIndex((column) => column.theoryFinal === centre));
+  const feasible = columns.some((column) => column.labStatus !== 'impossible');
+  let defaultIndex = 0; let bestDiff = Infinity;
+  columns.forEach((column, index) => {
+    if (feasible && column.labStatus === 'impossible') return;
+    const diff = Math.abs(column.theoryFinal - column.labNeed);
+    if (diff < bestDiff) { bestDiff = diff; defaultIndex = index; }
+  });
   return { columns, defaultIndex };
 }
 

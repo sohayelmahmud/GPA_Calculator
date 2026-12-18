@@ -81,11 +81,13 @@ const markText = (need: number, max: number) => {
 function Tradeoff({ table }: { table: TradeoffTable }) {
   const [selected, setSelected] = useState(table.defaultIndex);
   const column = table.columns[selected] ?? table.columns[table.defaultIndex];
-  const cell = (index: number, content: string, impossible = false) => (
+  // Selected column: soft tint joining both rows (rounded top/bottom),
+  // bold navy numbers, no outline (Jim, 19 Dec 2026).
+  const cell = (index: number, content: string, row: 'top' | 'bottom', impossible = false) => (
     <td key={index} className="p-0">
       <button type="button" aria-pressed={index === selected} onClick={() => setSelected(index)}
         style={{ minWidth: 0, minHeight: 0 }}
-        className={`w-full min-w-0 px-0.5 py-2 text-center ${index === selected ? 'rounded-lg bg-[#e8eefc] font-extrabold text-[#16336d] outline outline-2 outline-[#16336d]' : impossible ? 'font-bold text-red-600' : 'font-semibold text-[#344054]'}`}>
+        className={`w-full min-w-0 px-0.5 py-2 text-center ${index === selected ? `${row === 'top' ? 'rounded-t-lg' : 'rounded-b-lg'} bg-[#d9e6fc] font-extrabold text-[#16336d]` : impossible ? 'font-bold text-red-600' : 'font-semibold text-[#344054]'}`}>
         {content}
       </button>
     </td>
@@ -95,13 +97,13 @@ function Tradeoff({ table }: { table: TradeoffTable }) {
       <tbody>
         <tr className="border-b border-[#e4e6e1]">
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Theory Final</th>
-          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0)))}
+          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0), 'top'))}
         </tr>
         <tr>
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Lab Final</th>
           {table.columns.map((item, index) => cell(index,
             item.labStatus === 'impossible' ? `>${item.labMax}` : fmt(item.labNeed, item.labNeed % 1 ? 1 : 0),
-            item.labStatus === 'impossible'))}
+            'bottom', item.labStatus === 'impossible'))}
         </tr>
       </tbody>
     </table>
