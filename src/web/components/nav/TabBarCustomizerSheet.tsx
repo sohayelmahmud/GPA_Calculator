@@ -2,39 +2,49 @@ import { useRef, useState } from 'react';
 import SheetDialog from './SheetDialog';
 import { Icon } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
+import {
+  normalizeNavTabs, resolveNavDefaults,
+  type MainNavTab, type NavDefaults,
+} from '@shared/navTabs';
 
-const tabChoices: Array<{ name: StudentHubTab; label: string; icon: string; detail: string; required?: boolean }> = [
-  { name: 'Today', label: 'Home', icon: 'home', detail: 'Your daily overview', required: true },
+// Navbar edit (Jim, 20 Dec 2026): five fixed slots, nothing to
+// uncheck. Home first + Explore last pinned, middle three drag to
+// rearrange, pair slots pick their default page.
+const rows: Array<{
+  name: MainNavTab; label: string; icon: string; detail: string;
+  pair?: { key: keyof NavDefaults; options: Array<{ value: string; label: string }> };
+}> = [
+  { name: 'Today', label: 'Home', icon: 'home', detail: 'First, fixed',
+    pair: { key: 'home', options: [{ value: 'home', label: 'Home' }, { value: 'timer', label: 'Timer' }] } },
   { name: 'Timetable', label: 'Calendar', icon: 'calendar', detail: 'Classes, exams and deadlines' },
-  { name: 'Tasks', label: 'Tasks', icon: 'check', detail: 'Deadlines and personal tasks' },
-  { name: 'Papers', label: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals' },
-  { name: 'Explore', label: 'Explore', icon: 'compass', detail: 'Discover courses and tools' },
-  { name: 'You', label: 'You', icon: 'user', detail: 'Profile and settings', required: true },
+  { name: 'Tasks', label: 'Tasks', icon: 'check', detail: 'Deadlines and personal tasks',
+    pair: { key: 'tasks', options: [{ value: 'tasks', label: 'Tasks' }, { value: 'plans', label: 'Plans' }] } },
+  { name: 'Papers', label: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals',
+    pair: { key: 'papers', options: [{ value: 'papers', label: 'Papers' }, { value: 'notes', label: 'Notes' }] } },
+  { name: 'Explore', label: 'Explore', icon: 'compass', detail: 'Last, fixed' },
 ];
 
 export default function TabBarCustomizerSheet({
   visibleTabs,
+  navDefaults,
   onSave,
   onClose,
 }: {
   visibleTabs: StudentHubTab[];
-  onSave: (tabs: StudentHubTab[]) => void;
+  navDefaults?: NavDefaults;
+  onSave: (tabs: StudentHubTab[], defaults: NavDefaults) => void;
   onClose: () => void;
 }) {
-  const [selectedTabs, setSelectedTabs] = useState(() => new Set(visibleTabs));
-  const [order, setOrder] = useState<StudentHubTab[]>(() => {
-    const middle = visibleTabs.filter((tab) => tab !== 'Today' && tab !== 'You');
-    const rest = (['Timetable', 'Tasks', 'Papers', 'Explore'] as StudentHubTab[]).filter((tab) => !(middle as StudentHubTab[]).includes(tab));
-    return ['Today', ...middle, ...rest, 'You'];
-  });
-  const dragRef = useRef<{ name: StudentHubTab; startY: number } | null>(null);
-  const [dragging, setDragging] = useState<StudentHubTab | null>(null);
+  const [order, setOrder] = useState<MainNavTab[]>(() => normalizeNavTabs(visibleTabs));
+  const [defaults, setDefaults] = useState<NavDefaults>(() => resolveNavDefaults(navDefaults));
+  const dragRef = useRef<{ name: MainNavTab; startY: number } | null>(null);
+  const [dragging, setDragging] = useState<MainNavTab | null>(null);
   const [dragDy, setDragDy] = useState(0);
   const onDragMove = (clientY: number) => {
     const drag = dragRef.current; if (!drag) return;
     const dy = clientY - drag.startY;
-    setDragDy(Math.max(-64, Math.min(64, dy)));
-    if (Math.abs(dy) < 56) return;
+    setDragDy(Math.max(-72, Math.min(72, dy)));
+    if (Math.abs(dy) < 64) return;
     const dir = dy > 0 ? 1 : -1;
     setOrder((cur) => {
       const i = cur.indexOf(drag.name); const j = i + dir;
@@ -45,68 +55,74 @@ export default function TabBarCustomizerSheet({
   };
 
   return (
-    <SheetDialog title="Tab bar" description="Customize the tabs at the bottom of your screen." onClose={onClose}>
+    <SheetDialog title="Navbar" description="Rearrange the middle tabs and choose each pair's default page." onClose={onClose}>
       <div className="space-y-2">
-        {order.map((name) => tabChoices.find((tab) => tab.name === name)!).map(({ name, label, icon, detail, required }) => (
-          <label
-            key={name}
-            style={(() => {
-              if (!dragging) return undefined;
-              if (dragging === name) return { transform: `translateY(${dragDy}px) scale(1.02)`, zIndex: 10, position: 'relative' as const };
-              const di = order.indexOf(dragging); const ni = order.indexOf(name);
-              if (dragDy > 24 && ni === di + 1) return { transform: 'translateY(-64px)' };
-              if (dragDy < -24 && ni === di - 1) return { transform: 'translateY(64px)' };
-              return undefined;
-            })()}
-            className={`flex items-center gap-3 rounded-lg border border-[#e5e7eb] bg-white p-3 ${dragging === name ? 'shadow-lg' : 'transition-transform duration-300 ease-out'}`}
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
-              <Icon name={icon} className="h-4 w-4" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold text-[#172235]">{label}</span>
-              <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
-            </span>
-            {!required && (
-              <span
-                role="button" aria-label={`Drag to rearrange ${label}`}
-                className={`flex h-10 w-8 shrink-0 touch-none items-center justify-center text-[#98a2b3] ${dragging === name ? 'text-[#16336d]' : ''}`}
-                onPointerDown={(e) => { e.preventDefault(); dragRef.current = { name, startY: e.clientY }; setDragging(name); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
-                onPointerMove={(e) => onDragMove(e.clientY)}
-                onPointerUp={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
-                onPointerCancel={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
-              >
-                <Icon name="grip" className="h-5 w-5" />
-              </span>
-            )}
-            <input
-              type="checkbox"
-              checked={selectedTabs.has(name)}
-              disabled={required}
-              onChange={(event) => {
-                setSelectedTabs((current) => {
-                  const next = new Set(current);
-                  if (event.target.checked) next.add(name);
-                  else next.delete(name);
-                  return next;
-                });
-              }}
-              aria-label={`${required ? 'Required tab' : 'Show'} ${label}`}
-              className="h-4 w-4 rounded-md border-[#cfd5cc] accent-[#16336d] disabled:opacity-70"
-            />
-          </label>
-        ))}
+        {order.map((name) => rows.find((row) => row.name === name)!).map(({ name, label, icon, detail, pair }) => {
+          const pinned = name === 'Today' || name === 'Explore';
+          return (
+            <div
+              key={name}
+              style={(() => {
+                if (!dragging) return undefined;
+                if (dragging === name) return { transform: `translateY(${dragDy}px) scale(1.02)`, zIndex: 10, position: 'relative' as const };
+                const di = order.indexOf(dragging); const ni = order.indexOf(name);
+                if (dragDy > 28 && ni === di + 1) return { transform: 'translateY(-72px)' };
+                if (dragDy < -28 && ni === di - 1) return { transform: 'translateY(72px)' };
+                return undefined;
+              })()}
+              className={`rounded-lg border border-[#e5e7eb] bg-white p-3 ${dragging === name ? 'shadow-lg' : 'transition-transform duration-300 ease-out'}`}
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#eef2fa] text-[#16336d]">
+                  <Icon name={icon} className="h-4 w-4" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-semibold text-[#172235]">{label}</span>
+                  <span className="mt-0.5 block text-xs text-[#667085]">{detail}</span>
+                </span>
+                {!pinned && (
+                  <span
+                    role="button" aria-label={`Drag to rearrange ${label}`}
+                    className={`flex h-10 w-8 shrink-0 touch-none items-center justify-center text-[#98a2b3] ${dragging === name ? 'text-[#16336d]' : ''}`}
+                    onPointerDown={(e) => { e.preventDefault(); dragRef.current = { name, startY: e.clientY }; setDragging(name); (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+                    onPointerMove={(e) => onDragMove(e.clientY)}
+                    onPointerUp={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
+                    onPointerCancel={() => { dragRef.current = null; setDragging(null); setDragDy(0); }}
+                  >
+                    <Icon name="grip" className="h-5 w-5" />
+                  </span>
+                )}
+              </div>
+              {pair && (
+                <div className="mt-2.5 flex items-center gap-2 pl-12">
+                  <span className="text-xs font-medium text-[#667085]">Default</span>
+                  <span className="flex rounded-full bg-[#e8edf7] p-0.5">
+                    {pair.options.map((option) => {
+                      const on = defaults[pair.key] === option.value;
+                      return (
+                        <button
+                          key={option.value} type="button" aria-pressed={on}
+                          onClick={() => setDefaults((cur) => ({ ...cur, [pair.key]: option.value }))}
+                          className={`rounded-full px-3 py-1 text-xs font-bold transition ${on ? 'bg-white text-[#16336d] shadow-sm' : 'text-[#667085]'}`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
-      <p className="mt-3 text-xs text-[#667085]">Home and You stay visible so your home and settings are always one tap away.</p>
+      <p className="mt-3 text-xs text-[#667085]">The round button beside the navbar always shows the other page of the pair.</p>
       <button
         type="button"
-        onClick={() => {
-          onSave(order.filter((tab) => selectedTabs.has(tab)));
-          onClose();
-        }}
+        onClick={() => { onSave(order, defaults); onClose(); }}
         className="mt-4 w-full rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#102958]"
       >
-        Save tabs
+        Save navbar
       </button>
     </SheetDialog>
   );

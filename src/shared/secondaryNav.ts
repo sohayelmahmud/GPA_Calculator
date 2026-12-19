@@ -1,0 +1,98 @@
+// Round toggle button right of the floating pill (Jim, 20 Dec
+// 2026). Its icon shows the destination, never a generic toggle:
+// pair pages show the opposite page, academics cycle
+// GPA -> Target GPA -> Attendance -> GPA. Unbuilt pages are
+// coming-soon toasts, never dead taps.
+import { resolveNavDefaults, type NavDefaults } from './navTabs.ts';
+
+export type NavDestination =
+  | 'home' | 'timer' | 'calendar' | 'tasks' | 'plans'
+  | 'papers' | 'notes' | 'explore' | 'gpa' | 'target' | 'attendance' | 'you';
+
+export type SecondaryAction =
+  | { kind: 'coming-soon'; message: string }
+  | { kind: 'route'; path: string }
+  | { kind: 'tab'; tab: string };
+
+export interface SecondaryNav {
+  destination: NavDestination;
+  icon: string;
+  label: string;
+  action: SecondaryAction;
+}
+
+const META: Record<NavDestination, { icon: string; label: string; action: SecondaryAction }> = {
+  home: { icon: 'home', label: 'Home', action: { kind: 'tab', tab: 'Today' } },
+  timer: { icon: 'clock', label: 'Timer', action: { kind: 'coming-soon', message: 'Timer — coming soon' } },
+  calendar: { icon: 'calendar', label: 'Calendar', action: { kind: 'tab', tab: 'Timetable' } },
+  tasks: { icon: 'check', label: 'Tasks', action: { kind: 'tab', tab: 'Tasks' } },
+  plans: { icon: 'plan', label: 'Plans', action: { kind: 'route', path: '/study-plans' } },
+  papers: { icon: 'book', label: 'Papers', action: { kind: 'tab', tab: 'Papers' } },
+  notes: { icon: 'note', label: 'Notes', action: { kind: 'coming-soon', message: 'Notes — coming soon' } },
+  explore: { icon: 'compass', label: 'Explore', action: { kind: 'tab', tab: 'Explore' } },
+  gpa: { icon: 'exam', label: 'GPA', action: { kind: 'route', path: '/gpa' } },
+  target: { icon: 'target', label: 'Target GPA', action: { kind: 'route', path: '/target-gpa' } },
+  attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'route', path: '/attendance' } },
+  you: { icon: 'user', label: 'You', action: { kind: 'tab', tab: 'You' } },
+};
+
+export function destinationMeta(destination: NavDestination): SecondaryNav {
+  return { destination, ...META[destination] };
+}
+
+/** Main slot destination after the student's default choice. */
+export function slotDestination(tab: string, defaults?: Partial<NavDefaults> | null): NavDestination {
+  const d = resolveNavDefaults(defaults);
+  switch (tab) {
+    case 'Today': return d.home;
+    case 'Tasks': return d.tasks;
+    case 'Papers': return d.papers;
+    case 'Timetable': return 'calendar';
+    case 'Explore': return 'explore';
+    default: return 'you';
+  }
+}
+
+export function secondaryForDestination(
+  current: NavDestination,
+  defaults?: Partial<NavDefaults> | null,
+): SecondaryNav {
+  const d = resolveNavDefaults(defaults);
+  switch (current) {
+    case 'home': return destinationMeta('timer');
+    case 'timer': return destinationMeta('home');
+    case 'tasks': return destinationMeta('plans');
+    case 'plans': return destinationMeta('tasks');
+    case 'papers': return destinationMeta('notes');
+    case 'notes': return destinationMeta('papers');
+    case 'gpa': return destinationMeta('target');
+    case 'target': return destinationMeta('attendance');
+    case 'attendance': return destinationMeta('gpa');
+    // Unpaired pages: Calendar toggles to the Home pair opposite,
+    // Explore enters the academics cycle at GPA, You returns Home.
+    case 'calendar': return destinationMeta(d.home === 'home' ? 'timer' : 'home');
+    case 'explore': return destinationMeta('gpa');
+    case 'you': return destinationMeta(d.home);
+  }
+}
+
+export function destinationForPath(pathname: string): NavDestination | null {
+  switch (pathname) {
+    case '/study-plans': return 'plans';
+    case '/gpa': return 'gpa';
+    case '/target-gpa': return 'target';
+    case '/attendance': return 'attendance';
+    default: return null;
+  }
+}
+
+export function destinationForTab(tab: string | null): NavDestination {
+  switch (tab) {
+    case 'Timetable': return 'calendar';
+    case 'Tasks': return 'tasks';
+    case 'Papers': return 'papers';
+    case 'Explore': return 'explore';
+    case 'You': return 'you';
+    default: return 'home';
+  }
+}

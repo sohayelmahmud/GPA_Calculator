@@ -2,13 +2,15 @@
 // mode today, future keys later. Stored as one JSON object per user
 // (user_preferences.prefs_json) so new customizations add a key,
 // not a new table. Shared by web + worker so both validate alike.
-import { validateNavTabs, type NavTab } from './navTabs.ts';
+import { validateNavDefaults, validateNavTabs, type MainNavTab, type NavDefaults } from './navTabs.ts';
 
 export type AppThemePref = 'glass' | 'primary'; // primary = Classic
 export type AppModePref = 'light' | 'dark';
 
 export interface UserPreferences {
-  navTabs?: NavTab[];
+  navTabs?: MainNavTab[];
+  /** Default page per navbar pair (Home/Timer, Tasks/Plans, Papers/Notes). */
+  navDefaults?: NavDefaults;
   theme?: AppThemePref;
   mode?: AppModePref;
   onboardingSeen?: boolean;
@@ -226,6 +228,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!tabs) return null;
     prefs.navTabs = tabs;
   }
+  if ('navDefaults' in input) {
+    const defaults = validateNavDefaults(input.navDefaults);
+    if (!defaults) return null;
+    prefs.navDefaults = defaults;
+  }
   if ('theme' in input) {
     const theme = validateTheme(input.theme);
     if (!theme) return null;
@@ -285,6 +292,8 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   const prefs: UserPreferences = {};
   const tabs = validateNavTabs(input.navTabs);
   if (tabs) prefs.navTabs = tabs;
+  const navDefaults = validateNavDefaults(input.navDefaults);
+  if (navDefaults) prefs.navDefaults = navDefaults;
   const theme = validateTheme(input.theme);
   if (theme) prefs.theme = theme;
   const mode = validateMode(input.mode);

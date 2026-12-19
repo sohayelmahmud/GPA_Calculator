@@ -7,7 +7,7 @@ import PapersCard from '../papers/PapersCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
-import { loadMode, spreadMode, THEME_CHANGE_EVENT, type AppMode } from '@/lib/theme';
+import HeaderActions from '../nav/HeaderActions';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { localDateString } from '@shared/makeup';
 
@@ -101,9 +101,9 @@ export default function TodayTab({
   onOpenTasks,
   tasks,
   onToggleTask,
-  isGuest,
   needsSectionGuide = false,
   onSetSection,
+  onOpenProfile,
   upcomingMakeup = [],
 }: {
   greeting: string;
@@ -129,15 +129,9 @@ export default function TodayTab({
   isGuest?: boolean;
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
+  onOpenProfile?: () => void;
   upcomingMakeup?: MakeupClass[];
 }) {
-  const [showNotifications, setShowNotifications] = useState(false);
-  const [mode, setMode] = useState<AppMode>(loadMode);
-  useEffect(() => {
-    const refresh = () => setMode(loadMode());
-    window.addEventListener(THEME_CHANGE_EVENT, refresh);
-    return () => window.removeEventListener(THEME_CHANGE_EVENT, refresh);
-  }, []);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -238,48 +232,8 @@ export default function TodayTab({
             {today}
           </h1>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            aria-label="Toggle dark mode"
-            title="Dark mode"
-            onClick={(e) => {
-              const next = mode === 'dark' ? 'light' : 'dark';
-              spreadMode(next, { x: e.clientX, y: e.clientY });
-              setMode(next);
-            }}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90"
-          >
-            <span key={mode} className="dark-icon-anim flex">
-              <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px]" />
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Notifications"
-            aria-expanded={showNotifications}
-            title="No new notifications"
-            onClick={() => setShowNotifications((prev) => !prev)}
-            className="relative flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
-          >
-            <Icon name="bell" className="h-[22px] w-[22px]" />
-          </button>
-          {isGuest && (
-            <Link
-              to="/auth"
-              className="flex h-9 items-center rounded-full bg-[#16336d] px-3.5 text-xs font-bold text-white"
-            >
-              Sign in
-            </Link>
-          )}
-        </div>
+        <HeaderActions userName={name} onOpenProfile={() => onOpenProfile?.()} />
       </header>
-
-      {showNotifications && (
-        <p className="mb-2.5 rounded-lg border border-[#e6e8e3] bg-white px-3 py-2.5 text-center text-sm text-[#667085]">
-          No notifications yet.
-        </p>
-      )}
 
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
         <div className="relative">

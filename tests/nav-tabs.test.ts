@@ -1,29 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Hono } from 'hono';
-import { validateNavTabs } from '../src/shared/navTabs.ts';
+import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
+import { secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
-test('validateNavTabs: normalizes order, dedupes, pins Today/You', () => {
+test('validateNavTabs: fixed five, Home first Explore last, middle rearranges', () => {
   assert.deepEqual(
-    validateNavTabs(['You', 'Tasks', 'Today', 'Tasks', 'Papers']),
-    ['Today', 'Tasks', 'Papers', 'You'],
+    validateNavTabs(['You', 'Papers', 'Today', 'Tasks']),
+    ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'],
   );
-  assert.deepEqual(validateNavTabs(['Today', 'You']), ['Today', 'You']);
+  assert.deepEqual(validateNavTabs(['Today', 'You']),
+    ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore']);
+  assert.deepEqual(normalizeNavTabs(['Tasks', 'Timetable']),
+    ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore']);
 });
 
-test('validateNavTabs: rejects unknown, missing required, over max, non-array', () => {
+test('validateNavTabs: rejects unknown, over max, non-array, empty', () => {
   assert.equal(validateNavTabs(['Today', 'Nope', 'You']), null);
-  assert.equal(validateNavTabs(['Tasks', 'You']), null);
-  assert.equal(validateNavTabs(['Today', 'Tasks']), null);
+  assert.equal(validateNavTabs([]), null);
   assert.equal(
     validateNavTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Explore', 'You', 'Tasks']),
     null,
   );
   assert.equal(validateNavTabs('Today'), null);
   assert.equal(validateNavTabs(null), null);
+});
+
+test('navDefaults: validate + slot/secondary mapping', () => {
+  assert.deepEqual(validateNavDefaults({ tasks: 'plans' }),
+    { home: 'home', tasks: 'plans', papers: 'papers' });
+  assert.equal(validateNavDefaults({ home: 'nope' }), null);
+  assert.equal(slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'notes' }), 'plans');
+  assert.equal(slotDestination('Papers', { home: 'timer', tasks: 'tasks', papers: 'notes' }), 'notes');
+  assert.equal(secondaryForDestination('home').label, 'Timer');
+  assert.equal(secondaryForDestination('plans').destination, 'tasks');
+  assert.equal(secondaryForDestination('papers').action.kind, 'coming-soon');
+  assert.equal(secondaryForDestination('gpa').destination, 'target');
+  assert.equal(secondaryForDestination('target').destination, 'attendance');
+  assert.equal(secondaryForDestination('attendance').destination, 'gpa');
+  assert.equal(secondaryForDestination('explore').destination, 'gpa');
 });
 
 function fakeDb(legacy: Record<string, string> = {}) {
@@ -75,10 +93,10 @@ test('nav-tabs: GET null before save, PUT then GET round-trips per user', async 
 
   res = await put(app, e, ['Today', 'Papers', 'Tasks', 'You']);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
 
   res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
 
   // Another account on the same DB has its own (empty) preference.
   res = await appFor({ id: 'u2' }).request('/api/user/nav-tabs', {}, e);
@@ -88,7 +106,7 @@ test('nav-tabs: GET null before save, PUT then GET round-trips per user', async 
 test('nav-tabs: PUT rejects invalid lists with 400 and stores nothing', async () => {
   const e = env();
   const app = appFor({ id: 'u1' });
-  for (const tabs of [['Today', 'Nope', 'You'], ['Tasks', 'You'], 'x', null]) {
+  for (const tabs of [['Today', 'Nope', 'You'], [], 'x', null]) {
     const res = await put(app, e, tabs);
     assert.equal(res.status, 400, JSON.stringify(tabs));
   }
@@ -107,11 +125,13 @@ test('nav-tabs: guest gets 401 through requireAuth', async () => {
 test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid known', () => {
   assert.deepEqual(
     validatePreferences({ theme: 'glass', mode: 'dark', navTabs: ['Today', 'Tasks', 'You'], junk: 1 }),
-    { navTabs: ['Today', 'Tasks', 'You'], theme: 'glass', mode: 'dark' },
+    { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'], theme: 'glass', mode: 'dark' },
   );
   assert.equal(validatePreferences({ theme: 'neon' }), null);
   assert.equal(validatePreferences({ mode: 'auto' }), null);
-  assert.equal(validatePreferences({ navTabs: ['Today'] }), null);
+  assert.deepEqual(validatePreferences({ navTabs: ['Today'], navDefaults: { tasks: 'plans' } })?.navDefaults,
+    { home: 'home', tasks: 'plans', papers: 'papers' });
+  assert.equal(validatePreferences({ navDefaults: { papers: 'x' } }), null);
   assert.equal(validatePreferences('x'), null);
   assert.deepEqual(parseStoredPreferences('{bad json'), {});
   assert.deepEqual(parseStoredPreferences('{"theme":"primary","mode":"nope"}'), { theme: 'primary' });
@@ -146,7 +166,7 @@ test('preferences: PUT merges keys without wiping others, per user', async () =>
   assert.equal(res.status, 200);
   res = await app.request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), {
-    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'You'] },
+    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'Timetable', 'Tasks', 'Explore'] },
   });
   res = await putPrefs({ mode: 'light' });
   assert.deepEqual((await res.json()).preferences.mode, 'light');
@@ -163,10 +183,10 @@ test('preferences: legacy user_nav_tabs migrates into prefs on first read', asyn
   const e = { gpa_db: db };
   const app = appFor({ id: 'u1' });
   let res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'You'] });
-  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
+  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
   res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'You'] } });
+  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] } });
 });
 
 test('preferences: onboardingSeen + activeSemesterId merge without wiping, per user', async () => {

@@ -1,5 +1,13 @@
 # Work log — everything
 
+## 20 Dec 2026 — Navbar redesign (branch `study-plan`, not deployed)
+
+- Floating dark pill (icons + labels, selected capsule) with a separate round toggle circle at the right, outside the pill. Five fixed slots Home / Calendar / Tasks / Papers / Explore; Home first and Explore last pinned, middle three rearrange only in Edit navbar — nothing can be unchecked, old saved lists migrate to the fixed five keeping middle order.
+- Pair defaults in Edit navbar (Home/Timer, Tasks/Plans, Papers/Notes): the main slot shows the chosen default's icon/label/destination and the circle shows the opposite page. Timer/Notes are coming-soon toasts. Academics cycle GPA → Target GPA → Attendance → GPA on the circle; Calendar circle shows the Home-pair opposite, Explore circle enters at GPA, You circle returns to the Home default.
+- Top-right from the right: Profile avatar (opens You), Bell (coming-soon toast), Dark toggle. No nested menu, no search. Contextual + buttons unchanged, no glow; content bottom padding already clears the pill.
+- Storage: order stays `navTabs`, defaults are a new `navDefaults` key in `user_preferences` (guest local, signed-in sync/offline retry with the existing pending flag). Shell cache bumped v8 → v9 for the layout change.
+- Tests: fixed-five normalize/migration, defaults validation, slot + secondary mapping incl. academics cycle. Screenshots Home/Tasks/Plans/settings light, Home dark, Home 320 (CSS harness with built CSS); Calendar label fits at 320.
+
 ## 20 Dec 2026 — Study plan tags + MCP attendance/target/plans (branch `study-plan`, not deployed)
 
 - Form (Jim mock): Course (optional) chips row removed. + tag / + course like the task form — selected chips with ×, anchored pickers under the row. Tags imported from the Tasks page (own Personal tags, cached then fresh); plan stores tags + course (`tags_json`, migration `0023_study_plan_tags.sql`, runtime ensure adds the column). Grid/detail show tag chips. Target date input shorter (58% width).

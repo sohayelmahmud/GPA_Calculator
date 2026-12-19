@@ -542,3 +542,39 @@ html[data-mode="dark"] [class*="bg-emerald-50"], html[data-mode="dark"] [class*=
 html[data-mode="dark"] .text-red-700 { color: #fecaca !important; }
 html[data-mode="dark"] .text-emerald-700 { color: #a7f3d0 !important; }
 html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [class*="border-[#e1e4df]"] { border-color: #2a3345 !important; }
+
+/* Floating pill navbar (Jim, 20 Dec 2026): dark pill + round toggle
+   circle in both themes/modes; Glass keeps it frosted-dark. These
+   rules intentionally override the old light underline navbar. */
+.app-bottom-nav {
+  background: rgba(31, 41, 55, 0.96) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+html[data-theme="glass"] .app-bottom-nav {
+  background: rgba(31, 41, 55, 0.72) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  border-radius: 999px;
+}
+html[data-mode="dark"] .app-bottom-nav,
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
+  background: rgba(17, 24, 39, 0.88) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.72) !important;
+}
+.app-bottom-nav button { color: rgba(255, 255, 255, 0.72) !important; background: transparent !important; }
+.app-bottom-nav button[aria-current="page"] {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, 0.20) !important;
+}
+
+html[data-mode="dark"] .app-bottom-nav button,
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button { color: rgba(255,255,255,.72) !important; }
+html[data-mode="dark"] .app-bottom-nav button[aria-current="page"],
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"],
+html[data-theme="glass"] .app-bottom-nav button[aria-current="page"] {
+  color: #ffffff !important;
+  background: rgba(255,255,255,.20) !important;
+}
