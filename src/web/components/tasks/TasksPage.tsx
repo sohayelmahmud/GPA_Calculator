@@ -898,17 +898,20 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
-          <h2 className="text-sm font-bold text-[#172235]">{editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`}</h2>
-          <div className="relative mt-3 space-y-3">
-            <input data-autofocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
-              className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+          <div className="relative space-y-3 pt-1">
+            <input data-autofocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="New task"
+              className="w-full border-0 bg-transparent px-1 py-1 text-lg text-[#172235] outline-none placeholder:text-[#98a2b3]" />
+            {(showDetails || draft.place) && (
+              <input ref={detailsRef} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Add details"
+                className="w-full border-0 bg-transparent px-1 py-1 text-sm text-[#344054] outline-none placeholder:text-[#98a2b3]" />
+            )}
             {/* Pickers anchor under this row like the plan form;
                 a centred popup hid the whole form (Jim,
                 20 Dec 2026). */}
             <div className="relative">
             <div className="flex flex-wrap items-center gap-1.5" onPointerDown={keepFocus}>
               <button type="button" onClick={() => setOpenPanel('date')}
-                className="rounded-full bg-[#eef2fa] px-2.5 py-1 text-[11px] font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                className="rounded-full border border-[#98a2b3] px-3 py-1.5 text-xs font-semibold text-[#344054]" style={{ minHeight: 0 }}>
                 {new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}, {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
               </button>
               {draft.tags.map((t) => (
@@ -922,8 +925,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             </div>
             {openPanel === 'tag' && (
               <>
-                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} onPointerDown={keepFocus} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-72 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div ref={panelRef} onPointerDown={keepFocus} className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 max-h-72 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   {tagGroups.map((g) => (
                     <div key={g.name} className="mb-2 last:mb-0">
                       <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
@@ -975,11 +978,19 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0, minWidth: 0 }}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" /><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" /></svg>
               </button>
+              <span className="ml-auto flex items-center gap-4">
+                {editing && (
+                  <button type="button" onClick={() => void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); })}
+                    className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
+                )}
+                <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
+              </span>
             </div>
             {openPanel === 'date' && (
               <>
-                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} className="picker-overlay absolute left-0 right-0 top-24 z-[60] rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   <MiniCalendar value={draft.date} onPick={(d) => setDraft({ ...draft, date: d })} />
                   <div className="mt-2 flex items-center justify-between" onPointerDown={keepFocus}>
                     <button type="button" onClick={() => { setTimeBefore(draft.time); setOpenPanel('time'); }}
@@ -1009,8 +1020,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               };
               return (
                 <>
-                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} className="picker-overlay absolute left-0 right-0 top-16 z-[60] rounded-2xl border border-[#e7e8e3] p-4 shadow-xl transition-all duration-300">
+                <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#e7e8e3] p-4 shadow-xl">
                   <p className="text-sm text-[#667085]">Select time</p>
                   <div className="mt-2 flex items-stretch gap-2">
                     {timeMode === 'keys' ? <input autoFocus type="number" min={1} max={12} value={h12} onFocus={() => setDialPart('hour')} onChange={e => setTime(Math.min(12, Math.max(1, Number(e.target.value) || 1)), minute, ampm)} className="w-full flex-1 rounded-2xl bg-red-100 py-3 text-center text-4xl font-bold text-red-600 outline-none" /> : <button type="button" onClick={() => setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart === 'hour' ? 'bg-red-100 text-red-600' : 'bg-[#eef0ec] text-[#172235]'}`} style={{ minHeight: 0 }}>{pad(h12)}</button>}
@@ -1050,19 +1061,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 </div>
                 </>);
             })()}
-            {(showDetails || draft.place) && (
-              <input ref={detailsRef} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Add details — Portal / Class / MS Teams / Print"
-                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-            )}
             {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
-            <div className="flex items-center gap-4">
-              {editing && (
-                <button type="button" onClick={() => void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); })}
-                  className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
-              )}
-              <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="ml-auto text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-              <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
-            </div>
           </div>
         </BottomSheet>
       )}

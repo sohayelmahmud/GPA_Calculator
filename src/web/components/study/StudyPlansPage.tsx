@@ -660,8 +660,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 {/* Own backdrop: outside tap closes only the
                     picker, never the whole form (Jim, 20 Dec
                     2026). Same layering as the Tasks pickers. */}
-                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                <div onPointerDown={keepFocus} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div onPointerDown={keepFocus} className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 max-h-56 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Plan settings.</span>}
@@ -683,8 +683,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 {/* Own backdrop: outside tap closes only the
                     picker, never the whole form (Jim, 20 Dec
                     2026). Same layering as the Tasks pickers. */}
-                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                <div onPointerDown={keepFocus} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
+                <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div onPointerDown={keepFocus} className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 max-h-56 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
                   {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                   {courses.map((course) => (
                     <button key={course.code} type="button"
@@ -715,8 +715,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
               </button>
               {openPanel === 'date' && (
                 <>
-                  <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
-                  <div className="picker-overlay absolute left-0 top-full z-[60] mt-2 w-full rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                  <div className="app-popup-backdrop fixed inset-0 z-[65]" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                  <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                     <MiniCalendar value={draft.targetDate}
                       onPick={(d) => { setDraft({ ...draft, targetDate: d }); setOpenPanel(null); }} />
                     <div className="mt-2 flex items-center justify-between" onPointerDown={keepFocus}>
