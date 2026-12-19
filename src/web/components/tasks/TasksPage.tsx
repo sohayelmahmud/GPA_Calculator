@@ -907,10 +907,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
           <div className="relative space-y-3 pt-1">
-            <input ref={titleRef} data-autofocus onFocus={() => { lastFocusRef.current = 'title'; }} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="New task"
+            <input ref={titleRef} data-autofocus onFocus={() => { lastFocusRef.current = 'title'; }} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="New task" style={{ outline: 'none', boxShadow: 'none' }}
               className="w-full border-0 bg-transparent px-1 py-1 text-lg text-[#172235] shadow-none outline-none focus:shadow-none focus:outline-none placeholder:text-[#98a2b3]" />
             {(showDetails || draft.place) && (
-              <input ref={detailsRef} onFocus={() => { lastFocusRef.current = 'details'; }} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Add details"
+              <input ref={detailsRef} onFocus={() => { lastFocusRef.current = 'details'; }} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Add details" style={{ outline: 'none', boxShadow: 'none' }}
                 className="w-full border-0 bg-transparent px-1 py-1 text-sm text-[#344054] shadow-none outline-none focus:shadow-none focus:outline-none placeholder:text-[#98a2b3]" />
             )}
             {/* Pickers anchor under this row like the plan form;
