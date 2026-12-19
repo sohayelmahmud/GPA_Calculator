@@ -37,7 +37,7 @@ function SimplePicker({ label, value, options, onChange, compact = false }: {
       </button>
       {open && <>
         <button type="button" aria-label="Close picker" onClick={() => setOpen(false)} className="fixed inset-0 z-[59] cursor-default" style={{ minHeight: 0, minWidth: 0 }} />
-        <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block max-h-64 w-44 overflow-y-auto rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+        <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block max-h-64 w-44 overflow-y-auto rounded-xl border border-[#e1e4df] shadow-xl">
           {options.map((option) => (
             <button key={option.value || 'none'} type="button" role="option" aria-selected={option.value === value}
               onClick={() => { onChange(option.value); setOpen(false); }}

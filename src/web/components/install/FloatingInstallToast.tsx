@@ -8,7 +8,7 @@ export default function FloatingInstallToast({
   onDismiss: () => void;
 }) {
   return (
-    <aside className="studenthub-install-toast flex items-center gap-2 rounded-lg border border-[#e7e8e3] bg-white px-3 py-2.5 pr-12 shadow-[0_8px_26px_rgba(31,41,55,0.14)]" aria-label="Install StudentHub">
+    <aside className="studenthub-install-toast picker-overlay flex items-center gap-2 rounded-lg border border-[#e7e8e3] px-3 py-2.5 pr-12 shadow-[0_8px_26px_rgba(31,41,55,0.14)]" aria-label="Install StudentHub">
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
         <Icon name="download" />
       </div>

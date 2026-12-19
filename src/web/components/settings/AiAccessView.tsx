@@ -96,7 +96,7 @@ function SimplePicker({ label, value, options, open, onToggle, onChange }: {
         <>
           <button type="button" aria-label="Close picker" onClick={onToggle}
             className="fixed inset-0 z-[59] cursor-default" style={{ minHeight: 0, minWidth: 0 }} />
-          <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block w-[148px] overflow-hidden rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+          <span role="listbox" className="picker-overlay absolute right-0 top-full z-[60] mt-1 block w-[148px] overflow-hidden rounded-xl border border-[#e1e4df] shadow-xl">
             {options.map((option) => (
               <button key={option.value} type="button" role="option" aria-selected={option.value === value}
                 onClick={() => onChange(option.value)}

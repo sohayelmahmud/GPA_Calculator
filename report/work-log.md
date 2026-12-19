@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Picker/popup transparency: solid opaque everywhere (branch `studenthub`, not deployed)
+
+- Problem (Jim screenshot): MCP permission simple picker showed the rows underneath through it. Cause: picker containers still carried `bg-white`, and the Glass frosted `[class*="bg-white"]:not([class*="hover:bg-white"])` rule out-specified `.picker-overlay`, painting them rgba(255,255,255,.42). Same defect on Target GPA picker, Tasks tag-colour popups (x2) and Home-count picker; CourseForm course dropdown and Study Plans tag/course panels had no `picker-overlay` at all; BottomSheet/RightDrawer/Tasks panels carried `bg-[#f7f8f5]`, defeated the same way in Glass.
+- Fix: removed frosted bg classes from every picker/popup container, added `picker-overlay` (+ z-[60]) to CourseForm and Study Plans panels and the install toast, and strengthened `.picker-overlay`/`.app-popup`/`.task-popup` CSS to double-class selectors so no Glass frost rule can win in any theme/mode. Option rows solid too (selected/pressed states kept; colour swatches and tag chips untouched). Audit: every anchored absolute dropdown now uses `picker-overlay`; dialogs/sheets/drawers already solid via app-popup/task-popup, now specificity-proof.
+- Guard: `tests/picker-opaque.test.ts` (no overlay container with bg-white/bg-[#f7f8f5], every anchored dropdown uses picker-overlay, double-class CSS present, no translucent picker background). Shell cache v20 → v21. Tests 291/291, build pass. Screenshots MCP picker + overlay picker + sheet, Glass/Classic light/dark 390 + Glass light 320 (built-CSS harness, visually checked — no bleed).
+
 ## 20 Dec 2026 — Pair toggle back stack corrected: two fixed levels (branch `study-plan`, not deployed)
 
 - Jim exact model: prev page -> GPA (level 3) -> Target (level 4); back Target -> GPA -> prev, however many times he toggled. The replace-every-toggle entry below was wrong (back from Target skipped GPA).

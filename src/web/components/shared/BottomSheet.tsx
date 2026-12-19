@@ -119,7 +119,7 @@ export default function BottomSheet({ label, onClose, children }: {
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="task-popup bottom-sheet w-full max-w-md overflow-y-auto rounded-t-[24px] bg-[#f7f8f5] px-4 pt-2 shadow-xl"
+        className="task-popup bottom-sheet w-full max-w-md overflow-y-auto rounded-t-[24px] px-4 pt-2 shadow-xl"
         style={{
           maxHeight: keyboardInset ? `calc(100dvh - ${keyboardInset + 12}px)` : '92dvh',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',

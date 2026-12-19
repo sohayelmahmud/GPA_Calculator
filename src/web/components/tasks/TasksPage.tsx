@@ -828,7 +828,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(editTag.color) ? 'tag-dot-colorless' : ''}`}
                         style={{ ...(isColorlessTag(editTag.color) ? {} : { backgroundColor: editTag.color }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'edit' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] bg-white p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
                           {PALETTE.map((c) => (
                             <button key={c} type="button"
                               onClick={() => { setEditTag({ ...editTag, color: c }); setColorPopup(null); }}
@@ -858,7 +858,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(newColor) ? 'tag-dot-colorless' : ''}`}
                         style={{ ...(isColorlessTag(newColor) ? {} : { backgroundColor: newColor }), minHeight: 0, minWidth: 0 }} />
                       {colorPopup === 'new' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] bg-white p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
+                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
                           {PALETTE.map((c) => (
                             <button key={c} type="button"
                               onClick={() => { setNewColor(c); setColorPopup(null); }}
@@ -952,7 +952,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     </span>
                   </button>
                   {homePickerOpen && (
-                    <div className="picker-overlay absolute right-0 top-full z-20 mt-1 w-24 overflow-hidden rounded-xl border border-[#e1e4df] bg-white shadow-xl">
+                    <div className="picker-overlay absolute right-0 top-full z-20 mt-1 w-24 overflow-hidden rounded-xl border border-[#e1e4df] shadow-xl">
                       {[0, 3, 4, 5, 6, 10].map((n) => (
                         <button key={n} type="button" aria-pressed={settings.homeUpcomingCount === n}
                           onClick={() => { updateTaskSettings({ homeUpcomingCount: n }); setHomePickerOpen(false); }}
@@ -1027,7 +1027,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             </div>
             {openPanel === 'tag' && (
               <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
-                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
                   {tagGroups.map((g) => (
                     <div key={g.name} className="mb-2 last:mb-0">
                       <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
@@ -1049,7 +1049,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             )}
             {openPanel === 'course' && (
               <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
-                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] bg-[#f7f8f5] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
                   {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                   {courses.map((c) => (
                     <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}

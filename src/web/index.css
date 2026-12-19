@@ -321,48 +321,67 @@ html[data-mode="dark"] [class*="bg-violet-100"]:not([class*="hover:bg-violet-100
 html[data-theme="glass"] .task-popup-backdrop { background: linear-gradient(160deg,#c7dbfb 0%,#eef1ea 50%,#fadfc2 100%); }
 html[data-mode="dark"] .task-popup-backdrop { background: #10141c; }
 html[data-theme="glass"][data-mode="dark"] .task-popup-backdrop { background: linear-gradient(160deg,#16233d 0%,#10141c 55%,#2a1e16 100%); }
-.task-popup { background-color: #f7f8f5 !important; color: #172235; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-html[data-theme="glass"] .task-popup { background-color: #eef2f8 !important; }
-html[data-mode="dark"] .task-popup { background-color: #141b28 !important; color: #e6ebf2; }
-html[data-theme="glass"][data-mode="dark"] .task-popup { background-color: #182233 !important; color: #e6ebf2; }
+html body .task-popup.task-popup { background-color: #f7f8f5 !important; color: #172235; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-theme="glass"] body .task-popup.task-popup { background-color: #eef2f8 !important; }
+html[data-mode="dark"] body .task-popup.task-popup { background-color: #141b28 !important; color: #e6ebf2; }
+html[data-theme="glass"][data-mode="dark"] body .task-popup.task-popup { background-color: #182233 !important; color: #e6ebf2; }
 html[data-mode="dark"] .task-popup [class*="bg-[#eef0ec]"]:not([class*="hover:bg-[#eef0ec]"]) { background-color: #232d40 !important; }
 html[data-mode="dark"] .task-popup [class*="bg-red-100"]:not([class*="hover:bg-red-100"]), html[data-mode="dark"] .task-popup [class*="bg-red-50"]:not([class*="hover:bg-red-50"]):not([class*="bg-red-500"]:not([class*="hover:bg-red-500"])) { background-color: rgba(228,67,50,.18) !important; }
 html[data-mode="dark"] .task-popup input { background-color: #1a2130 !important; color: #e6ebf2 !important; border-color: #2a3345 !important; }
 
 /* All popups: solid opaque theme background, blurred unreadable backdrop */
 .app-popup-backdrop { background: rgba(23,34,53,.45) !important; backdrop-filter: blur(18px) saturate(120%); -webkit-backdrop-filter: blur(18px) saturate(120%); }
-.app-popup, html[data-theme="glass"] .app-popup, html[data-theme="glass"] section.app-popup {
+html body .app-popup.app-popup, html[data-theme="glass"] body .app-popup.app-popup, html[data-theme="glass"] body section.app-popup.app-popup {
   background-color: #f7f8f5 !important; color: #172235;
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
 }
-html[data-theme="glass"] .app-popup { background-color: #eef2f8 !important; }
-html[data-mode="dark"] .app-popup, html[data-theme="glass"][data-mode="dark"] .app-popup {
+html[data-theme="glass"] body .app-popup.app-popup { background-color: #eef2f8 !important; }
+html[data-mode="dark"] body .app-popup.app-popup, html[data-theme="glass"][data-mode="dark"] body .app-popup.app-popup {
   background-color: #141b28 !important; color: #e6ebf2; border-color: rgba(255,255,255,.12) !important;
 }
-html[data-theme="glass"][data-mode="dark"] .app-popup { background-color: #182233 !important; }
+html[data-theme="glass"][data-mode="dark"] body .app-popup.app-popup { background-color: #182233 !important; }
 html[data-mode="dark"] .app-popup [class*="text-[#172235]"] { color: #e6ebf2 !important; }
 html[data-mode="dark"] .app-popup [class*="text-[#667085]"] { color: #9aa6b8 !important; }
 
 /* Picker overlay: always solid opaque like the task form / app popups,
-   never frosted/translucent. High-specificity selectors so the Glass
-   [class*="bg-white"]:not([class*="hover:bg-white"]) frosted rules can never win; the container also
-   carries no bg-white class. Option rows are solid too. */
-html .picker-overlay, html[data-theme="glass"] .picker-overlay {
+   never frosted/translucent. Double-class selectors out-specify the Glass
+   [class*="bg-white"]:not([class*="hover:bg-white"]) frosted rules (which
+   previously won over .picker-overlay when a container also carried bg-white,
+   showing the content underneath — MCP permission picker, 20 Dec 2026);
+   containers also carry no bg-white/bg-[#f7f8f5] class. Option rows solid too. */
+html body .picker-overlay.picker-overlay, html[data-theme="glass"] body .picker-overlay.picker-overlay {
   background-color: #f7f8f5 !important; color: #172235;
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
 }
-html[data-theme="glass"] .picker-overlay { background-color: #eef2f8 !important; }
-html[data-mode="dark"] .picker-overlay, html[data-theme="glass"][data-mode="dark"] .picker-overlay {
+html[data-theme="glass"] body .picker-overlay.picker-overlay { background-color: #eef2f8 !important; }
+html[data-mode="dark"] body .picker-overlay.picker-overlay, html[data-theme="glass"][data-mode="dark"] body .picker-overlay.picker-overlay {
   background-color: #141b28 !important; color: #e6ebf2; border-color: rgba(255,255,255,.12) !important;
 }
-html[data-theme="glass"][data-mode="dark"] .picker-overlay { background-color: #182233 !important; }
-html .picker-overlay .picker-option { background-color: #f7f8f5 !important; color: #172235 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
-html[data-theme="glass"] .picker-overlay .picker-option { background-color: #eef2f8 !important; }
-html .picker-overlay .picker-option:hover { background-color: #eef2fa !important; }
-html[data-mode="dark"] .picker-overlay .picker-option { background-color: #141b28 !important; color: #e6ebf2 !important; }
-html[data-theme="glass"][data-mode="dark"] .picker-overlay .picker-option { background-color: #182233 !important; }
-html[data-mode="dark"] .picker-overlay .picker-option:hover { background-color: #232d40 !important; }
-html .picker-overlay .picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
+html[data-theme="glass"][data-mode="dark"] body .picker-overlay.picker-overlay { background-color: #182233 !important; }
+html body .picker-overlay .picker-option,
+html body .picker-overlay > button:not(.rounded-full),
+html body .picker-overlay > li > button { background-color: #f7f8f5 !important; color: #172235 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html[data-theme="glass"] body .picker-overlay .picker-option,
+html[data-theme="glass"] body .picker-overlay > button:not(.rounded-full),
+html[data-theme="glass"] body .picker-overlay > li > button { background-color: #eef2f8 !important; }
+html body .picker-overlay .picker-option:hover,
+html body .picker-overlay > button:not(.rounded-full):hover,
+html body .picker-overlay > li > button:hover { background-color: #eef2fa !important; }
+html[data-mode="dark"] body .picker-overlay .picker-option,
+html[data-mode="dark"] body .picker-overlay > button:not(.rounded-full),
+html[data-mode="dark"] body .picker-overlay > li > button { background-color: #141b28 !important; color: #e6ebf2 !important; }
+html[data-theme="glass"][data-mode="dark"] body .picker-overlay .picker-option,
+html[data-theme="glass"][data-mode="dark"] body .picker-overlay > button:not(.rounded-full),
+html[data-theme="glass"][data-mode="dark"] body .picker-overlay > li > button { background-color: #182233 !important; }
+html[data-mode="dark"] body .picker-overlay .picker-option:hover,
+html[data-mode="dark"] body .picker-overlay > button:not(.rounded-full):hover,
+html[data-mode="dark"] body .picker-overlay > li > button:hover { background-color: #232d40 !important; }
+html body .picker-overlay .picker-option.picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
+html body .picker-overlay > button[aria-selected="true"]:not(.rounded-full),
+html body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { background-color: #e8eefc !important; color: #16336d !important; }
+html[data-mode="dark"] body .picker-overlay > button[aria-selected="true"]:not(.rounded-full),
+html[data-mode="dark"] body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { background-color: #232d40 !important; color: #a9c2f5 !important; }
+html[data-mode="dark"] body .picker-overlay .picker-option.picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
 
 /* Themed confirm/alert/prompt dialog (ConfirmDialog.tsx) */
 @keyframes confirm-pop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
