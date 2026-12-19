@@ -42,8 +42,27 @@ export function destinationMeta(destination: NavDestination): SecondaryNav {
   return { destination, ...META[destination] };
 }
 
-/** Main slot destination after the student's default choice. */
-export function slotDestination(tab: string, defaults?: Partial<NavDefaults> | null): NavDestination {
+const SLOT_PAIRS: Record<string, [NavDestination, NavDestination]> = {
+  Today: ['home', 'timer'],
+  Tasks: ['tasks', 'plans'],
+  Papers: ['papers', 'notes'],
+};
+
+/**
+ * Main slot destination: the pair slot shows the page the student
+ * is currently on, and the toggle circle shows the other page —
+ * tapping the circle swaps both (Jim, 20 Dec 2026). Away from the
+ * pair, the slot falls back to the student's default choice.
+ * GPA/Target GPA have no main slot (Explore stays Explore so it
+ * stays reachable); their circle already swaps GPA <-> Target.
+ */
+export function slotDestination(
+  tab: string,
+  defaults?: Partial<NavDefaults> | null,
+  current?: NavDestination | null,
+): NavDestination {
+  const pair = SLOT_PAIRS[tab];
+  if (pair && current && pair.includes(current)) return current;
   const d = resolveNavDefaults(defaults);
   switch (tab) {
     case 'Today': return d.home;

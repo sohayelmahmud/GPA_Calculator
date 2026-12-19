@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 20 Dec 2026 — Navbar pair swap: slot shows current page (branch `study-plan`, not deployed)
+
+- Problem (Jim): tapping the toggle circle to Plans changed only the circle to the Tasks icon; the main nav slot still showed Tasks. Both must swap — nav slot = current page, circle = destination.
+- Cause: `slotDestination` always rendered the saved pair default, ignoring the current page.
+- Fix: `slotDestination(tab, defaults, current)` returns the current page when it belongs to that slot's pair (Home/Timer, Tasks/Plans, Papers/Notes); away from the pair it falls back to the saved default. BottomNavBar passes the current destination, so the slot also gets the selected styling. GPA/Target GPA have no main slot — Explore stays Explore so it stays reachable, and the circle already swaps GPA <-> Target. Timer/Notes are still coming-soon, so their swap applies once built.
+- Shell cache v15 → v16. Tests 286/286 (new pair-swap guard), build pass. Screenshot both states (harness).
+
 ## 20 Dec 2026 — Exact Plan + Target SVGs from Jim (branch `study-plan`, not deployed)
 
 - Jim: use these exact SVGs, no new hand-made icons. Plan icon replaced with his exact clipboard-pencil paths (`viewBox 0 0 24 24`, stroke `currentColor`, width 2); Target icon replaced with his exact `target-dart` path (`viewBox 0 0 16 16`, fill `currentColor`, evenodd). Shared `Icon` component now renders the target as a fill icon with its own viewBox; paths unchanged.

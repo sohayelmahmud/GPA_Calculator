@@ -15,8 +15,9 @@ import {
 } from '@shared/secondaryNav';
 
 // Floating pill + separate round toggle button (Jim, 20 Dec 2026).
-// Five fixed slots; pair slots show the student's default page and
-// the circle shows the opposite destination.
+// Five fixed slots; a pair slot shows the current page of its pair
+// (the student's default when away from the pair) and the circle
+// shows the opposite destination — tapping it swaps both.
 export default function BottomNavBar({
   activeTab,
   visibleTabs,
@@ -81,7 +82,7 @@ export default function BottomNavBar({
       >
         <div className="app-bottom-nav flex min-w-0 flex-1 items-center justify-around rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
           {order.map((tab) => {
-            const destination = slotDestination(tab, navDefaults);
+            const destination = slotDestination(tab, navDefaults, current);
             const meta = destinationMeta(destination);
             const selected = current === destination;
             return (

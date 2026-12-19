@@ -48,6 +48,37 @@ test('navDefaults: validate + slot/secondary mapping', () => {
   assert.equal(secondaryForDestination('explore').label, 'Settings');
 });
 
+test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 2026)', () => {
+  const defaults = { home: 'home', tasks: 'tasks', papers: 'papers' } as const;
+  // On Plans the Tasks slot becomes Plans; circle offers Tasks.
+  assert.equal(slotDestination('Tasks', defaults, 'plans'), 'plans');
+  assert.equal(secondaryForDestination('plans').destination, 'tasks');
+  // Back on Tasks the slot is Tasks again; circle offers Plans.
+  assert.equal(slotDestination('Tasks', defaults, 'tasks'), 'tasks');
+  assert.equal(secondaryForDestination('tasks').destination, 'plans');
+  // Same swap for the other pairs, whatever the saved default is.
+  assert.equal(slotDestination('Today', defaults, 'timer'), 'timer');
+  assert.equal(secondaryForDestination('timer').destination, 'home');
+  assert.equal(slotDestination('Papers', defaults, 'notes'), 'notes');
+  assert.equal(secondaryForDestination('notes').destination, 'papers');
+  assert.equal(
+    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'tasks'),
+    'tasks',
+  );
+  // Away from the pair the slot falls back to the saved default.
+  assert.equal(slotDestination('Tasks', defaults, 'calendar'), 'tasks');
+  assert.equal(
+    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'explore'),
+    'plans',
+  );
+  // GPA/Target have no main slot: Explore stays Explore (reachable),
+  // the circle swaps GPA <-> Target.
+  assert.equal(slotDestination('Explore', defaults, 'gpa'), 'explore');
+  assert.equal(slotDestination('Explore', defaults, 'target'), 'explore');
+  assert.equal(secondaryForDestination('gpa').destination, 'target');
+  assert.equal(secondaryForDestination('target').destination, 'gpa');
+});
+
 function fakeDb(legacy: Record<string, string> = {}) {
   const prefs = new Map<string, string>();
   const legacyRows = new Map(Object.entries(legacy));
