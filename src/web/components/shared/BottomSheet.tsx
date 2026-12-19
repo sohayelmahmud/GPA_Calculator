@@ -133,7 +133,10 @@ export default function BottomSheet({ label, onClose, children }: {
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transform: settled ? 'none' : shown ? 'translateY(0)' : 'translateY(100%)',
           transition: 'transform 320ms cubic-bezier(0.2, 0, 0, 1)',
-          willChange: 'transform',
+          // will-change: transform would trap fixed popup
+          // dialogs inside the sheet box (Jim, 20 Dec 2026:
+          // calendar stuck at the bottom, truncated).
+          willChange: settled ? 'auto' : 'transform',
         }}
         onClick={(event) => event.stopPropagation()}
       >
