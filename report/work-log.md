@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 20 Dec 2026 — Plan icon pencil clipboard + curved toggle title (branch `study-plan`, not deployed)
+
+- Jim chose the pencil-clipboard image for Plans over the bold checklist (too Tasks-like). Hand-authored simplified SVG in the shared icon set (`shared.tsx`, `plan`): clipboard with clip, two checks + line (not three), thick diagonal pencil with tip and eraser bands, board edges broken where the pencil crosses, `viewBox 0 0 24 24`, stroke `currentColor`, 1.95 lines for small-size clarity. No raster copied.
+- Same icon name, so it lands on the Plans navbar slot, Tasks⇄Plans toggle circle, navbar-edit pair picker and Plans empty state; Plan settings drawer header now shows it too.
+- Toggle circle try (Jim): destination title curved along the bottom arc via SVG `textPath`, uppercase, icon shifted up 7px, circle stays round 58×58 (no oval); long titles (SETTINGS, TARGET GPA) shrink font + tighten letter-spacing to fit the arc.
+- Shell cache v13 → v14. Guard test: clip/check/pencil paths present, toggle + settings use `plan`, curved-title arc/uppercase/long-title sizing. Screenshots light/dark at large, nav and toggle-circle sizes (harness).
+
 ## 20 Dec 2026 — Target icon redrawn from Jim's image (branch `study-plan`, not deployed)
 
 - Jim supplied a target-with-arrow image and asked for that SVG. Hand-authored clean paths in the shared icon set (`shared.tsx`, `target`): two concentric rings broken at the top-right, hollow centre, thick arrow shaft hitting the centre with a notched fletching at the NE tail (Jim's second image, clearer at small size), `viewBox 0 0 24 24`, stroke/fill `currentColor` so theme colour stays constant. No raster copied.

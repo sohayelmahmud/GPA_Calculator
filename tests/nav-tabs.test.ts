@@ -234,6 +234,22 @@ test('target icon: broken rings + NE arrow, used by Explore card and GPA toggle'
   assert.equal(secondaryForDestination('gpa').icon, 'target');
 });
 
+test('plan icon: pencil clipboard, used by Plans nav/toggle and Plan settings', () => {
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  const plansPage = readFileSync(new URL('../src/web/components/study/StudyPlansPage.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'plan':[\s\S]*M8\.4 7V4\.9a1\.5 1\.5 0 0 1 1\.5-1\.5/);
+  assert.match(shared, /m6\.2 10\.4 1\.3 1\.3 2\.2-2\.6M6\.2 15\.3l1\.3 1\.3 2\.2-2\.6/);
+  assert.match(shared, /m9 20\.6\.9-3 9\.4-12\.8 1\.8 1\.6-9\.4 12\.8Z/);
+  assert.equal(secondaryForDestination('tasks').icon, 'plan');
+  assert.match(plansPage, /<Icon name="plan" className="h-5 w-5 text-\[#16336d\]" \/> Plan settings/);
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /h-\[58px\] w-\[58px\] shrink-0/);
+  assert.match(nav, /-translate-y-\[7px\]/);
+  assert.match(nav, /<textPath href="#toggle-title-arc" startOffset="50%" textAnchor="middle">/);
+  assert.match(nav, /secondary\.label\.toUpperCase\(\)/);
+  assert.match(nav, /secondary\.label\.length > 9 \? 5\.6/);
+});
+
 test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {
   assert.equal(destinationForTab('Plans'), 'plans');
   assert.deepEqual(secondaryForDestination('tasks').action, { kind: 'tab', tab: 'Plans' });

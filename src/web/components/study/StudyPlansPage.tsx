@@ -457,7 +457,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       </div>
       {settingsOpen && (
         <RightDrawer label="Plan settings" onClose={() => { setSettingsOpen(false); setSettingsPanel(null); }}>
-          <h2 className="text-base font-bold text-[#172235]">Plan settings</h2>
+          <h2 className="flex items-center gap-2 text-base font-bold text-[#172235]"><Icon name="plan" className="h-5 w-5 text-[#16336d]" /> Plan settings</h2>
           <div className="mt-2">
             {/* First section: Manage only (Jim, 20 Dec 2026). */}
             <button type="button" aria-expanded={settingsPanel === 'plans'}

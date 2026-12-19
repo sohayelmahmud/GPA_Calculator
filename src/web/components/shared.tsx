@@ -112,7 +112,16 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
     case 'note':
       return <svg {...common}><path d="M6 3h9l4 4v14H6Z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></svg>;
     case 'plan':
-      return <svg {...common}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5V3h6v1.5" /><path d="m8.5 10 1.5 1.5 3-3M8.5 16l1.5 1.5 3-3" /></svg>;
+      return (
+        <svg {...common} strokeWidth={1.95}>
+          <path d="M16.2 4.6h1.6a2 2 0 0 1 2 2v.6M19.8 9.4v10.1a2 2 0 0 1-2 2h-5M7.8 21.5H5.8a2 2 0 0 1-2-2V6.6a2 2 0 0 1 2-2h2.4" />
+          <path d="M8.4 7V4.9a1.5 1.5 0 0 1 1.5-1.5h4.2a1.5 1.5 0 0 1 1.5 1.5V7Z" />
+          <path d="m6.2 10.4 1.3 1.3 2.2-2.6M6.2 15.3l1.3 1.3 2.2-2.6" />
+          <path d="M11.2 9.8h2.8" />
+          <path d="m9 20.6.9-3 9.4-12.8 1.8 1.6-9.4 12.8Z" />
+          <path d="m9.9 17.6 1.8 1.6M17.7 6.8l1.8 1.6" />
+        </svg>
+      );
     case 'sparkles':
       return <svg {...common}><path d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>;
     default:
