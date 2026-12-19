@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Target icon redrawn from Jim's image (branch `study-plan`, not deployed)
+
+- Jim supplied a target-with-arrow image and asked for that SVG. Hand-authored clean paths in the shared icon set (`shared.tsx`, `target`): two concentric rings broken at the top-right, hollow centre, thick arrow shaft hitting the centre with a notched fletching at the NE tail (Jim's second image, clearer at small size), `viewBox 0 0 24 24`, stroke/fill `currentColor` so theme colour stays constant. No raster copied.
+- Same icon name, so it lands everywhere `target` is used: Explore Target GPA card, Target GPA page header, and the GPA toggle circle (secondary destination `target`).
+- Shell cache v12 → v13. Guard test: broken-ring/arrow paths present, Explore card + GPA toggle use `target`. Screenshot light/dark at large, card and toggle-circle sizes (harness).
+
 ## 20 Dec 2026 — Circular toggle transition + GPA cycle without Attendance (branch `study-plan`, not deployed)
 
 - Jim: navbar toggle circle page change uses the same transition as the dark toggle — new page spreads circularly from the button to the whole page. Fix: dark/theme spread extracted into shared `circularSpread(update, origin)` in `theme.ts` (View Transition + clip-path circle, 550ms ease-in-out, identical values); `spreadMode`/`spreadTheme` now call it. BottomNavBar circle tap runs the page change (`flushSync` so the new page renders inside the transition snapshot) through `circularSpread` from the button centre. Coming-soon toasts stay instant. Fallback: no View Transition support, no origin, or `prefers-reduced-motion: reduce` applies instantly with no animation (dark toggle gains the reduced-motion fallback too).

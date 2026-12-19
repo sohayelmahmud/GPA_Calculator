@@ -224,6 +224,16 @@ test('toggle circle page change reuses dark circular spread, reduced-motion fall
   assert.match(nav, /onClick=\{goSecondary\}/);
 });
 
+test('target icon: broken rings + NE arrow, used by Explore card and GPA toggle', () => {
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  const explore = readFileSync(new URL('../src/web/components/explore/ExploreTab.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'target':[\s\S]*M14\.2 5\.2A8\.5 8\.5 0 1 0 19 13\.8/);
+  assert.match(shared, /M13\.2 9\.3A5 5 0 1 0 15\.2 12/);
+  assert.match(shared, /M12 12l4\.8-4\.8/);
+  assert.match(explore, /<Icon name="target" \/>/);
+  assert.equal(secondaryForDestination('gpa').icon, 'target');
+});
+
 test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {
   assert.equal(destinationForTab('Plans'), 'plans');
   assert.deepEqual(secondaryForDestination('tasks').action, { kind: 'tab', tab: 'Plans' });

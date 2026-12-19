@@ -89,7 +89,20 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
     case 'key':
       return <svg {...common}><circle cx="8" cy="15" r="4.5" /><path d="m11.2 11.8 8.3-8.3M17 6l2.5 2.5M14 9l2 2" /></svg>;
     case 'target':
-      return <svg {...common}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" fill="currentColor" /></svg>;
+      return (
+        <svg {...common} strokeWidth={2.3}>
+          <path d="M14.2 5.2A8.5 8.5 0 1 0 19 13.8" />
+          <path d="M13.2 9.3A5 5 0 1 0 15.2 12" />
+          <circle cx="10.5" cy="13.5" r="2.2" strokeWidth={2.2} />
+          <path d="M12 12l4.8-4.8" strokeWidth={2.6} />
+          <path
+            d="M15 4l5-3.2.7 3.8 2.8.8-3.7 3.8h-4V4Z M17.2 4.8l1.4-1.4.5 2.6 1.9.4-2 2h-1.8V4.8Z"
+            fill="currentColor"
+            fillRule="evenodd"
+            stroke="none"
+          />
+        </svg>
+      );
     case 'plus':
       return <svg {...common} strokeWidth={2.6}><path d="M12 5v14M5 12h14" /></svg>;
     case 'minus':
