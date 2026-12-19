@@ -8,7 +8,6 @@ import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
-import HeaderActions from '@/components/nav/HeaderActions';
 import type { NavDefaults } from '@shared/navTabs';
 import ExploreTab from '@/components/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
@@ -1360,11 +1359,8 @@ export default function StudentHub({
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
-      {activeTab !== 'Today' && activeTab !== 'You' && (
-        <div className="mb-3 flex justify-end">
-          <HeaderActions userName={user?.name} onOpenProfile={() => selectTab('You')} />
-        </div>
-      )}
+      {/* Top-right trio lives on Home only (TodayTab header); other
+          pages keep their original headers (Jim, 20 Dec 2026). */}
       {activeTab === 'Today' && (
         <TodayTab
           greeting={greeting}
@@ -1541,7 +1537,7 @@ export default function StudentHub({
           }}
         />
       )}
-      {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => selectTab('Tasks')} />}
+      {activeTab === 'Explore' && <ExploreTab />}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab

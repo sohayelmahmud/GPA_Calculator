@@ -7,7 +7,7 @@ import { resolveNavDefaults, type NavDefaults } from './navTabs.ts';
 
 export type NavDestination =
   | 'home' | 'timer' | 'calendar' | 'tasks' | 'plans'
-  | 'papers' | 'notes' | 'explore' | 'gpa' | 'target' | 'attendance' | 'you';
+  | 'papers' | 'notes' | 'explore' | 'gpa' | 'target' | 'attendance' | 'you' | 'settings';
 
 export type SecondaryAction =
   | { kind: 'coming-soon'; message: string }
@@ -34,6 +34,7 @@ const META: Record<NavDestination, { icon: string; label: string; action: Second
   target: { icon: 'target', label: 'Target GPA', action: { kind: 'route', path: '/target-gpa' } },
   attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'route', path: '/attendance' } },
   you: { icon: 'user', label: 'You', action: { kind: 'tab', tab: 'You' } },
+  settings: { icon: 'settings', label: 'Settings', action: { kind: 'tab', tab: 'You' } },
 };
 
 export function destinationMeta(destination: NavDestination): SecondaryNav {
@@ -69,9 +70,10 @@ export function secondaryForDestination(
     case 'target': return destinationMeta('attendance');
     case 'attendance': return destinationMeta('gpa');
     // Unpaired pages: Calendar toggles to the Home pair opposite,
-    // Explore enters the academics cycle at GPA, You returns Home.
+    // Explore circle opens Settings, You returns Home.
     case 'calendar': return destinationMeta(d.home === 'home' ? 'timer' : 'home');
-    case 'explore': return destinationMeta('gpa');
+    case 'explore': return destinationMeta('settings');
+    case 'settings': return destinationMeta('explore');
     case 'you': return destinationMeta(d.home);
   }
 }

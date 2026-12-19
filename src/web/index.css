@@ -543,38 +543,48 @@ html[data-mode="dark"] .text-red-700 { color: #fecaca !important; }
 html[data-mode="dark"] .text-emerald-700 { color: #a7f3d0 !important; }
 html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [class*="border-[#e1e4df]"] { border-color: #2a3345 !important; }
 
-/* Floating pill navbar (Jim, 20 Dec 2026): dark pill + round toggle
-   circle in both themes/modes; Glass keeps it frosted-dark. These
-   rules intentionally override the old light underline navbar. */
+/* Floating pill navbar colours follow the theme as before the
+   redesign (Jim correction, 20 Dec 2026 — not always dark):
+   Classic light = #f7f8f6 pill, #667085 labels, #16336d selected;
+   Glass = frosted white; Dark = #1a2130 pill, #9aa6b8 labels,
+   #a9c2f5 selected; Glass dark = frosted dark. */
 .app-bottom-nav {
-  background: rgba(31, 41, 55, 0.96) !important;
-  border: 1px solid rgba(255, 255, 255, 0.10) !important;
-  color: rgba(255, 255, 255, 0.72) !important;
+  background: rgba(247, 248, 246, 0.95) !important;
+  border: 1px solid #e7e8e3 !important;
+  color: #667085 !important;
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
 }
 html[data-theme="glass"] .app-bottom-nav {
-  background: rgba(31, 41, 55, 0.72) !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
-  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42) !important;
+  border-color: rgba(255, 255, 255, 0.65) !important;
+  box-shadow: 0 8px 32px rgba(31, 41, 55, 0.12) !important;
 }
-html[data-mode="dark"] .app-bottom-nav,
+html[data-mode="dark"] .app-bottom-nav {
+  background: rgba(26, 33, 48, 0.92) !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  color: #9aa6b8 !important;
+}
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav {
-  background: rgba(17, 24, 39, 0.88) !important;
+  background: rgba(26, 33, 48, 0.55) !important;
   border-color: rgba(255, 255, 255, 0.14) !important;
-  color: rgba(255, 255, 255, 0.72) !important;
 }
-.app-bottom-nav button { color: rgba(255, 255, 255, 0.72) !important; background: transparent !important; }
+.app-bottom-nav button { color: #667085 !important; background: transparent !important; }
 .app-bottom-nav button[aria-current="page"] {
-  color: #ffffff !important;
-  background: rgba(255, 255, 255, 0.20) !important;
+  color: #16336d !important;
+  background: #e8edf7 !important;
 }
-
-html[data-mode="dark"] .app-bottom-nav button,
-html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button { color: rgba(255,255,255,.72) !important; }
-html[data-mode="dark"] .app-bottom-nav button[aria-current="page"],
-html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"],
 html[data-theme="glass"] .app-bottom-nav button[aria-current="page"] {
-  color: #ffffff !important;
-  background: rgba(255,255,255,.20) !important;
+  background: rgba(255, 255, 255, 0.55) !important;
 }
+html[data-mode="dark"] .app-bottom-nav button { color: #9aa6b8 !important; }
+html[data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
+  color: #a9c2f5 !important;
+  background: rgba(147, 178, 255, 0.16) !important;
+}
+html[data-theme="glass"][data-mode="dark"] .app-bottom-nav button[aria-current="page"] {
+  background: rgba(147, 178, 255, 0.22) !important;
+}
+/* Toggle circle itself: constant icon colour per mode */
+button.app-bottom-nav { color: #16336d !important; }
+html[data-mode="dark"] button.app-bottom-nav { color: #a9c2f5 !important; }

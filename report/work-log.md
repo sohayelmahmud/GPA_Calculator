@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 20 Dec 2026 — Navbar corrections (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshots): Profile avatar / Bell / Dark toggle showed on every page; pill was always dark in light theme; Explore toggle circle opened GPA.
+- Fix: top-right trio only on Home (TodayTab header, its original place) — the injected trio row on other tabs removed, other pages keep original headers. Pill + toggle circle colours follow theme as before: Classic light light pill/navy selected, Glass frosted, Dark dark pill/light-blue selected, Glass dark frosted dark. Explore circle = Settings (You tab, settings icon) instead of GPA; academics cycle unchanged. Shell cache v9 → v10.
+- Explore: Tasks + Study Plans cards removed (commented, both in navbar pair); GPA/Target/Attendance/Timer/Resources kept.
+- Tests: secondary mapping updated (explore → settings). Screenshots Home/Tasks/Explore light, Home dark, Explore 320 (CSS harness).
+
 ## 20 Dec 2026 — Navbar redesign (branch `study-plan`, not deployed)
 
 - Floating dark pill (icons + labels, selected capsule) with a separate round toggle circle at the right, outside the pill. Five fixed slots Home / Calendar / Tasks / Papers / Explore; Home first and Explore last pinned, middle three rearrange only in Edit navbar — nothing can be unchecked, old saved lists migrate to the fixed five keeping middle order.

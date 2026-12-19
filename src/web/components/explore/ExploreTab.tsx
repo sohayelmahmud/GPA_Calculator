@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Card, Icon } from '../shared';
 
-export default function ExploreTab({ onOpenTasks }: { onOpenTasks?: () => void }) {
+export default function ExploreTab() {
   return (
     <>
       <header className="mb-7">
@@ -26,16 +26,19 @@ export default function ExploreTab({ onOpenTasks }: { onOpenTasks?: () => void }
         <div className="flex-1"><h2 className="text-sm font-semibold">Attendance</h2><p className="mt-1 text-xs text-[#667085]">Classes you can miss</p></div>
         <Icon name="arrow" />
       </Link>
-      <Link to="/study-plans" state={{ activeTab: 'Explore' }} className="mb-3 flex w-full items-center gap-3.5 rounded-2xl bg-white p-4 text-left shadow-sm">
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]"><Icon name="plan" /></div>
-        <div className="flex-1"><h2 className="text-sm font-semibold">Study Plans</h2><p className="mt-1 text-xs text-[#667085]">What to study today</p></div>
-        <Icon name="arrow" />
-      </Link>
-      <button type="button" onClick={onOpenTasks} className="mb-3 flex w-full items-center gap-3.5 rounded-2xl bg-white p-4 text-left shadow-sm">
-        <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]"><Icon name="check" /></div>
-        <div className="flex-1"><h2 className="text-sm font-semibold">Tasks</h2><p className="mt-1 text-xs text-[#667085]">Keep track of what’s next</p></div>
-        <Icon name="arrow" />
-      </button>
+      {/* Removed 20 Dec 2026 (Jim): Study Plans + Tasks cards —
+          both live in the navbar pair now.
+            <Link to="/study-plans" state={{ activeTab: 'Explore' }} className="mb-3 flex w-full items-center gap-3.5 rounded-2xl bg-white p-4 text-left shadow-sm">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]"><Icon name="plan" /></div>
+              <div className="flex-1"><h2 className="text-sm font-semibold">Study Plans</h2><p className="mt-1 text-xs text-[#667085]">What to study today</p></div>
+              <Icon name="arrow" />
+            </Link>
+            <button type="button" onClick={onOpenTasks} className="mb-3 flex w-full items-center gap-3.5 rounded-2xl bg-white p-4 text-left shadow-sm">
+              <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#f3f4f1] text-[#16336d]"><Icon name="check" /></div>
+              <div className="flex-1"><h2 className="text-sm font-semibold">Tasks</h2><p className="mt-1 text-xs text-[#667085]">Keep track of what’s next</p></div>
+              <Icon name="arrow" />
+            </button>
+      */}
       {[
         ['Focus Timer', 'Make space for focused study', '◷'],
         ['Resources', 'Helpful links for your studies', '↗'],

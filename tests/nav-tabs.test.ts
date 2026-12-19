@@ -41,7 +41,8 @@ test('navDefaults: validate + slot/secondary mapping', () => {
   assert.equal(secondaryForDestination('gpa').destination, 'target');
   assert.equal(secondaryForDestination('target').destination, 'attendance');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
-  assert.equal(secondaryForDestination('explore').destination, 'gpa');
+  assert.equal(secondaryForDestination('explore').destination, 'settings');
+  assert.equal(secondaryForDestination('explore').label, 'Settings');
 });
 
 function fakeDb(legacy: Record<string, string> = {}) {
