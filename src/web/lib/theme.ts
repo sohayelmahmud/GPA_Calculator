@@ -48,11 +48,17 @@ export function setPendingThemeSync(userId: string, pending: boolean) {
   } catch {}
 }
 
-// Telegram-style circular reveal from the tapped button
-export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
+// Telegram-style circular reveal from the tapped button. Shared by
+// the dark toggle and the navbar toggle circle page change (Jim,
+// 20 Dec 2026): the new page spreads roundly from the button to
+// the whole screen. No View Transition support, no origin, or
+// prefers-reduced-motion: apply instantly, no animation.
+export function circularSpread(update: () => void, origin?: { x: number; y: number }) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
-  if (!doc.startViewTransition || !origin) { saveMode(mode); return; }
-  const transition = doc.startViewTransition(() => saveMode(mode));
+  const reducedMotion = typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!doc.startViewTransition || !origin || reducedMotion) { update(); return; }
+  const transition = doc.startViewTransition(update);
   void transition.ready.then(() => {
     const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
     document.documentElement.animate(
@@ -61,15 +67,9 @@ export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
     );
   }).catch(() => {});
 }
+export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
+  circularSpread(() => saveMode(mode), origin);
+}
 export function spreadTheme(theme: AppTheme, origin?: { x: number; y: number }) {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
-  if (!doc.startViewTransition || !origin) { saveTheme(theme); return; }
-  const transition = doc.startViewTransition(() => saveTheme(theme));
-  void transition.ready.then(() => {
-    const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
-    document.documentElement.animate(
-      { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${radius}px at ${origin.x}px ${origin.y}px)`] },
-      { duration: 550, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' },
-    );
-  }).catch(() => {});
+  circularSpread(() => saveTheme(theme), origin);
 }

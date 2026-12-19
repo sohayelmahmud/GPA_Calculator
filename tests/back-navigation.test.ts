@@ -21,6 +21,9 @@ test('home back exits', () => {
 test('tab history never stacks navbar pages', () => {
   assert.equal(tabHistoryMode('Today', 'You'), 'push');
   assert.equal(tabHistoryMode('You', 'Timetable'), 'replace');
+  // Tasks <-> Plans pair toggle: one shared entry above Today.
+  assert.equal(tabHistoryMode('Tasks', 'Plans'), 'replace');
+  assert.equal(tabHistoryMode('Plans', 'Tasks'), 'replace');
   assert.equal(tabHistoryMode('You', 'Today'), 'back');
   assert.equal(tabHistoryMode('Today', 'Today'), 'none');
 });

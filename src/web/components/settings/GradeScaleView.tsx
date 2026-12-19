@@ -81,8 +81,8 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
       <header className="flex items-center gap-3">
         <BackButton onClick={onBack} aria-label="Back to settings" />
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Grade scale</h1>
-          <p className="mt-0.5 text-xs text-[#667085]">Edit the marks-to-grade conversion used by the calculator.</p>
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">Grading &amp; Attendance</h1>
+          <p className="mt-0.5 text-xs text-[#667085]">Marks grading and default attendance required.</p>
         </div>
       </header>
 

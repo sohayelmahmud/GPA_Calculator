@@ -1,5 +1,122 @@
 # Work log — everything
 
+## 20 Dec 2026 — Pair toggle back stack corrected: two fixed levels (branch `study-plan`, not deployed)
+
+- Jim exact model: prev page -> GPA (level 3) -> Target (level 4); back Target -> GPA -> prev, however many times he toggled. The replace-every-toggle entry below was wrong (back from Target skipped GPA).
+- Fix: `pairToggleMode`/`pairLevelFor` in `secondaryNav.ts`. Toggle up (GPA -> Target, Tasks -> Plans) pushes the upper page with `pairLevel: 1` history state; toggle down pops to the base entry below (no duplicate entries). Target reached directly (Explore card/deep link) seeds a GPA entry under it before paint, so the pair always sits GPA under Target. Plans reached directly toggles down by replacing with Tasks, then holds two levels. Navbar tap from Plans collapses the pair (pop to Today, push tapped tab) so back still goes Home; refresh on Plans counts depth 2 for the Home entry.
+- Shell cache v19 → v20. Tests 288/288 (history-stack simulation: 5 toggles each pair, depth capped, backs Target -> GPA -> Explore and Plans -> Tasks -> Home, direct-entry case), build pass.
+
+## 20 Dec 2026 — Pair toggle back stack: replace, not push (branch `study-plan`, not deployed)
+
+- Problem (Jim): GPA <-> Target toggle pushed a history entry every tap, so phone back walked every toggle instead of leaving the pair.
+- Fix: `toggleReplacesHistory(current, destination)` in `secondaryNav.ts` — true only for GPA <-> Target GPA and Tasks <-> Plans. BottomNavBar toggle circle passes it through: route destinations navigate with `replace`, tab destinations call `onTabSelect(tab, replace)` and StudentHub `selectTab` forces replace mode (Tasks/Plans already replaced as navbar pages; now explicit). Back from Target/GPA lands on the page before the pair; back from Plans/Tasks lands Home. Normal navbar taps and unpaired toggles (Attendance -> GPA, Explore -> Settings) still push unchanged.
+- Shell cache v18 → v19. Tests 288/288 (pair-replace unit + source guards, Tasks/Plans tabHistoryMode replace assertions), build pass.
+
+## 20 Dec 2026 — Curved toggle title removed (branch `study-plan`, not deployed)
+
+- Jim: remove the round text in the toggle circle, it looks odd.
+- Fix: curved destination title (`textPath` bottom arc) and the icon's 7px upward shift removed from `BottomNavBar.tsx`; icon now centred in the round 58×58 circle. Destination name kept for accessibility/hover via `aria-label="Switch to …"` + `title`. No other nav values changed.
+- Shell cache v17 → v18. Guard test updated (no textPath/arc/translate, aria + title present). Tests/build pass; screenshot toggle circle light/dark (harness).
+
+## 20 Dec 2026 — Navbar slider re-added only (branch `study-plan`, not deployed)
+
+- Jim: navbar values stay exactly as main, but the slider from the first floating-pill commit was good — re-add only that one.
+- Fix: selected-tab capsule is back as a real sliding element (`.nav-slider`) behind the five slots in `BottomNavBar.tsx` — absolute, one slot wide, `translateX(selectedIndex × 100%)`, 320ms `cubic-bezier(0.4,0,0.2,1)` (main's old nav-active-line easing). Buttons raised `relative z-10`. Pages with no slot (GPA/Target/Settings…) fade the capsule out in place; it slides from its last slot on return. Reduced-motion global rule already makes it instant.
+- Only re-added value is the capsule fill per theme/mode from that commit's theme pass: Classic light `#e8edf7`, Glass light `rgba(255,255,255,.55)`, dark `rgba(147,178,255,.16)`, Glass dark `rgba(147,178,255,.22)`. Pill/circle glass, blur, border, shadow and text values untouched — still exactly main `da8f933`.
+- Shell cache v16 → v17. Tests 287/287 (new nav-slider guard), build pass. Screenshots Classic light (Home / mid-slide / Explore), Glass dark, Classic dark (built-CSS harness).
+
+## 20 Dec 2026 — Navbar pair swap: slot shows current page (branch `study-plan`, not deployed)
+
+- Problem (Jim): tapping the toggle circle to Plans changed only the circle to the Tasks icon; the main nav slot still showed Tasks. Both must swap — nav slot = current page, circle = destination.
+- Cause: `slotDestination` always rendered the saved pair default, ignoring the current page.
+- Fix: `slotDestination(tab, defaults, current)` returns the current page when it belongs to that slot's pair (Home/Timer, Tasks/Plans, Papers/Notes); away from the pair it falls back to the saved default. BottomNavBar passes the current destination, so the slot also gets the selected styling. GPA/Target GPA have no main slot — Explore stays Explore so it stays reachable, and the circle already swaps GPA <-> Target. Timer/Notes are still coming-soon, so their swap applies once built.
+- Shell cache v15 → v16. Tests 286/286 (new pair-swap guard), build pass. Screenshot both states (harness).
+
+## 20 Dec 2026 — Exact Plan + Target SVGs from Jim (branch `study-plan`, not deployed)
+
+- Jim: use these exact SVGs, no new hand-made icons. Plan icon replaced with his exact clipboard-pencil paths (`viewBox 0 0 24 24`, stroke `currentColor`, width 2); Target icon replaced with his exact `target-dart` path (`viewBox 0 0 16 16`, fill `currentColor`, evenodd). Shared `Icon` component now renders the target as a fill icon with its own viewBox; paths unchanged.
+- Same icon names, so both land everywhere already used (Plans nav/toggle/settings, Explore Target card, Target page, GPA toggle). Shell cache v14 → v15. Guard tests updated to assert the exact paths.
+
+## 20 Dec 2026 — Plan icon pencil clipboard + curved toggle title (branch `study-plan`, not deployed)
+
+- Jim chose the pencil-clipboard image for Plans over the bold checklist (too Tasks-like). Hand-authored simplified SVG in the shared icon set (`shared.tsx`, `plan`): clipboard with clip, two checks + line (not three), thick diagonal pencil with tip and eraser bands, board edges broken where the pencil crosses, `viewBox 0 0 24 24`, stroke `currentColor`, 1.95 lines for small-size clarity. No raster copied.
+- Same icon name, so it lands on the Plans navbar slot, Tasks⇄Plans toggle circle, navbar-edit pair picker and Plans empty state; Plan settings drawer header now shows it too.
+- Toggle circle try (Jim): destination title curved along the bottom arc via SVG `textPath`, uppercase, icon shifted up 7px, circle stays round 58×58 (no oval); long titles (SETTINGS, TARGET GPA) shrink font + tighten letter-spacing to fit the arc.
+- Shell cache v13 → v14. Guard test: clip/check/pencil paths present, toggle + settings use `plan`, curved-title arc/uppercase/long-title sizing. Screenshots light/dark at large, nav and toggle-circle sizes (harness).
+
+## 20 Dec 2026 — Target icon redrawn from Jim's image (branch `study-plan`, not deployed)
+
+- Jim supplied a target-with-arrow image and asked for that SVG. Hand-authored clean paths in the shared icon set (`shared.tsx`, `target`): two concentric rings broken at the top-right, hollow centre, thick arrow shaft hitting the centre with a notched fletching at the NE tail (Jim's second image, clearer at small size), `viewBox 0 0 24 24`, stroke/fill `currentColor` so theme colour stays constant. No raster copied.
+- Same icon name, so it lands everywhere `target` is used: Explore Target GPA card, Target GPA page header, and the GPA toggle circle (secondary destination `target`).
+- Shell cache v12 → v13. Guard test: broken-ring/arrow paths present, Explore card + GPA toggle use `target`. Screenshot light/dark at large, card and toggle-circle sizes (harness).
+
+## 20 Dec 2026 — Circular toggle transition + GPA cycle without Attendance (branch `study-plan`, not deployed)
+
+- Jim: navbar toggle circle page change uses the same transition as the dark toggle — new page spreads circularly from the button to the whole page. Fix: dark/theme spread extracted into shared `circularSpread(update, origin)` in `theme.ts` (View Transition + clip-path circle, 550ms ease-in-out, identical values); `spreadMode`/`spreadTheme` now call it. BottomNavBar circle tap runs the page change (`flushSync` so the new page renders inside the transition snapshot) through `circularSpread` from the button centre. Coming-soon toasts stay instant. Fallback: no View Transition support, no origin, or `prefers-reduced-motion: reduce` applies instantly with no animation (dark toggle gains the reduced-motion fallback too).
+- GPA toggle cycle: Attendance removed — GPA → Target GPA → GPA only. Attendance Explore card unchanged; from the Attendance page the circle returns to GPA.
+- Shell cache v11 → v12. Tests: cycle mapping updated + guard that circle reuses `circularSpread` with reduced-motion fallback (283/283), build pass. Screenshots mid-spread light/dark (CSS harness simulating the clip circle; live animation check still needed on beta).
+
+## 20 Dec 2026 — Dark-mode solid boxes fixed + Grading & Attendance rename (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshots, light vs dark): GPA +Add / × buttons and the Attendance pill number input (incl. Default attendance editor) showed solid dark square boxes in dark mode; light blended clean.
+- Cause: pale-surface dark rules use substring selectors `[class*="bg-red-50"]`, which also match `hover:bg-red-50` — hover-only buttons painted solid at rest. Attendance input: global dark `input` background out-specified the `bg-transparent` utility.
+- Fix: every `[class*="bg-X"]` selector now excludes its `hover:bg-X` variant (73 selectors, same pattern audited across Glass/Classic); `.attendance-pill input` transparent/inherit in dark, plus generic dark `input/select/textarea.bg-transparent` guard. Light values unchanged.
+- Rename: Settings "Grade Scale" → "Grading & Attendance", detail "Grade scale · attendance required" (one line, no wrap); page title + subtitle updated to match.
+- Tests: new `tests/dark-surfaces.test.ts` guard (282/282), build pass. Screenshots GPA/Attendance/settings Glass+Classic light/dark + 320 (CSS harness with built CSS).
+
+## 20 Dec 2026 — MCP permission rows reordered (branch `study-plan`, not deployed)
+
+- Jim: Study plans row was added at the bottom; arrange the rows. New order: Profile, Schedule, Deadlines, My tasks, Study plans, Exams, GPA & courses, Past papers (CR rows unchanged after). Same picker drives create, edit-permissions and token detail, so all three show the new order.
+
+## 20 Dec 2026 — MCP token form: Study Plans permission row (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshot): New token form had no Study Plans option — `plans:read`/`plans:write` scopes and tools existed, but the `AREAS` list driving the permission picker in `AiAccessView.tsx` never got a Plans row, so the scope could not be granted at all.
+- Fix: Study plans row (No access / Read / Read + Write) added after Past papers. Same picker drives create, edit-permissions and the token detail list, so an existing token can gain Plans by editing its permissions — no new token needed. GPA & courses detail now mentions attendance + target GPA (they ride the GPA scope).
+- Tests: new guard that every scope id appears in the token form (279/279). Build pass (pre-existing chunk warning). Token-form CSS harness saved; headless Chrome screenshot blocked in this environment (WebGL domain policy).
+
+## 20 Dec 2026 — Navbar values restored exactly to main (branch `study-plan`, not deployed)
+
+- Problem (Jim): navbar redesign changed theme values (always-dark pill, then theme-following overrides with new selected backgrounds/blur). Directive: keep exactly the same values — blur, glass, colour, everything — as main/studenthub `da8f933`.
+- Fix: appended navbar override block removed from `index.css`; pill + toggle circle carry the original container classes (`border-[#e7e8e3] bg-[#f7f8f6]/95 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md`), buttons original `text-[#667085]` / selected `text-[#16336d]`, no selected background. Only shape differs: floating pill, separate circle, `border-radius: 999px` shape rule. Diff vs `da8f933` in `index.css` has zero navbar colour/blur/glass lines.
+- Tests/build pass. Screenshots Classic/Glass × light/dark (CSS harness with built CSS).
+
+## 20 Dec 2026 — Study Plans major-nav page + Plan settings (branch `study-plan`, not deployed)
+
+- Problem (Jim video): Plans opened with the Explore sub-page header (back arrow + small title). Fix: Plans is a major navbar tab inside StudentHub like Tasks — title header, no back, + button, settings lines top-right. Pair toggle swaps Tasks/Plans tabs (no route); old `/study-plans` route redirects to the Plans tab. Navbar-edit guard no longer kicks Plans/You to Home.
+- Plan settings drawer shares the Task settings structure: first section Manage only (Manage plans — edit/archive/+ Plan; Manage tags — shared with Tasks, edit in Task settings), second section Show on Home / Show done / Show on Calendar, no third section.
+- Toggles are real, stored as `planSettings` in `user_preferences` (defaults mirror Tasks: Home/Calendar off, done on; guest local cache + account sync): Show on Home adds a Study Plans card on Home (today + missed topics, tickable); Show done off hides done topics, completed and archived plans (Manage plans still lists all); Show on Calendar adds emerald dots + a Study Plans section on the selected day (tickable).
+- Explore toggle settings icon: broken gear replaced with the Profile page (YouTab) settings SVG in the shared icon set. Shell cache v10 → v11.
+- Tests: 278/278 (new: Plans tab pair mapping, planSettings defaults/validation/preference round-trip). Build pass (pre-existing chunk warning). Screenshots Plans/settings/Explore light+dark, Plans 320 (CSS harness with built CSS).
+
+## 20 Dec 2026 — Navbar corrections (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshots): Profile avatar / Bell / Dark toggle showed on every page; pill was always dark in light theme; Explore toggle circle opened GPA.
+- Fix: top-right trio only on Home (TodayTab header, its original place) — the injected trio row on other tabs removed, other pages keep original headers. Pill + toggle circle colours follow theme as before: Classic light light pill/navy selected, Glass frosted, Dark dark pill/light-blue selected, Glass dark frosted dark. Explore circle = Settings (You tab, settings icon) instead of GPA; academics cycle unchanged. Shell cache v9 → v10.
+- Explore: Tasks + Study Plans cards removed (commented, both in navbar pair); GPA/Target/Attendance/Timer/Resources kept.
+- Tests: secondary mapping updated (explore → settings). Screenshots Home/Tasks/Explore light, Home dark, Explore 320 (CSS harness).
+
+## 20 Dec 2026 — Navbar redesign (branch `study-plan`, not deployed)
+
+- Floating dark pill (icons + labels, selected capsule) with a separate round toggle circle at the right, outside the pill. Five fixed slots Home / Calendar / Tasks / Papers / Explore; Home first and Explore last pinned, middle three rearrange only in Edit navbar — nothing can be unchecked, old saved lists migrate to the fixed five keeping middle order.
+- Pair defaults in Edit navbar (Home/Timer, Tasks/Plans, Papers/Notes): the main slot shows the chosen default's icon/label/destination and the circle shows the opposite page. Timer/Notes are coming-soon toasts. Academics cycle GPA → Target GPA → Attendance → GPA on the circle; Calendar circle shows the Home-pair opposite, Explore circle enters at GPA, You circle returns to the Home default.
+- Top-right from the right: Profile avatar (opens You), Bell (coming-soon toast), Dark toggle. No nested menu, no search. Contextual + buttons unchanged, no glow; content bottom padding already clears the pill.
+- Storage: order stays `navTabs`, defaults are a new `navDefaults` key in `user_preferences` (guest local, signed-in sync/offline retry with the existing pending flag). Shell cache bumped v8 → v9 for the layout change.
+- Tests: fixed-five normalize/migration, defaults validation, slot + secondary mapping incl. academics cycle. Screenshots Home/Tasks/Plans/settings light, Home dark, Home 320 (CSS harness with built CSS); Calendar label fits at 320.
+
+## 20 Dec 2026 — Study plan tags + MCP attendance/target/plans (branch `study-plan`, not deployed)
+
+- Form (Jim mock): Course (optional) chips row removed. + tag / + course like the task form — selected chips with ×, anchored pickers under the row. Tags imported from the Tasks page (own Personal tags, cached then fresh); plan stores tags + course (`tags_json`, migration `0023_study_plan_tags.sql`, runtime ensure adds the column). Grid/detail show tag chips. Target date input shorter (58% width).
+- MCP: Attendance + Target GPA ride the existing GPA scope, no new option — `get_attendance`, `update_attendance` (set or increment), `set_attendance_target`, `get_target_gpa`, `set_target_gpa`, with can-miss/must-attend and required SGPA/projected/required marks calculated by the shared pure logic. Preference keys validated, token user's own row only; internal dispatch allowlist adds preferences under GPA scopes (tools only touch those two keys, theme/navbar unexposed).
+- MCP: Study Plans get their own option — `plans:read` / `plans:write` scopes, tools list/get/create/update/tick/rebalance/archive/delete, ownership + 50-plan cap via the existing study-plans API. Navbar/theme prefs and class-off/makeup MCP left as Jim directed.
+- Tests: MCP scope gating (GPA read vs write, plans separate from GPA, read-only denied, other-user denied), attendance set/increment/target, target GPA set/read, plan lifecycle; study-plan tag validation. Screenshots form/grid light/dark/320 (CSS harness).
+
+## 19 Dec 2026 — Study Plans V1 (branch `study-plan`, not deployed)
+
+- Problem: no answer to "what do I study today, and am I still on track?" before exams; note plans went stale after one missed day.
+- Fix: Explore card opens `/study-plans` (back to Explore). Grid of plan cards (name, status chip, target/days left, %, today topic), tap for detail (Today tick list, Missed with rebalance, Upcoming/Done collapsed). Create/edit bottom sheet: name, optional course link (chips from timetable, "Use exam date" from datesheet), optional target date, topics pasted one per line (bullets/numbers/duplicates cleaned), topics/day pill stepper (timer handles minutes later), revision buffer days before target, rest-day chips. Capacity warning before save with real numbers (40 topics / 10 study days / 2 per day → needs 4/day, one-tap fix), save-anyway allowed, plan shows Behind. Missed-day rebalance three ways with finish dates: spread remaining, catch up on top of next 3 study days, keep dates. Target move re-spreads undone only, done untouched (confirm first). Dropped course keeps plan with badge. Archive/delete (confirm). + button like Tasks page, flat, no glow. Spaced revision passes and timer are later bucket items.
+- Data: new tables `study_plans` + `study_plan_items` (migration `0022_study_plans.sql`, not applied by Muse; worker also ensures them at runtime like tasks, so deploy order is safe). Whole-plan upsert API (`GET/PUT/DELETE /api/studenthub/study-plans`), client-made ids, ownership checked, caps 50 plans / 500 topics. Local cache is the working copy, guest plans local-only and merge up on sign-in, signed-in changes queue offline and replay (latest snapshot wins, delete cancels upsert), PKT date-only math.
+- Tests: `tests/study-plan.test.ts` date edges/PKT, paste cleaning + 100 topics, rest-day spread, capacity impossible/needed, revision buffer, stats/behind, exam-move respread, rebalance spread/catchup/keep, edit merge, validation, offline queue. Package.json test-line only. Screenshots grid/detail/create light/dark/320 (CSS harness); long names clamp, status chip moved off the name row after 320px squeeze.
+
 ## 19 Dec 2026 — Attendance calculator (branch `attendance`, not deployed)
 
 - Problem: students could not tell how many classes they can miss or must attend to keep required attendance.

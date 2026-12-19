@@ -3,7 +3,7 @@ import type { ClassException, ClassStatus } from '@shared/classExceptions';
 
 export type { ClassException, ClassStatus };
 
-export type StudentHubTab = 'Today' | 'Timetable' | 'Tasks' | 'Papers' | 'Explore' | 'You';
+export type StudentHubTab = 'Today' | 'Timetable' | 'Tasks' | 'Plans' | 'Papers' | 'Explore' | 'You';
 export const NULL_SECTION_SELECTION = '__studenthub_null_section__';
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -127,5 +127,5 @@ export type StudentHubUser = AuthUser;
 export const studentHubWeekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 export function isStudentHubTab(value: unknown): value is StudentHubTab {
-  return value === 'Today' || value === 'Timetable' || value === 'Tasks' || value === 'Papers' || value === 'Explore' || value === 'You';
+  return value === 'Today' || value === 'Timetable' || value === 'Tasks' || value === 'Plans' || value === 'Papers' || value === 'Explore' || value === 'You';
 }
