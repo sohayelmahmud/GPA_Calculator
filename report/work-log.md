@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Navbar values restored exactly to main (branch `study-plan`, not deployed)
+
+- Problem (Jim): navbar redesign changed theme values (always-dark pill, then theme-following overrides with new selected backgrounds/blur). Directive: keep exactly the same values — blur, glass, colour, everything — as main/studenthub `da8f933`.
+- Fix: appended navbar override block removed from `index.css`; pill + toggle circle carry the original container classes (`border-[#e7e8e3] bg-[#f7f8f6]/95 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md`), buttons original `text-[#667085]` / selected `text-[#16336d]`, no selected background. Only shape differs: floating pill, separate circle, `border-radius: 999px` shape rule. Diff vs `da8f933` in `index.css` has zero navbar colour/blur/glass lines.
+- Tests/build pass. Screenshots Classic/Glass × light/dark (CSS harness with built CSS).
+
 ## 20 Dec 2026 — Study Plans major-nav page + Plan settings (branch `study-plan`, not deployed)
 
 - Problem (Jim video): Plans opened with the Explore sub-page header (back arrow + small title). Fix: Plans is a major navbar tab inside StudentHub like Tasks — title header, no back, + button, settings lines top-right. Pair toggle swaps Tasks/Plans tabs (no route); old `/study-plans` route redirects to the Plans tab. Navbar-edit guard no longer kicks Plans/You to Home.

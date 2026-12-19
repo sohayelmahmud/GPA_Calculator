@@ -64,7 +64,7 @@ export default function BottomNavBar({
         aria-label="Main navigation"
         className="fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-20 flex w-[min(calc(100%-24px),448px)] -translate-x-1/2 items-center gap-2.5"
       >
-        <div className="app-bottom-nav flex min-w-0 flex-1 items-center justify-around rounded-full p-1.5 shadow-[0_10px_30px_rgba(15,23,42,0.35)]">
+        <div className="app-bottom-nav flex min-w-0 flex-1 items-center justify-around rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
           {order.map((tab) => {
             const destination = slotDestination(tab, navDefaults);
             const meta = destinationMeta(destination);
@@ -77,7 +77,7 @@ export default function BottomNavBar({
                 aria-current={selected ? 'page' : undefined}
                 aria-label={meta.label}
                 className={`flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-full px-0.5 py-1.5 text-[9px] min-[380px]:text-[10px] leading-none transition-colors duration-300 ${
-                  selected ? 'nav-slot-selected font-extrabold' : 'font-medium'
+                  selected ? 'font-extrabold text-[#16336d]' : 'font-medium text-[#667085] hover:text-[#344054]'
                 }`}
               >
                 <Icon name={meta.icon} className="h-[19px] w-[19px]" strokeWidth={selected ? 2.4 : 1.9} />
@@ -91,7 +91,7 @@ export default function BottomNavBar({
           onClick={() => go(secondary.destination)}
           aria-label={`Switch to ${secondary.label}`}
           title={secondary.label}
-          className="app-bottom-nav flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full shadow-[0_10px_30px_rgba(15,23,42,0.35)] transition-transform active:scale-95"
+          className="app-bottom-nav flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 text-[#667085] shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md transition-transform active:scale-95"
         >
           <Icon name={secondary.icon} className="h-[25px] w-[25px]" strokeWidth={2} />
         </button>
