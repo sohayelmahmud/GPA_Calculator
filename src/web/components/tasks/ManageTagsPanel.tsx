@@ -58,8 +58,11 @@ export default function ManageTagsPanel({ tags, showPriority = false, onCreate, 
         onClick={() => setColorPopup(colorPopup === which ? null : which)}
         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(color) ? 'tag-dot-colorless' : ''}`}
         style={{ ...(isColorlessTag(color) ? {} : { backgroundColor: color }), minHeight: 0, minWidth: 0 }} />
+      {/* Left of the colour button, all colours at once in a
+          3x3 grid — no slider, nothing truncated at the screen
+          top (Jim, 20 Dec 2026). */}
       {colorPopup === which && (
-        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
+        <div className="picker-overlay absolute right-full top-1/2 z-20 mr-2 grid -translate-y-1/2 grid-cols-3 gap-1.5 rounded-2xl border border-[#e1e4df] p-2 shadow-xl">
           {PALETTE.map((c) => (
             <button key={c} type="button"
               onClick={() => { pick(c); setColorPopup(null); }}

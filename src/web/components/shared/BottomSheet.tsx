@@ -52,15 +52,23 @@ export default function BottomSheet({ label, onClose, children }: {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    let raf = 0;
     const update = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setKeyboardInset(inset > 40 ? inset : 0);
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const inset = Math.round(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+        setKeyboardInset((prev) => {
+          const next = inset > 40 ? inset : 0;
+          return Math.abs(next - prev) < 2 ? prev : next;
+        });
+      });
     };
     update();
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(raf);
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
@@ -110,7 +118,7 @@ export default function BottomSheet({ label, onClose, children }: {
       style={{
         paddingBottom: keyboardInset,
         opacity: shown ? 1 : 0,
-        transition: 'opacity 240ms ease, padding-bottom 200ms ease',
+        transition: 'opacity 240ms ease',
       }}
       onClick={requestClose}
     >
