@@ -25,6 +25,9 @@ export default function PlansCard({ userId, onOpenPlans }: {
       ];
     });
 
+  // Nothing today or missed: no card at all (Jim, 20 Dec 2026).
+  if (rows.length === 0) return null;
+
   return (
     <Card compact dense className="mt-2">
       <div className="flex items-center justify-between">
@@ -54,7 +57,7 @@ export default function PlansCard({ userId, onOpenPlans }: {
             </div>
           ))}
         </div>
-      ) : <p className="mt-2 text-xs text-[#667085]">No plan topics today.</p>}
+      ) : null}
     </Card>
   );
 }

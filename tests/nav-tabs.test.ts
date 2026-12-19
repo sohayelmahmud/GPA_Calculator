@@ -405,7 +405,7 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // Target seeds GPA below it, Plans push carries pairLevel.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
   assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
-  assert.match(nav, /if \(pairMode === 'pop'\) \{ navigate\(-1\); return; \}/);
+  assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \? -2 : -1\);/);
   assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
   assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
   assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Explore', pairLevel: 0 \} \}\);/);

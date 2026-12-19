@@ -153,3 +153,38 @@ test('offline queue: latest snapshot wins, delete cancels upsert', () => {
   assert.equal(isValidStudyPlanQueue([{ kind: 'upsert', plan: { id: 'x' } }]), false);
   assert.equal(isValidStudyPlanQueue('nope'), false);
 });
+
+test('plan detail back, card layout and settings shape (Jim, 20 Dec 2026)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../src/web/components/study/StudyPlansPage.tsx', import.meta.url), 'utf8');
+  // Detail is a history entry above All plans, so phone back
+  // lands on All plans first.
+  assert.match(page, /planDetail: id/);
+  assert.match(page, /const closePlanDetail = \(\) => navigate\(-1\)/);
+  // + only on All plans, never inside a plan.
+  assert.match(page, /\{!draft && !openPlan && \(/);
+  // Full-width plan cards.
+  assert.match(page, /grid grid-cols-1 gap-2\.5/);
+  assert.doesNotMatch(page, /grid-cols-2/);
+  // No Manage plans; Manage tags is the shared CRUD panel.
+  assert.doesNotMatch(page, /Manage plans <Icon/);
+  assert.match(page, /<ManageTagsPanel/);
+  assert.match(page, /createStudentHubTaskTag/);
+  // Upcoming expands inside its own card, no separate card below.
+  assert.doesNotMatch(page, /showUpcoming && \(\s*<Card/);
+});
+
+test('empty task/plan sections hide on Calendar and Home (Jim, 20 Dec 2026)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const calendar = readFileSync(new URL('../src/web/components/schedule/TimetableTab.tsx', import.meta.url), 'utf8');
+  assert.match(calendar, /showOnCalendar && selectedOwnTasks\.length > 0/);
+  assert.match(calendar, /showOnCalendar && selectedPlanTopics\.length > 0/);
+  assert.doesNotMatch(calendar, /No tasks\{selectedDate/);
+  assert.doesNotMatch(calendar, /No plan topics\{selectedDate/);
+  const tasksCard = readFileSync(new URL('../src/web/components/tasks/TasksCard.tsx', import.meta.url), 'utf8');
+  assert.match(tasksCard, /own\.today\.length > 0 \|\| own\.upcoming\.length > 0/);
+  assert.doesNotMatch(tasksCard, /No tasks today/);
+  const plansCard = readFileSync(new URL('../src/web/components/study/PlansCard.tsx', import.meta.url), 'utf8');
+  assert.match(plansCard, /if \(rows\.length === 0\) return null/);
+  assert.doesNotMatch(plansCard, /No plan topics today/);
+});

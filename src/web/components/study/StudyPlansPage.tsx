@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import {
   capacityCheck, cleanTopics, mergeEditedTopics, pktToday, planStats,
@@ -10,10 +11,12 @@ import RightDrawer from '@/components/shared/RightDrawer';
 import { usePlanSettings } from './planSettings';
 import { confirmDialog } from '@/components/shared/ConfirmDialog';
 import PillStepper from '@/components/attendance/PillStepper';
+import ManageTagsPanel, { type ManageableTag } from '@/components/tasks/ManageTagsPanel';
 import {
   cacheStudentHubSchedule, fetchStudentHubExams, fetchStudentHubSchedule, fetchStudentHubTasks, loadCachedTasks,
   getDroppedCoursesStorageKey, loadAcademicProfile, loadCachedExams,
   loadDroppedCourseCodes, loadStudentHubSchedule, type StudentHubExam,
+  createStudentHubTaskTag, deleteStudentHubTaskTag, updateStudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import {
   clearGuestPlans, fetchPlans, hasPendingPlanSync, loadCachedPlans,
@@ -21,6 +24,10 @@ import {
 } from '@/lib/studyPlans';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// Personal tags are the Tasks tags (same DB table); id rides
+// along so Plan settings can edit/delete them too.
+type PlanTag = StudyPlanTag & { id?: number };
 
 function makeId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -68,18 +75,31 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const userId = user?.id ?? null;
   const today = pktToday();
   const [plans, setPlans] = useState<StudyPlan[]>(() => loadCachedPlans(userId));
-  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
+  // Plan detail is a history entry above All plans (Jim,
+  // 20 Dec 2026): phone back lands on All plans first, the
+  // next back leaves Plans. The id lives in history state,
+  // so a refresh inside a plan restores the plan.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeState = location.state && typeof location.state === 'object'
+    ? location.state as Record<string, unknown> : {};
+  const openPlanId = typeof routeState.planDetail === 'string' ? routeState.planDetail : null;
+  const openPlanDetail = (id: string, replace = false) => {
+    navigate('/', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
+  };
+  const closePlanDetail = () => navigate(-1);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [formError, setFormError] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [showUpcoming, setShowUpcoming] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
-  const [taskTags, setTaskTags] = useState<StudyPlanTag[]>([]);
+  const [taskTags, setTaskTags] = useState<PlanTag[]>([]);
+  const [tagError, setTagError] = useState('');
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | null>(null);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsPanel, setSettingsPanel] = useState<'plans' | 'tags' | null>(null);
+  const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
   const { settings: planSettings, updatePlanSettings } = usePlanSettings(Boolean(userId));
   const syncedForRef = useRef<string | null>(null);
 
@@ -106,9 +126,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       })
       .catch(() => undefined);
     const cachedTasks = loadCachedTasks(profile.program, profile.semester, profile.section, userId ?? '');
-    const personalTags = (data: { tags?: Array<{ scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number }> }) =>
+    const personalTags = (data: { tags?: Array<{ id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number }> }) =>
       (data.tags ?? []).filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
-        .map((t) => ({ title: t.title, color: t.color, group: 'Personal' }));
+        .map((t) => ({ id: t.id, title: t.title, color: t.color, group: 'Personal' }));
     if (cachedTasks) setTaskTags(personalTags(cachedTasks));
     if (userId) fetchStudentHubTasks(profile.program, profile.semester, profile.section, userId)
       .then((fresh) => { if (!cancelled) setTaskTags(personalTags(fresh)); })
@@ -166,6 +186,42 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     ? loadDroppedCourseCodes(getDroppedCoursesStorageKey(userId, profile.program, profile.semester))
     : [];
 
+  // Tag CRUD from Plan settings writes the same personal-tags
+  // table Task settings uses, then re-reads it (Jim, 20 Dec
+  // 2026) — a tag made here shows in Tasks and vice versa.
+  const refreshTaskTags = async () => {
+    if (!profile || !userId) return;
+    const fresh = await fetchStudentHubTasks(profile.program, profile.semester, profile.section, userId);
+    setTaskTags((fresh.tags ?? [])
+      .filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
+      .map((t) => ({ id: t.id, title: t.title, color: t.color, group: 'Personal' })));
+  };
+  const tagTarget = profile
+    ? { program: profile.program, semester: profile.semester, section: profile.section }
+    : { program: '', semester: 0, section: null };
+  const createPlanTag = async (title: string, color: string) => {
+    setTaskTags((cur) => [...cur, { id: -Date.now(), title, color, group: 'Personal' }]);
+    try {
+      await createStudentHubTaskTag({ scope: 'personal', title, color, ...tagTarget });
+      await refreshTaskTags();
+    } catch (e) { await refreshTaskTags().catch(() => undefined); throw e; }
+  };
+  const updatePlanTag = async (tag: ManageableTag) => {
+    setTaskTags((cur) => cur.map((x) => (tag.id && x.id === tag.id) || x.title === tag.baseTitle
+      ? { ...x, title: tag.title, color: tag.color } : x));
+    try {
+      await updateStudentHubTaskTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, ...tagTarget });
+      await refreshTaskTags();
+    } catch (e) { await refreshTaskTags().catch(() => undefined); throw e; }
+  };
+  const deletePlanTag = async (tag: ManageableTag) => {
+    setTaskTags((cur) => cur.filter((x) => !(tag.id && x.id === tag.id) && x.title !== tag.baseTitle && x.title !== tag.title));
+    try {
+      await deleteStudentHubTaskTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, ...tagTarget });
+      await refreshTaskTags();
+    } catch (e) { await refreshTaskTags().catch(() => undefined); throw e; }
+  };
+
   const commit = (next: StudyPlan[], op: Parameters<typeof persistPlan>[2]) => {
     setPlans(next);
     persistPlan(userId, next, op);
@@ -193,7 +249,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const deletePlan = async (plan: StudyPlan) => {
     if (!(await confirmDialog(`Delete “${plan.name}” and its topics?`, { danger: true, confirmLabel: 'Delete' }))) return;
     commit(plans.filter((item) => item.id !== plan.id), { kind: 'delete', planId: plan.id });
-    setOpenPlanId(null);
+    if (openPlanId === plan.id) closePlanDetail();
   };
 
   const startCreate = () => { setOpenPanel(null); setFormError(''); setDraft({ ...EMPTY_DRAFT }); };
@@ -252,11 +308,14 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       { kind: 'upsert', plan },
     );
     setDraft(null);
-    setOpenPlanId(plan.id);
+    // New plan opens its detail, replacing the form's trap
+    // entry so back goes straight to All plans. Editing from
+    // the list stays on the list; editing inside the plan
+    // stays inside it.
+    if (!existing) openPlanDetail(plan.id, true);
   };
 
-  // Show done off hides completed + archived plans from the grid
-  // (Manage plans in settings still lists everything).
+  // Show done off hides completed + archived plans from the grid.
   const activePlans = plans.filter((plan) => !plan.archived
     && (planSettings.showDone || planStats(plan, today).status !== 'done'));
   const archivedPlans = planSettings.showDone ? plans.filter((plan) => plan.archived) : [];
@@ -267,7 +326,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     const chip = statusChip(plan, today);
     const todayTopic = stats.todayItems[0] ?? stats.overdueItems[0];
     return (
-      <button key={plan.id} type="button" onClick={() => { setOpenPlanId(plan.id); setShowUpcoming(false); setShowDone(false); }}
+      <button key={plan.id} type="button" onClick={() => { setShowUpcoming(false); setShowDone(false); openPlanDetail(plan.id); }}
         className="flex min-h-[150px] flex-col rounded-2xl bg-white p-3.5 text-left shadow-sm">
         <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#172235]">{plan.name}</span>
         <span className={`mt-1.5 w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
@@ -318,7 +377,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     const catchupPreview = rebalancePlan(plan, 'catchup', today);
     return (
       <div className="space-y-3">
-        <button type="button" onClick={() => setOpenPlanId(null)}
+        <button type="button" onClick={closePlanDetail}
           className="flex items-center gap-1 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
           <Icon name="chevron" className="h-4 w-4 rotate-180" /> All plans
         </button>
@@ -401,16 +460,16 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         </Card>
 
         {stats.upcomingByDate.length > 0 && (
-          <section>
+          <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
             <button type="button" aria-expanded={showUpcoming} onClick={() => setShowUpcoming((v) => !v)}
-              className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+              className="flex w-full items-center justify-between px-4 py-3 text-left">
               <span className="text-sm font-extrabold text-[#475467]">
                 Upcoming ({stats.upcomingByDate.reduce((sum, day) => sum + day.items.length, 0)})
               </span>
               <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showUpcoming ? 'rotate-90' : ''}`} />
             </button>
             {showUpcoming && (
-              <Card className="mt-3">
+              <div className="px-4 pb-3">
                 {stats.upcomingByDate.map((day) => (
                   <div key={day.date} className="mb-2 last:mb-0">
                     <p className="text-xs font-extrabold uppercase tracking-wide text-[#667085]">{dateLabel(day.date)}</p>
@@ -419,24 +478,24 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                     </div>
                   </div>
                 ))}
-              </Card>
+              </div>
             )}
           </section>
         )}
 
         {planSettings.showDone && stats.doneItems.length > 0 && (
-          <section>
+          <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
             <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
-              className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+              className="flex w-full items-center justify-between px-4 py-3 text-left">
               <span className="text-sm font-extrabold text-[#475467]">Done ({stats.doneItems.length})</span>
               <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showDone ? 'rotate-90' : ''}`} />
             </button>
             {showDone && (
-              <Card className="mt-3">
+              <div className="px-4 pb-3">
                 <div className="divide-y divide-[#eef0ec]">
                   {stats.doneItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
                 </div>
-              </Card>
+              </div>
             )}
           </section>
         )}
@@ -459,57 +518,27 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         <RightDrawer label="Plan settings" onClose={() => { setSettingsOpen(false); setSettingsPanel(null); }}>
           <h2 className="flex items-center gap-2 text-base font-bold text-[#172235]"><Icon name="plan" className="h-5 w-5 text-[#16336d]" /> Plan settings</h2>
           <div className="mt-2">
-            {/* First section: Manage only (Jim, 20 Dec 2026). */}
-            <button type="button" aria-expanded={settingsPanel === 'plans'}
-              onClick={() => setSettingsPanel(settingsPanel === 'plans' ? null : 'plans')}
-              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
-              Manage plans <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'plans' ? '-rotate-90' : 'rotate-90'}`} />
-            </button>
-            {settingsPanel === 'plans' && (
-              <div className="border-b border-[#e7e8e3] pb-3">
-                {plans.length === 0
-                  ? <p className="py-2 text-xs text-[#98a2b3]">No plans yet.</p>
-                  : plans.map((plan) => (
-                    <div key={plan.id} className="flex items-center gap-1 py-1">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold text-[#172235]">{plan.name}</span>
-                        <span className="block text-xs text-[#98a2b3]">{plan.archived ? 'Archived' : `${planStats(plan, today).percent}% done`}</span>
-                      </span>
-                      <button type="button" aria-label={`Edit ${plan.name}`} title="Edit"
-                        onClick={() => { setSettingsOpen(false); setSettingsPanel(null); startEdit(plan); }}
-                        className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
-                        <Icon name="pencil" className="h-5 w-5" />
-                      </button>
-                      <button type="button" onClick={() => updatePlan({ ...plan, archived: !plan.archived })}
-                        className="rounded-full bg-[#eef2f7] px-3 py-1.5 text-xs font-bold text-[#475467]" style={{ minHeight: 0 }}>
-                        {plan.archived ? 'Unarchive' : 'Archive'}
-                      </button>
-                    </div>
-                  ))}
-                <button type="button" onClick={() => { setSettingsOpen(false); setSettingsPanel(null); startCreate(); }}
-                  className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
-                  + Plan
-                </button>
-              </div>
-            )}
+            {/* Manage tags only for now — no Manage plans
+                (Jim, 20 Dec 2026). */}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
               onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
               Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
-            {settingsPanel === 'tags' && (
-              <div className="border-b border-[#e7e8e3] pb-3">
-                {taskTags.length === 0
-                  ? <p className="py-2 text-xs text-[#98a2b3]">No personal tags yet.</p>
-                  : taskTags.map((tag) => (
-                    <div key={tag.title} className="flex items-center gap-2.5 py-2.5">
-                      <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: tag.color === 'none' ? '#cbd5e1' : tag.color }} />
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{tag.title}</span>
-                    </div>
-                  ))}
-                <p className="pt-1 text-xs text-[#667085]">Tags are shared with Tasks — create or edit them in Task settings.</p>
-              </div>
-            )}
+            {settingsPanel === 'tags' && (userId ? (
+              <>
+                <ManageTagsPanel
+                  tags={taskTags}
+                  onCreate={createPlanTag}
+                  onUpdate={updatePlanTag}
+                  onDelete={deletePlanTag}
+                  onError={setTagError}
+                />
+                {tagError && <p role="alert" className="py-2 text-xs font-semibold text-red-600">{tagError}</p>}
+              </>
+            ) : (
+              <p className="border-b border-[#e7e8e3] py-3 text-xs text-[#98a2b3]">Sign in to create tags.</p>
+            ))}
             <div aria-hidden className="h-5" />
             {/* Second section: Home / done / Calendar only.
                 No third section for now (Jim, 20 Dec 2026). */}
@@ -545,23 +574,24 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
               </button>
             </Card>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">{activePlans.map(planCard)}</div>
+            <div className="grid grid-cols-1 gap-2.5">{activePlans.map(planCard)}</div>
           )}
           {archivedPlans.length > 0 && (
-            <section>
+            <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
               <button type="button" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}
-                className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+                className="flex w-full items-center justify-between px-4 py-3 text-left">
                 <span className="text-sm font-extrabold text-[#475467]">Archived ({archivedPlans.length})</span>
                 <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showArchived ? 'rotate-90' : ''}`} />
               </button>
-              {showArchived && <div className="mt-3 grid grid-cols-2 gap-2.5">{archivedPlans.map(planCard)}</div>}
+              {showArchived && <div className="grid grid-cols-1 gap-2.5 px-3 pb-3">{archivedPlans.map(planCard)}</div>}
             </section>
           )}
         </>
       )}
 
-      {/* + like the Tasks page, flat — no glow (Jim, 19 Dec 2026). */}
-      {!draft && (
+      {/* + like the Tasks page, flat — no glow (Jim, 19 Dec
+          2026). All plans only, never inside a plan. */}
+      {!draft && !openPlan && (
         <button type="button" aria-label="New study plan" onClick={startCreate}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
@@ -604,7 +634,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 <div className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
+                    {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Plan settings.</span>}
                     {taskTags.map((tag) => {
                       const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
                       return (

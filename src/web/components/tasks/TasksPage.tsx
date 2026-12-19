@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
 import { movedDueAt, ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
-import { COLORLESS_TAG, TaskEntry, isColorlessTag, taskGroupPosition } from './TasksCard';
+import { TaskEntry, isColorlessTag, taskGroupPosition } from './TasksCard';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import BottomSheet from '../shared/BottomSheet';
 import RightDrawer from '../shared/RightDrawer';
+import ManageTagsPanel from './ManageTagsPanel';
 import { loadCachedTaskSettings, useTaskSettings } from './taskSettings';
 import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
@@ -18,7 +19,6 @@ const PRIORITY: TaskTagSel[] = [
   { title: 'Mid', color: '#d97706', group: 'Priority' },
   { title: 'Low', color: '#059669', group: 'Priority' },
 ];
-const PALETTE = [COLORLESS_TAG, '#2563eb', '#dc2626', '#d97706', '#059669', '#7c3aed', '#db2777', '#0891b2', '#16336d'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target: null });
@@ -475,9 +475,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | 'time' | null>(null);
-  const [newTag, setNewTag] = useState('');
-  const [newColor, setNewColor] = useState(PALETTE[0]);
-  const [editTag, setEditTag] = useState<TaskTagSel | null>(null);
   const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -492,8 +489,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
-  const [tagForm, setTagForm] = useState<'new' | 'edit' | null>(null);
-  const [colorPopup, setColorPopup] = useState<'new' | 'edit' | null>(null);
   const tabRowRef = useRef<HTMLDivElement>(null);
   // Keep the active list tab visible in the scrolling row (e.g.
   // a list just created from the manage sheet sits at the end).
@@ -501,7 +496,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
   }, [view, groupTabs.length]);
   const closeSettings = () => {
-    setSettingsOpen(false); setSettingsPanel(null); setTagForm(null); setColorPopup(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
+    setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
     // Default list moves to the leftmost tab instantly on closing
     // settings, and becomes the current view (Jim, 16 Dec 2026).
     const slug = settings.defaultList;
@@ -533,21 +528,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     { name: 'Personal', options: custom },
   ];
   const editableTags: TaskTagSel[] = custom;
-  const saveTagEdit = async () => {
-    if (!editTag || !editTag.title.trim()) return;
-    try { await onUpdateTag({ id: editTag.id, scope: 'personal', title: editTag.title.trim(), color: editTag.color, baseTitle: editTag.baseTitle, target: null }); setEditTag(null); setTagForm(null); setColorPopup(null); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Unable to edit tag'); }
-  };
-  const removeTag = async (tag: TaskTagSel) => {
-    if (!(await confirmDialog(`Delete tag "${tag.title}"? Tasks keep staying, only the tag is removed from them.`, { danger: true, confirmLabel: 'Delete' }))) return;
-    try { await onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null }); if (editTag?.title === tag.title) { setEditTag(null); setTagForm(null); } }
-    catch (e) { setError(e instanceof Error ? e.message : 'Unable to delete tag'); }
-  };
   const startAdd = () => {
     // + always opens a completely blank new form, never the last
     // edited/closed draft.
     setEditing(null); setDraft(emptyDraft(view));
-    setOpenPanel(null); setEditTag(null); setNewTag('');
+    setOpenPanel(null);
     const now = new Date(); setCalMonth(new Date(now.getFullYear(), now.getMonth(), 1));
     setTimeMode('dial'); setTimeBefore(null); setDialPart('hour');
     setFormKey((k) => k + 1);
@@ -581,11 +566,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       setDraft(null); setEditing(null); setFormOpen(false);
     } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save task'); }
     finally { setSaving(false); }
-  };
-  const createTag = async () => {
-    if (!newTag.trim()) return;
-    try { await onCreateTag('personal', newTag.trim(), newColor, null); setNewTag(''); setTagForm(null); setColorPopup(null); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Unable to create tag'); }
   };
   const calDays = useMemo(() => {
     const first = new Date(calMonth.getFullYear(), calMonth.getMonth(), 1);
@@ -786,103 +766,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
             {settingsPanel === 'tags' && canAdd && (
-              <div className="border-b border-[#e7e8e3] pb-3">
-                {/* Vertical tag list (Jim, 16 Dec 2026): tap a
-                    personal tag to Edit it, trash top-right of
-                    each entry deletes with confirmation (tasks
-                    stay, only the tag comes off them). Priority
-                    tags are fixed. One form at a time: New and
-                    Edit never stay open together. */}
-                <div>
-                  {PRIORITY.map((t) => (
-                    <div key={t.title} className="flex items-center gap-2.5 py-2.5">
-                      <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: t.color }} />
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
-                      <span className="text-xs font-semibold text-[#98a2b3]">Fixed</span>
-                    </div>
-                  ))}
-                  {editableTags.map((t) => (
-                    <div key={`${t.baseTitle ?? ''}-${t.id ?? t.title}`} className="flex items-center gap-2.5 py-1">
-                      <button type="button" onClick={() => { setEditTag({ ...t }); setTagForm('edit'); setColorPopup(null); }}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 text-left" style={{ minHeight: 0 }}>
-                        <span className={`h-3.5 w-3.5 shrink-0 rounded-full ${isColorlessTag(t.color) ? 'tag-dot-colorless' : ''}`} style={isColorlessTag(t.color) ? undefined : { backgroundColor: t.color }} />
-                        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{t.title}</span>
-                      </button>
-                      <button type="button" aria-label={`Delete tag ${t.title}`} title="Delete"
-                        onClick={() => void removeTag(t)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-red-600" style={{ minHeight: 0, minWidth: 0 }}>
-                        <Icon name="trash" className="h-5 w-5" />
-                      </button>
-                    </div>
-                  ))}
-                  {editableTags.length === 0 && <p className="py-2 text-xs text-[#98a2b3]">No personal tags yet.</p>}
-                </div>
-                {tagForm === 'edit' && editTag && (
-                  <div className="mt-3">
-                    <p className="text-sm font-bold text-[#172235]">Edit</p>
-                    <div className="relative mt-2 flex items-center gap-2.5">
-                      <input autoFocus value={editTag.title} onChange={(e) => setEditTag({ ...editTag, title: e.target.value })} placeholder="Tag name"
-                        className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-                      <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'edit'}
-                        onClick={() => setColorPopup(colorPopup === 'edit' ? null : 'edit')}
-                        className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(editTag.color) ? 'tag-dot-colorless' : ''}`}
-                        style={{ ...(isColorlessTag(editTag.color) ? {} : { backgroundColor: editTag.color }), minHeight: 0, minWidth: 0 }} />
-                      {colorPopup === 'edit' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
-                          {PALETTE.map((c) => (
-                            <button key={c} type="button"
-                              onClick={() => { setEditTag({ ...editTag, color: c }); setColorPopup(null); }}
-                              aria-label={isColorlessTag(c) ? 'Colorless' : `Color ${c}`} title={isColorlessTag(c) ? 'Colorless' : undefined}
-                              className={`h-8 w-8 shrink-0 rounded-full ${isColorlessTag(c) ? 'tag-dot-colorless' : ''} ${editTag.color === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
-                              style={{ ...(isColorlessTag(c) ? {} : { backgroundColor: c }), minHeight: 0, minWidth: 0 }} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-end gap-2">
-                      <button type="button" onClick={() => { setEditTag(null); setTagForm(null); setColorPopup(null); }}
-                        className="rounded-xl px-4 py-2 text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                      <button type="button" onClick={() => void saveTagEdit()}
-                        className="rounded-xl bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>Save</button>
-                    </div>
-                  </div>
-                )}
-                {tagForm === 'new' ? (
-                  <div className="mt-3">
-                    <p className="text-sm font-bold text-[#172235]">New</p>
-                    <div className="relative mt-2 flex items-center gap-2.5">
-                      <input autoFocus value={newTag} onChange={(e) => setNewTag(e.target.value)} placeholder="Tag name"
-                        className="min-w-0 flex-1 rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-                      <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === 'new'}
-                        onClick={() => setColorPopup(colorPopup === 'new' ? null : 'new')}
-                        className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(newColor) ? 'tag-dot-colorless' : ''}`}
-                        style={{ ...(isColorlessTag(newColor) ? {} : { backgroundColor: newColor }), minHeight: 0, minWidth: 0 }} />
-                      {colorPopup === 'new' && (
-                        <div className="picker-overlay absolute bottom-full right-0 z-20 mb-2 flex max-h-[min(36dvh,272px)] flex-col items-center gap-1.5 overflow-y-auto overscroll-contain rounded-full border border-[#e1e4df] p-2 shadow-xl [scrollbar-width:none] [touch-action:pan-y] [&::-webkit-scrollbar]:hidden">
-                          {PALETTE.map((c) => (
-                            <button key={c} type="button"
-                              onClick={() => { setNewColor(c); setColorPopup(null); }}
-                              aria-label={isColorlessTag(c) ? 'Colorless' : `Color ${c}`} title={isColorlessTag(c) ? 'Colorless' : undefined}
-                              className={`h-8 w-8 shrink-0 rounded-full ${isColorlessTag(c) ? 'tag-dot-colorless' : ''} ${newColor === c ? 'ring-2 ring-[#16336d] ring-offset-2' : ''}`}
-                              style={{ ...(isColorlessTag(c) ? {} : { backgroundColor: c }), minHeight: 0, minWidth: 0 }} />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-2.5 flex items-center justify-end gap-2">
-                      <button type="button" onClick={() => { setTagForm(null); setColorPopup(null); setNewTag(''); }}
-                        className="rounded-xl px-4 py-2 text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                      <button type="button" onClick={() => void createTag()}
-                        className="rounded-xl bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>Add</button>
-                    </div>
-                  </div>
-                ) : (
-                  <button type="button" onClick={() => { setTagForm('new'); setEditTag(null); setColorPopup(null); }}
-                    className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
-                    + New
-                  </button>
-                )}
-              </div>
+              <ManageTagsPanel
+                tags={editableTags}
+                showPriority
+                onCreate={(title, color) => onCreateTag('personal', title, color, null)}
+                onUpdate={(tag) => onUpdateTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
+                onDelete={(tag) => onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
+                onError={setError}
+              />
             )}
             <button type="button" aria-expanded={settingsPanel === 'default'}
               onClick={() => setSettingsPanel(settingsPanel === 'default' ? null : 'default')}

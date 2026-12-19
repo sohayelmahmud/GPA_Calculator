@@ -1015,7 +1015,7 @@ export default function TimetableTab({
             )}
           </section>
 
-          <section>
+          <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Deadlines</h2>
             {selectedDeadlines.length ? (
               <div className="flex flex-col gap-[3px]">
@@ -1036,8 +1036,8 @@ export default function TimetableTab({
             )}
           </section>
 
-          {taskSettings.showOnCalendar && (
-          <section>
+          {taskSettings.showOnCalendar && selectedOwnTasks.length > 0 && (
+          <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Tasks</h2>
             {selectedOwnTasks.length ? (
               <div className="flex flex-col gap-[3px]">
@@ -1053,14 +1053,12 @@ export default function TimetableTab({
                   </div>
                 ))}
               </div>
-            ) : (
-              <Card compact dense><EmptyState>No tasks{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
-            )}
+            ) : null}
           </section>
           )}
 
-          {planSettings.showOnCalendar && (
-          <section>
+          {planSettings.showOnCalendar && selectedPlanTopics.length > 0 && (
+          <section className="mb-4">
             <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Study Plans</h2>
             {selectedPlanTopics.length ? (
               <Card compact dense>
@@ -1081,9 +1079,7 @@ export default function TimetableTab({
                   ))}
                 </div>
               </Card>
-            ) : (
-              <Card compact dense><EmptyState>No plan topics{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
-            )}
+            ) : null}
           </section>
           )}
         </>

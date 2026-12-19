@@ -86,7 +86,12 @@ export default function BottomNavBar({
     const pairMode = viaToggle
       ? pairToggleMode(current, destination, routeState.pairLevel)
       : 'normal';
-    if (pairMode === 'pop') { navigate(-1); return; }
+    if (pairMode === 'pop') {
+      // From inside a plan, Tasks is two entries down
+      // (plan -> All plans -> Tasks).
+      navigate(typeof routeState.planDetail === 'string' ? -2 : -1);
+      return;
+    }
     if (action.kind === 'route') {
       if (location.pathname !== action.path) {
         navigate(action.path, {
