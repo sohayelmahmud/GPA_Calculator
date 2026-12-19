@@ -2,342 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { StudentHubTask, StudentHubTaskTag } from '@/lib/studentHubApi';
 import { movedDueAt, ownTaskGroups, ownTaskKind, taskGroupName, taskGroupSlug } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
-import { TaskEntry, isColorlessTag, taskGroupPosition } from './TasksCard';
+import { TaskEntry, taskGroupPosition } from './TasksCard';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import BottomSheet from '../shared/BottomSheet';
-import MiniCalendar from '../shared/MiniCalendar';
 import RightDrawer from '../shared/RightDrawer';
 import ManageTagsPanel from './ManageTagsPanel';
+import TaskForm from './TaskForm';
+import MoveTaskSheet from './MoveTaskSheet';
 import { loadCachedTaskSettings, useTaskSettings } from './taskSettings';
 import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
-
-export type TaskTagSel = { title: string; color: string; group: string; id?: number; baseTitle?: string; program?: string | null; semester?: number | null; section?: string | null };
-export type TaskTarget = { program: string; semester: number; section: string | null };
-type Draft = { scope: 'personal'; kind: string; title: string; tags: TaskTagSel[]; courseCode: string; date: string; time: string; place: string; target: TaskTarget | null };
-const PRIORITY: TaskTagSel[] = [
-  { title: 'High', color: '#dc2626', group: 'Priority' },
-  { title: 'Mid', color: '#d97706', group: 'Priority' },
-  { title: 'Low', color: '#059669', group: 'Priority' },
-];
-const pad = (n: number) => String(n).padStart(2, '0');
-const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const emptyDraft = (kind: Draft['kind']): Draft => ({ scope: 'personal', kind, title: '', tags: [], courseCode: '', date: dateStr(new Date()), time: '23:59', place: '', target: null });
-
-const ROW_RADIUS = {
-  single: 'var(--task-radius-outer)',
-  first: 'var(--task-radius-outer) var(--task-radius-outer) var(--task-radius-inner) var(--task-radius-inner)',
-  middle: 'var(--task-radius-inner)',
-  last: 'var(--task-radius-inner) var(--task-radius-inner) var(--task-radius-outer) var(--task-radius-outer)',
-} as const;
-
-/** Swipe actions are configurable in Task settings (Jim,
- *  16 Dec 2026): each side can be Move / Tomorrow / Delete /
- *  None, both None by default. Done tasks only ever get
- *  Delete, whichever side it is on. Reorder is by the
- *  drag handle below the tag only: hold-anywhere fought the
- *  browser's own scroll/callout, so the handle carries
- *  touch-action:none and lifts the row after a ~250ms hold;
- *  releasing or moving (scroll intent) before that cancels
- *  the lift. The rest of the row keeps native scrolling.
- *  The grip icon stays small; its invisible hit area is one
- *  standard thumb zone, about 56x56, anchored bottom-right
- *  below the tag — no wider, so a short title does not leave
- *  most of the card triggering reorder instead of edit. */
-const SWIPE_META: Record<Exclude<TaskSwipeAction, 'none'>, { label: string; color: string }> = {
-  move: { label: 'Move', color: '#f97316' },
-  tomorrow: { label: 'Tomorrow', color: '#059669' },
-  delete: { label: 'Delete', color: '#dc2626' },
-};
-function SwipeRow({ children, position, lifted, shift, showHandle, swipeLeft, swipeRight, onSwipeLeft, onSwipeRight, onHoldStart, onDragMove, onDragEnd, rowRef }: {
-  children: (dragHandle: React.ReactNode) => React.ReactNode; position: keyof typeof ROW_RADIUS;
-  lifted: boolean; shift: number; showHandle: boolean;
-  // 'none' (the default) disables that side entirely — the row
-  // does not move that way and no label shows.
-  swipeLeft: TaskSwipeAction; swipeRight: TaskSwipeAction;
-  onSwipeLeft?: () => void; onSwipeRight?: () => void;
-  onHoldStart: (clientY: number) => void; onDragMove: (clientY: number) => void; onDragEnd: () => void;
-  rowRef: (el: HTMLDivElement | null) => void;
-}) {
-  const [dx, setDx] = useState(0);
-  const state = useRef<{ x: number; y: number; dx: number; held: boolean; pending?: boolean } | null>(null);
-  const holdTimer = useRef<number | undefined>(undefined);
-  const suppress = useRef(false);
-  const end = (fire: boolean) => {
-    window.clearTimeout(holdTimer.current);
-    const st = state.current; state.current = null;
-    if (st?.held) onDragEnd();
-    else if (fire && st && !st.pending) {
-      if (st.dx > 70) onSwipeRight?.();
-      else if (st.dx < -70) onSwipeLeft?.();
-    }
-    setDx(0);
-  };
-  // Reordering moves the row in the DOM, which drops pointer
-  // capture — listen on window so the drop still lands.
-  const endRef = useRef(end); endRef.current = end;
-  useEffect(() => {
-    const up = () => { if (state.current) endRef.current(true); };
-    const cancel = () => { if (state.current) endRef.current(false); };
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
-    return () => { window.clearTimeout(holdTimer.current); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); };
-  }, []);
-  const dragHandle = showHandle ? (
-    <button type="button" aria-label="Drag to reorder"
-      className={`-mb-2.5 -mr-3 mt-auto flex max-h-14 w-14 flex-1 shrink-0 items-center justify-end rounded-lg pr-3 text-[#98a2b3] ${lifted ? 'cursor-grabbing text-[#16336d]' : 'cursor-grab'}`}
-      style={{ minHeight: 28, minWidth: 0, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }}
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        suppress.current = true;
-        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
-        state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false, pending: true };
-        setDx(0);
-        window.clearTimeout(holdTimer.current);
-        holdTimer.current = window.setTimeout(() => {
-          const st = state.current;
-          if (!st?.pending) return;
-          st.pending = false; st.held = true;
-          try { navigator.vibrate?.(10); } catch { /* unsupported */ }
-          onHoldStart(st.y);
-        }, 250);
-      }}
-      onPointerMove={(e) => {
-        e.stopPropagation();
-        const st = state.current; if (!st) return;
-        if (st.held) { onDragMove(e.clientY); return; }
-        if (st.pending) {
-          // Moved before the hold fired: scroll intent, cancel lift.
-          if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) end(false);
-          else st.y = e.clientY;
-        }
-      }}
-      onPointerUp={(e) => { e.stopPropagation(); end(true); }}
-      onPointerCancel={() => end(false)}
-      onClick={(e) => { e.stopPropagation(); e.preventDefault(); }}
-      onContextMenu={(e) => e.preventDefault()}>
-      <Icon name="grip" className="h-5 w-5" />
-    </button>
-  ) : undefined;
-  return (
-    <div ref={rowRef} className="relative overflow-hidden"
-      style={{
-        borderRadius: ROW_RADIUS[position],
-        transform: lifted ? `translate3d(0,${shift}px,0) scale(1.02)` : shift ? `translate3d(0,${shift}px,0)` : undefined,
-        willChange: lifted || shift ? 'transform' : undefined,
-        zIndex: lifted ? 10 : undefined,
-        boxShadow: lifted ? '0 12px 28px rgba(0,0,0,0.22)' : undefined,
-        transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
-      }}>
-      <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
-        style={{
-          background: dx < 0
-            ? (swipeLeft !== 'none' ? SWIPE_META[swipeLeft].color : undefined)
-            : (swipeRight !== 'none' ? SWIPE_META[swipeRight].color : undefined),
-          opacity: dx === 0 ? 0 : 1,
-        }}>
-        <span className="pl-4">{swipeRight !== 'none' ? SWIPE_META[swipeRight].label : ''}</span>
-        <span className="pr-4">{swipeLeft !== 'none' ? SWIPE_META[swipeLeft].label : ''}</span>
-      </div>
-      <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
-        onPointerDown={(e) => {
-          suppress.current = false;
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
-          state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false };
-        }}
-        onPointerMove={(e) => {
-          const st = state.current; if (!st || st.held || st.pending) return;
-          const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
-          if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
-          st.dx = Math.max(swipeLeft !== 'none' ? -96 : 0, Math.min(swipeRight !== 'none' ? 96 : 0, moveX));
-          if (Math.abs(st.dx) > 8) suppress.current = true;
-          setDx(st.dx);
-        }}
-        onPointerUp={() => end(true)}
-        onPointerCancel={() => end(false)}
-        onClickCapture={(e) => { if (suppress.current) { e.preventDefault(); e.stopPropagation(); suppress.current = false; } }}
-        onContextMenu={(e) => e.preventDefault()}>
-        {children(dragHandle)}
-      </div>
-    </div>
-  );
-}
-
-/** One reorderable list (a day group / Overdue / Done). Press
- *  the drag handle to lift a row, drag, release to persist. Transform-only
- *  during the drag: DOM order stays put, neighbours slide aside
- *  with a transition, the new order commits once on drop — no
- *  layout thrash, no jank. */
-function ReorderList({ items, render, onReorder }: {
-  items: StudentHubTask[];
-  render: (t: StudentHubTask, i: number, length: number, drag: {
-    lifted: boolean; shift: number;
-    onHoldStart: (y: number) => void; onDragMove: (y: number) => void; onDragEnd: () => void;
-    rowRef: (el: HTMLDivElement | null) => void;
-  }) => React.ReactNode;
-  onReorder: (ids: number[]) => void;
-}) {
-  const [order, setOrder] = useState<number[]>(() => items.map((t) => t.id));
-  const [dragId, setDragId] = useState<number | null>(null);
-  const [dy, setDy] = useState(0);
-  const drag = useRef<{ id: number; startY: number } | null>(null);
-  const els = useRef(new Map<number, HTMLDivElement>());
-  const boxRef = useRef<HTMLDivElement>(null);
-  const raf = useRef(0);
-  const itemKey = items.map((t) => t.id).join(',');
-  useEffect(() => { if (!drag.current) setOrder(items.map((t) => t.id)); }, [itemKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  // While lifted, stop the page scrolling under the finger.
-  useEffect(() => {
-    const el = boxRef.current; if (!el) return;
-    const stop = (e: TouchEvent) => { if (drag.current) e.preventDefault(); };
-    el.addEventListener('touchmove', stop, { passive: false });
-    return () => el.removeEventListener('touchmove', stop);
-  }, []);
-  const byId = new Map(items.map((t) => [t.id, t]));
-  const ordered = order.map((id) => byId.get(id)).filter((t): t is StudentHubTask => !!t);
-  const height = (id: number) => els.current.get(id)?.offsetHeight ?? 64;
-  const GAP = 3;
-  // Where each row sits / slides while dragging, from transforms only.
-  const dragIndex = dragId === null ? -1 : ordered.findIndex((t) => t.id === dragId);
-  const tops: number[] = [];
-  ordered.reduce((acc, t, i) => { tops[i] = acc; return acc + height(t.id) + GAP; }, 0);
-  const dragH = dragIndex >= 0 ? height(ordered[dragIndex].id) : 0;
-  const centre = dragIndex >= 0 ? tops[dragIndex] + dy + dragH / 2 : 0;
-  let targetIndex = dragIndex;
-  const shiftFor = (i: number): number => {
-    if (dragIndex < 0 || i === dragIndex) return i === dragIndex ? dy : 0;
-    const mid = tops[i] + height(ordered[i].id) / 2;
-    if (i > dragIndex && centre > mid) { targetIndex = Math.max(targetIndex, i); return -(dragH + GAP); }
-    if (i < dragIndex && centre < mid) { targetIndex = Math.min(targetIndex, i); return dragH + GAP; }
-    return 0;
-  };
-  const shifts = ordered.map((_, i) => shiftFor(i));
-  const move = (clientY: number) => {
-    const d = drag.current; if (!d) return;
-    const delta = clientY - d.startY;
-    cancelAnimationFrame(raf.current);
-    raf.current = requestAnimationFrame(() => setDy(delta));
-  };
-  const finish = () => {
-    const d = drag.current; if (!d) return;
-    drag.current = null;
-    cancelAnimationFrame(raf.current);
-    if (targetIndex !== dragIndex && dragIndex >= 0) {
-      const next = [...order];
-      const [moved] = next.splice(dragIndex, 1);
-      next.splice(targetIndex, 0, moved);
-      setOrder(next);
-      onReorder(next);
-    }
-    setDragId(null); setDy(0);
-  };
-  return (
-    <div ref={boxRef} className="flex flex-col gap-[3px]">
-      {ordered.map((t, i) => render(t, i, ordered.length, {
-        lifted: dragId === t.id,
-        shift: shifts[i],
-        onHoldStart: (y) => { drag.current = { id: t.id, startY: y }; setDragId(t.id); setDy(0); },
-        onDragMove: move,
-        onDragEnd: finish,
-        rowRef: (el) => { if (el) els.current.set(t.id, el); else els.current.delete(t.id); },
-      }))}
-    </div>
-  );
-}
-
-/** Manage-lists rows: drag by the grip handle only
- *  (touch-action:none, so the browser never steals the
- *  gesture for scrolling — long-press anywhere does not
- *  work reliably in browsers). Transform-only while
- *  dragging, order commits on drop. */
-function ListReorder({ names, render, onReorder }: {
-  names: string[];
-  render: (name: string, drag: {
-    lifted: boolean; shift: number;
-    handleProps: React.HTMLAttributes<HTMLButtonElement>;
-    rowRef: (el: HTMLDivElement | null) => void;
-  }) => React.ReactNode;
-  onReorder: (names: string[]) => void;
-}) {
-  const [order, setOrder] = useState<string[]>(names);
-  const [dragName, setDragName] = useState<string | null>(null);
-  const [dy, setDy] = useState(0);
-  const drag = useRef<{ name: string; startY: number } | null>(null);
-  const els = useRef(new Map<string, HTMLDivElement>());
-  const key = names.join('\u0001');
-  useEffect(() => { if (!drag.current) setOrder(names); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dragIndex = dragName === null ? -1 : order.indexOf(dragName);
-  const height = (n: string) => els.current.get(n)?.offsetHeight ?? 52;
-  const tops: number[] = [];
-  order.reduce((acc, n, i) => { tops[i] = acc; return acc + height(n); }, 0);
-  const dragH = dragIndex >= 0 ? height(order[dragIndex]) : 0;
-  const centre = dragIndex >= 0 ? tops[dragIndex] + dy + dragH / 2 : 0;
-  let targetIndex = dragIndex;
-  const shifts = order.map((n, i) => {
-    if (dragIndex < 0) return 0;
-    if (i === dragIndex) return dy;
-    const mid = tops[i] + height(n) / 2;
-    if (i > dragIndex && centre > mid) { targetIndex = Math.max(targetIndex, i); return -dragH; }
-    if (i < dragIndex && centre < mid) { targetIndex = Math.min(targetIndex, i); return dragH; }
-    return 0;
-  });
-  const finish = () => {
-    const d = drag.current; if (!d) return;
-    drag.current = null;
-    if (targetIndex !== dragIndex && dragIndex >= 0) {
-      const next = [...order];
-      const [moved] = next.splice(dragIndex, 1);
-      next.splice(targetIndex, 0, moved);
-      setOrder(next);
-      onReorder(next);
-    }
-    setDragName(null); setDy(0);
-  };
-  const finishRef = useRef(finish); finishRef.current = finish;
-  useEffect(() => {
-    const up = () => { if (drag.current) finishRef.current(); };
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
-  }, []);
-  return (
-    <div>
-      {order.map((name, i) => (
-        <div key={name} ref={(el) => { if (el) els.current.set(name, el); else els.current.delete(name); }}
-          style={{
-            transform: shifts[i] ? `translate3d(0,${shifts[i]}px,0)` : undefined,
-            zIndex: dragName === name ? 10 : undefined,
-            position: 'relative',
-            background: dragName === name ? 'rgba(128,128,128,0.12)' : undefined,
-            borderRadius: dragName === name ? 12 : undefined,
-            transition: dragName === name ? 'none' : 'transform 200ms cubic-bezier(0.2, 0, 0, 1)',
-          }}>
-          {render(name, {
-            lifted: dragName === name,
-            shift: shifts[i],
-            rowRef: () => { },
-            handleProps: {
-              style: { touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none', minHeight: 0, minWidth: 0 },
-              onPointerDown: (e) => {
-                e.preventDefault(); e.stopPropagation();
-                try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
-                drag.current = { name, startY: e.clientY };
-                setDragName(name); setDy(0);
-                try { navigator.vibrate?.(10); } catch { /* unsupported */ }
-              },
-              onPointerMove: (e) => { if (drag.current?.name === name) setDy(e.clientY - drag.current.startY); },
-              onPointerUp: (e) => { e.stopPropagation(); finish(); },
-              onPointerCancel: () => finish(),
-              onClick: (e) => { e.preventDefault(); e.stopPropagation(); },
-              onContextMenu: (e) => e.preventDefault(),
-            },
-          })}
-        </div>
-      ))}
-    </div>
-  );
-}
+import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type TaskTarget } from './taskDraft';
+import SwipeRow, { SWIPE_META } from './SwipeRow';
+import { ListReorder, ReorderList } from './ReorderList';
 
 export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
@@ -475,28 +152,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
-  const [openPanel, setOpenPanel] = useState<'tag' | 'date' | 'time' | null>(null);
-  const [showDetails, setShowDetails] = useState(false);
-  // No chip for defaults: today / 11:59pm show no chip until
-  // Jim actually sets a day/time (20 Dec 2026).
-  const [dateSet, setDateSet] = useState(false);
-  const [timeSet, setTimeSet] = useState(false);
-  const detailsRef = useRef<HTMLInputElement>(null);
-  const titleRef = useRef<HTMLInputElement>(null);
-  const lastFocusRef = useRef<'title' | 'details'>('title');
   const [error, setError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
-  const panelWasOpen = useRef(false);
-  useEffect(() => {
-    if (openPanel) { panelWasOpen.current = true; (document.activeElement as HTMLElement | null)?.blur(); }
-    else if (panelWasOpen.current && formOpen) { panelWasOpen.current = false; (lastFocusRef.current === 'details' ? detailsRef : titleRef).current?.focus({ preventScroll: true }); }
-  }, [openPanel, formOpen]);
   const [formKey, setFormKey] = useState(0);
-  const [timeMode, setTimeMode] = useState<'dial' | 'keys'>('dial');
-  const [timeBefore, setTimeBefore] = useState<string | null>(null);
-  const [dialPart, setDialPart] = useState<'hour' | 'minute'>('hour');
-  const panelRef = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (openPanel) panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [openPanel]);
   const [saving, setSaving] = useState(false);
   const [taskOrder, setTaskOrder] = useState<number[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
@@ -525,7 +183,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
     });
   };
-  const [move, setMove] = useState<{ task: StudentHubTask; date: string; month: Date } | null>(null);
+  const [move, setMove] = useState<{ task: StudentHubTask; date: string } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
   // Own tasks only. Section deadlines live on Calendar/Home and are
@@ -545,23 +203,20 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     // + always opens a completely blank new form, never the last
     // edited/closed draft.
     setEditing(null); setDraft(emptyDraft(view));
-    setOpenPanel(null);
-    setShowDetails(false); setDateSet(false); setTimeSet(false);
-    setTimeMode('dial'); setTimeBefore(null); setDialPart('hour');
     setFormKey((k) => k + 1);
     setFormOpen(true); setError('');
   };
-  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); setOpenPanel(null); };
+  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
-    setEditing(task); setOpenPanel(null);
+    setEditing(task);
     setDraft({
       scope: 'personal', kind: ownTaskKind(task), title: task.title,
       tags: (task.tags?.length ? task.tags : task.tag ? [{ title: task.tag, color: task.tagColor, group: 'Personal' }] : []).map((t) => ({ title: t.title, color: t.color, group: t.group ?? 'Personal' })),
       courseCode: task.courseCode ?? '', date: dateStr(due), time: `${pad(due.getHours())}:${pad(due.getMinutes())}`, place: task.place ?? '',
       target: null
     });
-    setShowDetails(Boolean(task.place)); setDateSet(true); setTimeSet(true); setError(''); setFormKey((k) => k + 1); setFormOpen(true);
+    setError(''); setFormKey((k) => k + 1); setFormOpen(true);
   };
   const toggleTag = (tag: TaskTagSel) => {
     if (!draft) return;
@@ -608,7 +263,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   };
   const openMove = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
-    setMove({ task, date: dateStr(due), month: new Date(due.getFullYear(), due.getMonth(), 1) });
+    setMove({ task, date: dateStr(due) });
   };
   const deleteWithConfirm = async (task: StudentHubTask) => {
     if (!(await confirmDialog(`Delete "${task.title}"?`, { danger: true, confirmLabel: 'Delete' }))) return false;
@@ -906,229 +561,17 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
-          <div className="relative space-y-3 pt-1">
-            <input ref={titleRef} data-autofocus onFocus={() => { lastFocusRef.current = 'title'; }} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="New task" style={{ outline: 'none', boxShadow: 'none' }}
-              className="w-full border-0 bg-transparent px-1 py-1 text-lg text-[#172235] shadow-none outline-none focus:shadow-none focus:outline-none placeholder:text-[#98a2b3]" />
-            {(showDetails || draft.place) && (
-              <input ref={detailsRef} onFocus={() => { lastFocusRef.current = 'details'; }} value={draft.place} onChange={(e) => setDraft({ ...draft, place: e.target.value })} placeholder="Add details" style={{ outline: 'none', boxShadow: 'none' }}
-                className="w-full border-0 bg-transparent px-1 py-1 text-sm text-[#344054] shadow-none outline-none focus:shadow-none focus:outline-none placeholder:text-[#98a2b3]" />
-            )}
-            {/* Pickers anchor under this row like the plan form;
-                a centred popup hid the whole form (Jim,
-                20 Dec 2026). */}
-            <div className="relative">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(dateSet || timeSet) && (
-                <span className="flex items-center gap-1 rounded-full border border-[#98a2b3] py-1.5 pl-3 pr-1.5 text-xs font-semibold text-[#344054]">
-                  <button type="button" onClick={() => setOpenPanel('date')} style={{ minHeight: 0 }}>
-                    {dateSet ? new Date(`${draft.date}T12:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : 'Today'}
-                    {timeSet ? `, ${new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : ''}
-                  </button>
-                  <button type="button" aria-label="Clear date and time"
-                    onClick={() => { setDraft({ ...draft, date: dateStr(new Date()), time: '23:59' }); setDateSet(false); setTimeSet(false); }}
-                    className="flex h-5 w-5 items-center justify-center rounded-full text-[#667085]" style={{ minHeight: 0, minWidth: 0 }}>×</button>
-                </span>
-              )}
-              {draft.tags.map((t) => (
-                <button key={t.title} type="button" onClick={() => toggleTag(t)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(t.color) ? 'tag-chip-colorless' : 'text-white'}`} style={{ ...(isColorlessTag(t.color) ? {} : { backgroundColor: t.color }), minHeight: 0 }}>{t.title} ×</button>
-              ))}
-              {draft.courseCode && (
-                <button type="button" onClick={() => setDraft({ ...draft, courseCode: '' })}
-                  className="rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-bold text-white" style={{ minHeight: 0 }}>{draft.courseCode} ×</button>
-              )}
-            </div>
-            {openPanel === 'tag' && (
-              <>
-                <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto max-h-72 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
-                  {tagGroups.map((g) => (
-                    <div key={g.name} className="mb-2 last:mb-0">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {g.options.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
-                        {g.options.map((tag) => {
-                          const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
-                          return (
-                            <button key={tag.title} type="button" onClick={() => toggleTag(tag)}
-                              className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${isColorlessTag(tag.color) ? 'tag-chip-colorless' : 'text-white'} ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
-                              style={{ ...(isColorlessTag(tag.color) ? {} : { backgroundColor: tag.color }), minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                  <div className="mb-0 mt-2">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Course</p>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {courses.length === 0 && <span className="text-xs text-[#98a2b3]">No current courses.</span>}
-                      {courses.map((c) => (
-                        <button key={c.code} type="button" onClick={() => setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code })}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${draft.courseCode === c.code ? 'bg-[#16336d] text-white ring-2 ring-[#16336d] ring-offset-1' : 'bg-[#eef2fa] text-[#16336d] opacity-75'}`} style={{ minHeight: 0 }}>
-                          {draft.courseCode === c.code ? '✓ ' : ''}{c.code}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-            </div>
-            {/* Simpler form (Jim, 20 Dec 2026, Google Tasks
-                reference): title first, details/clock/tag icons,
-                everything else a popup, chips for chosen values. */}
-            <div className="flex items-center gap-1">
-              <button type="button" aria-label="Add details"
-                onClick={() => { setShowDetails(true); window.setTimeout(() => detailsRef.current?.focus(), 0); }}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0, minWidth: 0 }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
-              </button>
-              <button type="button" aria-label="Date and time"
-                onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0, minWidth: 0 }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-              </button>
-              <button type="button" aria-label="Tags and course"
-                onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
-                className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0, minWidth: 0 }}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" /><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" /></svg>
-              </button>
-              <span className="ml-auto flex items-center gap-4">
-                {editing && (
-                  <button type="button" onClick={() => void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); })}
-                    className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Delete</button>
-                )}
-                <button type="button" onClick={() => { setDraft(null); setEditing(null); setFormOpen(false); }} className="text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                <button type="button" disabled={saving} onClick={() => void submit()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>{saving ? 'Saving…' : 'Save'}</button>
-              </span>
-            </div>
-            {openPanel === 'date' && (
-              <>
-                <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
-                  <MiniCalendar value={draft.date} onPick={(d) => { setDraft({ ...draft, date: d }); setDateSet(true); }} />
-                  <div className="mt-2 flex items-center justify-between">
-                    <button type="button" onClick={() => { setTimeBefore(draft.time); setOpenPanel('time'); }}
-                      className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-                      Set time · {new Date(`2000-01-01T${draft.time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
-                    </button>
-                    <span className="flex items-center gap-5">
-                      <button type="button" onClick={() => setOpenPanel(null)}
-                        className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                      <button type="button" onClick={() => setOpenPanel(null)}
-                        className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Done</button>
-                    </span>
-                  </div>
-                </div>
-              </>
-            )}
-            {openPanel === 'time' && (() => {
-              const h24 = Number(draft.time.slice(0, 2)), minute = Number(draft.time.slice(3));
-              const ampm = h24 >= 12 ? 'PM' : 'AM'; const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-              const setTime = (hh: number, mm: number, ap: string) => { const H = ap === 'PM' ? (hh % 12) + 12 : hh % 12; setDraft({ ...draft, time: `${pad(H)}:${pad(mm)}` }); };
-              const vals = dialPart === 'hour' ? [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
-              const sel = dialPart === 'hour' ? h12 : minute;
-              const dialAngle = (dialPart === 'hour' ? (h12 % 12) / 12 : minute / 60) * Math.PI * 2 - Math.PI / 2;
-              const knobX = 50 + 38 * Math.cos(dialAngle), knobY = 50 + 38 * Math.sin(dialAngle);
-              const pickFromPointer = (e: React.PointerEvent<HTMLDivElement>) => {
-                const r = e.currentTarget.getBoundingClientRect();
-                const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-                let deg = Math.atan2(dy, dx) * 180 / Math.PI + 90; if (deg < 0) deg += 360;
-                if (dialPart === 'hour') { const v = Math.round(deg / 30) % 12; setTime(v === 0 ? 12 : v, minute, ampm); }
-                else setTime(h12, Math.round(deg / 6) % 60, ampm);
-              };
-              return (
-                <>
-                <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-4 shadow-xl">
-                  <p className="text-sm text-[#667085]">Select time</p>
-                  <div className="mt-2 flex items-stretch gap-2">
-                    {timeMode === 'keys' ? <input autoFocus type="number" min={1} max={12} value={h12} onFocus={() => setDialPart('hour')} onChange={e => setTime(Math.min(12, Math.max(1, Number(e.target.value) || 1)), minute, ampm)} className="w-full flex-1 rounded-2xl bg-red-100 py-3 text-center text-4xl font-bold text-red-600 outline-none" /> : <button type="button" onClick={() => setDialPart('hour')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart === 'hour' ? 'bg-red-100 text-red-600' : 'bg-[#eef0ec] text-[#172235]'}`} style={{ minHeight: 0 }}>{pad(h12)}</button>}
-                    <span className="self-center text-3xl font-bold">:</span>
-                    {timeMode === 'keys' ? <input type="number" min={0} max={59} value={minute} onFocus={() => setDialPart('minute')} onChange={e => setTime(h12, Math.min(59, Math.max(0, Number(e.target.value) || 0)), ampm)} className="w-full flex-1 rounded-2xl bg-[#eef0ec] py-3 text-center text-4xl font-bold text-[#172235] outline-none focus:bg-red-100 focus:text-red-600" /> : <button type="button" onClick={() => setDialPart('minute')} className={`flex-1 rounded-2xl py-3 text-4xl font-bold ${dialPart === 'minute' ? 'bg-red-100 text-red-600' : 'bg-[#eef0ec] text-[#172235]'}`} style={{ minHeight: 0 }}>{pad(minute)}</button>}
-                    <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
-                      {(['AM', 'PM'] as const).map(ap => <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#e44332] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>)}
-                    </div>
-                  </div>
-                  <div className={`relative mx-auto w-64 touch-none select-none overflow-hidden transition-all duration-300 ${timeMode === 'dial' ? 'mt-4 h-64 opacity-100' : 'mt-0 h-0 opacity-0'}`} key={timeMode}
-                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pickFromPointer(e); }}
-                    onPointerMove={(e) => { if (e.buttons > 0) pickFromPointer(e); }}
-                    onPointerUp={() => { if (dialPart === 'hour') setDialPart('minute'); }}>
-                    {timeMode === 'dial' && (<>
-                      <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
-                      <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
-                      {vals.map((v, i) => {
-                        const a = (i / 12) * Math.PI * 2 - Math.PI / 2; const x = 50 + 38 * Math.cos(a), y = 50 + 38 * Math.sin(a); const active = v === sel; return (
-                          <span key={v} className={`pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full text-base font-semibold ${active ? 'text-white' : 'text-[#172235]'}`}
-                            style={{ left: `${x}%`, top: `${y}%`, zIndex: 2 }}>{v}</span>);
-                      })}
-                      <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }}></div>
-                      <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
-                    </>)}
-                  </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <button type="button" aria-label={timeMode === 'dial' ? 'Type time' : 'Clock dial'} onClick={() => setTimeMode(timeMode === 'dial' ? 'keys' : 'dial')} className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]" style={{ minHeight: 0 }}>
-                      {timeMode === 'dial'
-                        ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" /></svg>
-                        : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}
-                    </button>
-                    <div className="flex items-center gap-5">
-                      <button type="button" onClick={() => { if (timeBefore) setDraft({ ...draft, time: timeBefore }); setOpenPanel(null); }} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                      <button type="button" onClick={() => { setTimeSet(true); setOpenPanel(null); }} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Ok</button>
-                    </div>
-                  </div>
-                </div>
-                </>);
-            })()}
-            {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
-          </div>
+          <TaskForm draft={draft} setDraft={setDraft} editing={editing} courses={courses}
+            tagGroups={tagGroups} toggleTag={toggleTag} saving={saving} error={error}
+            onSubmit={() => void submit()}
+            onCancel={() => { setDraft(null); setEditing(null); setFormOpen(false); }}
+            onDelete={() => { if (editing) void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); }); }} />
         </BottomSheet>
       )}
       {move && (
-        <BottomSheet label="Move task" onClose={() => setMove(null)}>
-          <div className="flex items-center justify-between">
-            <button type="button" aria-label="Cancel move" onClick={() => setMove(null)}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-[#e8edf7] text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>
-              <Icon name="close" className="h-5 w-5" />
-            </button>
-            <h2 className="text-base font-bold text-[#172235]">Move to which day?</h2>
-            <button type="button" aria-label="Confirm move"
-              onClick={() => { moveTask(move.task, move.date); setMove(null); }}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-[#f97316] text-white shadow-[0_8px_20px_rgba(249,115,22,0.4)]" style={{ minHeight: 0, minWidth: 0 }}>
-              <Icon name="check" className="h-6 w-6" />
-            </button>
-          </div>
-          <div className="mt-3 flex items-center justify-between px-1">
-            <button type="button" aria-label="Previous month"
-              onClick={() => setMove({ ...move, month: new Date(move.month.getFullYear(), move.month.getMonth() - 1, 1) })}
-              className="rounded-full px-3 py-1 text-lg font-bold text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>‹</button>
-            <p className="text-base font-bold text-[#172235]">{move.month.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</p>
-            <button type="button" aria-label="Next month"
-              onClick={() => setMove({ ...move, month: new Date(move.month.getFullYear(), move.month.getMonth() + 1, 1) })}
-              className="rounded-full px-3 py-1 text-lg font-bold text-[#344054]" style={{ minHeight: 0, minWidth: 0 }}>›</button>
-          </div>
-          <div className="mt-2 grid grid-cols-7 text-center text-xs font-semibold text-[#98a2b3]">
-            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="py-1">{d}</span>)}
-          </div>
-          <div className="grid grid-cols-7">
-            {Array.from({ length: move.month.getDay() }, (_, i) => <span key={`blank-${i}`} />)}
-            {Array.from({ length: new Date(move.month.getFullYear(), move.month.getMonth() + 1, 0).getDate() }, (_, i) => {
-              const day = new Date(move.month.getFullYear(), move.month.getMonth(), i + 1);
-              const key = dateStr(day);
-              const selected = key === move.date;
-              const isToday = key === dateStr(new Date());
-              return (
-                <button key={key} type="button" aria-label={day.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-                  aria-pressed={selected} onClick={() => setMove({ ...move, date: key })}
-                  className="flex items-center justify-center py-1" style={{ minHeight: 0, minWidth: 0 }}>
-                  <span className={`flex h-10 w-10 items-center justify-center rounded-full text-[15px] ${selected ? 'bg-[#f97316] font-extrabold text-white' : `font-medium text-[#172235] ${isToday ? 'ring-1 ring-[#f97316]' : ''}`}`}>
-                    {i + 1}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </BottomSheet>
+        <MoveTaskSheet task={move.task} initialDate={move.date}
+          onClose={() => setMove(null)}
+          onMove={(task, date) => { moveTask(task, date); setMove(null); }} />
       )}
       <div className="-mx-3">
         {visible.length === 0
