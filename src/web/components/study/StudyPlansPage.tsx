@@ -324,7 +324,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const planCard = (plan: StudyPlan) => {
     const stats = planStats(plan, today);
     const chip = statusChip(plan, today);
-    const todayTopic = stats.todayItems[0] ?? stats.overdueItems[0];
+    const todayTopics = stats.todayItems.length ? stats.todayItems : stats.overdueItems;
     // Round progress ring beside only the first three lines
     // (title / status / date) on the right; Today's topic and
     // the topic count below take the full width (Jim,
@@ -337,14 +337,14 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         <span className="flex items-start gap-3">
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#172235]">{plan.name}</span>
-            <span className={`mt-1.5 w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
-            {(plan.tags?.length ?? 0) > 0 && (
-              <span className="mt-1.5 flex flex-wrap gap-1">
-                {plan.tags.map((tag) => (
-                  <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
-                ))}
-              </span>
-            )}
+            {/* Status chip and tags on the same line (Jim,
+                20 Dec 2026). */}
+            <span className="mt-1.5 flex flex-wrap items-center gap-1">
+              <span className={`w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
+              {(plan.tags ?? []).map((tag) => (
+                <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
+              ))}
+            </span>
             <span className="mt-1 text-xs text-[#667085]">
               {plan.targetDate
                 ? `${dateLabel(plan.targetDate)}${stats.daysLeft !== null ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft}d ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft}d left`}` : ''}`
@@ -367,8 +367,13 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
             </span>
           </span>
         </span>
-        <span className="mt-2 line-clamp-3 w-full text-[13px] font-semibold text-[#344054]">
-          {todayTopic ? `Today: ${todayTopic.title}` : stats.status === 'done' ? 'All topics done' : 'Nothing due today'}
+        {/* All of today's topics, full width (Jim, 20 Dec 2026). */}
+        <span className="mt-2 w-full text-[13px] font-semibold text-[#344054]">
+          {todayTopics.length
+            ? todayTopics.map((item, i) => (
+              <span key={item.id} className="block">{i === 0 ? 'Today: ' : ''}{item.title}</span>
+            ))
+            : stats.status === 'done' ? 'All topics done' : 'Nothing due today'}
         </span>
         <span className="mt-auto w-full pt-2 text-xs text-[#667085]">{stats.doneCount}/{stats.total} topics</span>
       </button>

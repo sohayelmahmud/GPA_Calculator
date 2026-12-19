@@ -902,6 +902,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           <div className="mt-3 space-y-3">
             <input data-autofocus value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Title, e.g. Revise DS Unit 4"
               className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            {/* Pickers anchor under this row like the plan form;
+                a centred popup hid the whole form (Jim,
+                20 Dec 2026). */}
+            <div className="relative">
             <div className="flex flex-wrap items-center gap-1.5">
               {draft.tags.map((t) => (
                 <button key={t.title} type="button" onClick={() => toggleTag(t)}
@@ -917,8 +921,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
             </div>
             {openPanel === 'tag' && (
-              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
-                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <>
+                <div className="fixed inset-0 z-50" onClick={() => setOpenPanel(null)} />
+                <div ref={panelRef} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-72 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   {tagGroups.map((g) => (
                     <div key={g.name} className="mb-2 last:mb-0">
                       <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
@@ -936,11 +941,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     </div>
                   ))}
                 </div>
-              </div>
+              </>
             )}
             {openPanel === 'course' && (
-              <div className="app-popup-backdrop fixed inset-0 z-[60] flex items-center justify-center p-4" onClick={() => setOpenPanel(null)}>
-                <div ref={panelRef} className="task-popup max-h-[80vh] w-full max-w-md overflow-y-auto rounded-[24px] p-3 shadow-xl" onClick={(e) => e.stopPropagation()}>
+              <>
+                <div className="fixed inset-0 z-50" onClick={() => setOpenPanel(null)} />
+                <div ref={panelRef} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-72 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
                   {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                   {courses.map((c) => (
                     <button key={c.code} type="button" onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === c.code ? '' : c.code }); setOpenPanel(null); }}
@@ -949,8 +955,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     </button>
                   ))}
                 </div>
-              </div>
+              </>
             )}
+            </div>
             <div className="flex gap-2">
               <button type="button" onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
                 className={`flex-1 rounded-full px-4 py-2.5 text-sm font-bold transition ${openPanel === 'date' ? 'bg-[#16336d] text-white ring-2 ring-[#16336d]/30' : 'bg-white text-[#16336d]'}`} style={{ minHeight: 0 }}>
