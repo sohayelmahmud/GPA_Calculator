@@ -166,6 +166,7 @@ export default function SettingsMenu({
         updateGradeScale={updateGradeScale}
         resetGradeScale={resetGradeScale}
         onBack={goBackToMenu}
+        userId={user?.id ?? null}
       />
     );
   }

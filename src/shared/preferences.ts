@@ -21,7 +21,16 @@ export interface UserPreferences {
   taskSettings?: TaskSettings;
   /** Target GPA choices; clean shape for a later column migration. */
   targetGpa?: TargetGpaPreference;
+  /** Attendance inputs; calculated values are never stored. */
+  attendance?: AttendancePreference;
 }
+
+export interface AttendancePreference {
+  targetPercent: number;
+  entries: Record<string, { attended: number; missed: number }>;
+}
+
+export const DEFAULT_ATTENDANCE: AttendancePreference = { targetPercent: 85, entries: {} };
 
 export interface TargetGpaPreference {
   cgpa: number | null;
@@ -170,6 +179,33 @@ export function validateTargetGpa(value: unknown): TargetGpaPreference | null {
   return { cgpa, semesterId, courseTargets };
 }
 
+export function validateAttendance(value: unknown): AttendancePreference | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  let targetPercent = 85;
+  if ('targetPercent' in input) {
+    if (typeof input.targetPercent !== 'number' || !Number.isFinite(input.targetPercent)
+      || input.targetPercent < 0 || input.targetPercent > 100) return null;
+    targetPercent = input.targetPercent;
+  }
+  const entries: AttendancePreference['entries'] = {};
+  if ('entries' in input) {
+    if (!input.entries || typeof input.entries !== 'object' || Array.isArray(input.entries)) return null;
+    const items = Object.entries(input.entries as Record<string, unknown>);
+    if (items.length > 60) return null;
+    for (const [key, entry] of items) {
+      const courseKey = key.trim().toUpperCase();
+      if (!/^[A-Z0-9-]{2,20}:(THEORY|LAB)$/.test(courseKey)) return null;
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return null;
+      const { attended, missed } = entry as Record<string, unknown>;
+      const valid = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 999;
+      if (!valid(attended) || !valid(missed)) return null;
+      entries[courseKey] = { attended: attended as number, missed: missed as number };
+    }
+  }
+  return { targetPercent, entries };
+}
+
 export function pruneTargetGpa(value: TargetGpaPreference, courseIds: Iterable<string>): TargetGpaPreference {
   const allowed = new Set(courseIds);
   return { ...value, courseTargets: Object.fromEntries(Object.entries(value.courseTargets).filter(([id]) => allowed.has(id))) };
@@ -230,6 +266,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!targetGpa) return null;
     prefs.targetGpa = targetGpa;
   }
+  if ('attendance' in input) {
+    const attendance = validateAttendance(input.attendance);
+    if (!attendance) return null;
+    prefs.attendance = attendance;
+  }
   return prefs;
 }
 
@@ -260,5 +301,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (taskSettings) prefs.taskSettings = taskSettings;
   const targetGpa = validateTargetGpa(input.targetGpa);
   if (targetGpa) prefs.targetGpa = targetGpa;
+  const attendance = validateAttendance(input.attendance);
+  if (attendance) prefs.attendance = attendance;
   return prefs;
 }

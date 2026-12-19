@@ -1,6 +1,12 @@
 # Work log — everything
 
-<<<<<<< HEAD
+## 19 Dec 2026 — Attendance calculator (branch `attendance`, not deployed)
+
+- Problem: students could not tell how many classes they can miss or must attend to keep required attendance.
+- Fix: Explore card opens `/attendance` (back to Explore). Course cards from timetable, hybrid skipped, lab separate, dropped skipped, hidden kept. Attended/Missed pill stepper (grey pill, white round −/+, centre editable input). Default required 85%, editable in Settings → Grade scale page (new Default attendance required section). Can-miss/must-attend/exact/no-classes lines, percent chip green/red. Makeup counts as attended (manual +), cancelled does not count held, semester total unknown so no total claim. Storage: one `attendance` key in `user_preferences` {targetPercent, entries}, guest local, signed-in sync/offline retry; calculated values never stored.
+- Class off: permanently-off part moves to collapsed Classes off section (counts kept, Class off badge, no pressure line); range off shows Paused until date; future permanent-off counts exact remaining scheduled sessions from weekly timetable until off date (cancelled/off dates excluded, makeup added) and shows classes left + secured/impossible/can-miss/must-attend within remaining.
+- Tests: `tests/attendance.test.ts` formulas, 100/0 edges, hybrid/lab/dropped cards, permanent/range/future off, date counting, validator. Package.json test-line only.
+
 ## 19 Dec 2026 — Target GPA (branch `terget-gpa`, not deployed)
 
 - Problem: students could calculate current GPA but not the SGPA or final marks needed for a target.
@@ -14,13 +20,11 @@
 
 - Follow-up (Jim, 19 Dec): tradeoff table default highlight is now the column where the difference between Theory Final and Lab Final is minimum (most balanced pair, e.g. OOP 43 / 44.5 diff 1.5 instead of the same-% 45 / 38.5); caption follows that column, tap still selects any column. Impossible lab columns are excluded from the default while a feasible column exists; ties take the first column from the left. Window generation unchanged. Highlight has no bold outline — soft tint column (rounded top/bottom cells joining as one, stronger in dark) with bold navy numbers only.
 - Follow-up (Jim, 19 Dec): tradeoff window now shifts around the balanced point (theoryFinal ≈ labNeed, solved from the lab-need line) so the highlighted min-difference column lands 3rd or 4th, closer to the middle. Candidate windows scored: highlight in column 3/4 first, then fewer impossible columns — OOP window 46..41 (highlight 43 / 44.5 fourth, one impossible 41 / 50.5) instead of 45..40 (third but two impossible) or the old 47..42 (fifth). Near the 0/max edges the clamp can leave the highlight nearer an end (balanced 49/49 stays second in 50..45; balanced 1/1 stays fifth in 5..0) — unavoidable there. Soft tint/no outline and tap-to-select unchanged. Tests 255/255, build pass, screenshot light/dark (CSS harness).
-=======
 ## 19 Dec 2026 — dropped-course deadlines hidden for Owner too (branch `studenthub`, not deployed)
 
 - Problem: Owner dropped Pre-Calculus (MTH092) but its deadlines, created by him for the section, still showed on his Home — the Owner/creator/CR exception in the tasks response overrode the dropped-course filter.
 - Fix: tasks response checks `user_removed_courses` first — dropped-course section deadlines leave every student view (Home/Calendar/Tasks/MCP) for Owner/creator/CR too, legacy no-slot rows included; hidden-course deadlines stay; CR manage list (`/cr/deadlines`) still shows everything. Client also filters cached section tasks by dropped codes so they vanish instantly on drop. Old exception logic kept commented in `src/worker/routes/tasks.ts`.
 - Tests: MCP dropped/hidden test extended — Owner-created legacy dropped deadline absent from `list_deadlines`, hidden-course deadline present, Owner CR list still contains it.
->>>>>>> origin/studenthub
 
 ## 18 Dec 2026 — Mark day / classes gold action card (branch `new-feat`, not deployed)
 
