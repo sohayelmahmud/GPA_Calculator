@@ -105,6 +105,7 @@ export interface AttendanceSlotLike {
   day_of_week?: string;
   start_time?: string;
   end_time?: string;
+  teacher_name?: string;
 }
 
 export interface AttendanceExceptionLike {
@@ -138,12 +139,28 @@ export interface AttendanceCard {
   } | null;
 }
 
-const partOfSlot = (slotType: string): AttendancePart | 'hybrid' | null => {
+const partOfType = (slotType: string): AttendancePart | 'hybrid' | null => {
   const type = slotType.trim().toLowerCase();
-  if (type.includes('hybrid')) return 'hybrid';
+  if (type.includes('hybrid') || type.includes('online')) return 'hybrid';
   if (type.includes('lab')) return 'lab';
   if (type.includes('lecture') || type.includes('theory')) return 'theory';
   return null;
+};
+
+/**
+ * Hybrid signal (Jim, 19 Dec 2026): live EW slot is slot_type
+ * "online", teacher_name "HYBRID", no day/time — checking only
+ * slot_type "hybrid" missed it and a Theory card showed. Any of
+ * the three signals marks the slot hybrid (no attendance needed).
+ */
+const isHybridSlot = (slot: AttendanceSlotLike): boolean =>
+  partOfType(slot.slot_type) === 'hybrid'
+  || (slot.teacher_name ?? '').trim().toUpperCase() === 'HYBRID'
+  || (!slot.day_of_week?.trim() && !slot.start_time?.trim() && !slot.end_time?.trim());
+
+const partOfSlot = (slot: AttendanceSlotLike): AttendancePart | 'hybrid' | null => {
+  if (isHybridSlot(slot)) return 'hybrid';
+  return partOfType(slot.slot_type);
 };
 
 /**
@@ -168,13 +185,17 @@ export function attendanceCards(
     if (dropped.has(code)) continue;
     const courseSlots = slots.filter((slot) => slot.course_code.toUpperCase() === code);
     const parts = new Set<AttendancePart>();
-    let hybridOnly = courseSlots.length > 0;
     for (const slot of courseSlots) {
-      const part = partOfSlot(slot.slot_type);
-      if (part === 'theory' || part === 'lab') { parts.add(part); hybridOnly = false; }
-      else if (part === null) hybridOnly = false;
+      const part = partOfSlot(slot);
+      if (part === 'theory' || part === 'lab') parts.add(part);
+      // Unknown type but a real dated slot: count as theory.
+      else if (part === null) parts.add('theory');
+      // Hybrid slot: that part needs no attendance card; a
+      // non-hybrid lab slot of the same course still shows.
     }
-    if (hybridOnly) continue;
+    // Every slot hybrid -> no card. No slots at all (hidden course
+    // slots are filtered out upstream) -> theory card kept.
+    if (parts.size === 0 && courseSlots.length > 0) continue;
     if (parts.size === 0) parts.add('theory');
     if (course.has_lab && parts.has('theory')) parts.add('lab');
     for (const part of (['theory', 'lab'] as AttendancePart[]).filter((p) => parts.has(p))) {
@@ -195,7 +216,7 @@ function offStateFor(
   today: string,
   makeupClasses: AttendanceMakeupLike[] = [],
 ): AttendanceCard['off'] {
-  const partSlots = courseSlots.filter((slot) => partOfSlot(slot.slot_type) === part);
+  const partSlots = courseSlots.filter((slot) => partOfSlot(slot) === part);
   if (partSlots.length === 0) return null;
   // An exception matches a slot by course + day/time when given;
   // course-only rows (bulk) match every slot of the course.
@@ -264,7 +285,7 @@ export function countRemainingSessions(
   }
   for (const makeup of makeupClasses) {
     if (makeup.courseCode.toUpperCase() !== code) continue;
-    if (partOfSlot(makeup.type) !== part) continue;
+    if (partOfType(makeup.type) !== part) continue;
     if (makeup.date >= today && makeup.date < offStart) count += 1;
   }
   return count;

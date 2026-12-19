@@ -43,6 +43,32 @@ test('attendance cards: hybrid skipped, lab separate, dropped skipped', () => {
   assert.ok(cards.every((c) => c.off === null));
 });
 
+test('attendance cards: hybrid signals online/HYBRID teacher/no day-time skipped', () => {
+  // Live EW shape (Jim screenshot 19 Dec): slot_type "online",
+  // teacher_name "HYBRID", no day/time — must not show a card.
+  const ew = [{ code: 'HUM120', name: 'Expository Writing', has_lab: false }];
+  const ewSlot = [{ course_code: 'HUM120', slot_type: 'online', day_of_week: '', start_time: '', end_time: '', teacher_name: 'HYBRID' }];
+  assert.deepEqual(attendanceCards(ew, ewSlot, [], [], '2026-12-19'), []);
+  // Each signal alone is enough.
+  for (const slot of [
+    { course_code: 'HUM120', slot_type: 'Lecture', day_of_week: 'Sat', start_time: '09:00', end_time: '10:30', teacher_name: 'HYBRID' },
+    { course_code: 'HUM120', slot_type: 'Lecture', day_of_week: '', start_time: '', end_time: '', teacher_name: 'Mr. Mehmood Anwar' },
+    { course_code: 'HUM120', slot_type: 'online', day_of_week: 'Sat', start_time: '09:00', end_time: '10:30', teacher_name: 'Mr. Mehmood Anwar' },
+  ]) assert.deepEqual(attendanceCards(ew, [slot], [], [], '2026-12-19'), []);
+  // Hybrid theory + real lab: lab card still shows, theory does not.
+  const mixed = attendanceCards(
+    [{ code: 'CSC241', name: 'OOP', has_lab: true }],
+    [
+      { course_code: 'CSC241', slot_type: 'online', day_of_week: '', start_time: '', end_time: '', teacher_name: 'HYBRID' },
+      { course_code: 'CSC241', slot_type: 'Lab', day_of_week: 'Fri', start_time: '10:00', end_time: '13:00', teacher_name: 'Ms. Sajida Kalsoom' },
+    ], [], [], '2026-12-19');
+  assert.deepEqual(mixed.map((c) => c.key), ['CSC241:LAB']);
+  // Normal theory still shows; no-slot course (hidden) keeps theory.
+  const normal = attendanceCards(courses, slots, ['MTH092'], [], '2026-12-19');
+  assert.ok(normal.some((c) => c.key === 'CSC102:THEORY'));
+  assert.deepEqual(attendanceCards(ew, [], [], [], '2026-12-19').map((c) => c.key), ['HUM120:THEORY']);
+});
+
 test('attendance cards: permanent off and range off from classExceptions', () => {
   const permanent = attendanceCards(courses, slots, [], [
     { courseCode: 'CSC102', type: 'off', startDate: '2026-12-19', endDate: null, permanent: true, day: 'Sat', start: '11:30', end: '13:00' },

@@ -7,6 +7,7 @@
 - Class off: permanently-off part moves to collapsed Classes off section (counts kept, Class off badge, no pressure line); range off shows Paused until date; future permanent-off counts exact remaining scheduled sessions from weekly timetable until off date (cancelled/off dates excluded, makeup added) and shows classes left + secured/impossible/can-miss/must-attend within remaining.
 - Tests: `tests/attendance.test.ts` formulas, 100/0 edges, hybrid/lab/dropped cards, permanent/range/future off, date counting, validator. Package.json test-line only.
 - Follow-up (Jim, 19 Dec): cards concise — Attended/Missed pill steppers side by side in one row (labels above each half, compact full-width pill, smaller buttons/input), result as a plain bold line instead of a filled box, tighter gaps. Title/code/part/target + percent chip, editable input, class-off/paused/remaining lines unchanged. 320px checked, numbers no wrap.
+- Follow-up (Jim, 19 Dec): Expository Writing (HUM120) hybrid card still showed — live slot is `slot_type: "online"`, `teacher_name: "HYBRID"`, no day/time, and only `slot_type` containing "hybrid" was checked. Fix: any hybrid signal skips that part (type hybrid/online, teacher HYBRID, or no day+start+end); hybrid theory with a real lab slot still shows the lab card; no-slot (hidden) course keeps its theory card. Tests: live EW shape + each signal alone, mixed hybrid-theory/lab, normal theory.
 
 ## 19 Dec 2026 — Target GPA (branch `terget-gpa`, not deployed)
 
