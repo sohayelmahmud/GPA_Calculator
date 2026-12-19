@@ -254,8 +254,8 @@ export default function SettingsMenu({
         </div>
         <SettingsRow
           icon="sliders"
-          title="Grade Scale"
-          detail="Marks grading and letter-grade thresholds"
+          title="Grading & Attendance"
+          detail="Grade scale · attendance required"
           onClick={() => openPage('gradeScale')}
         />
       </SettingsSection>

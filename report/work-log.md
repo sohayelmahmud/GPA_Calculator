@@ -1,5 +1,13 @@
 # Work log — everything
 
+## 20 Dec 2026 — Dark-mode solid boxes fixed + Grading & Attendance rename (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshots, light vs dark): GPA +Add / × buttons and the Attendance pill number input (incl. Default attendance editor) showed solid dark square boxes in dark mode; light blended clean.
+- Cause: pale-surface dark rules use substring selectors `[class*="bg-red-50"]`, which also match `hover:bg-red-50` — hover-only buttons painted solid at rest. Attendance input: global dark `input` background out-specified the `bg-transparent` utility.
+- Fix: every `[class*="bg-X"]` selector now excludes its `hover:bg-X` variant (73 selectors, same pattern audited across Glass/Classic); `.attendance-pill input` transparent/inherit in dark, plus generic dark `input/select/textarea.bg-transparent` guard. Light values unchanged.
+- Rename: Settings "Grade Scale" → "Grading & Attendance", detail "Grade scale · attendance required" (one line, no wrap); page title + subtitle updated to match.
+- Tests: new `tests/dark-surfaces.test.ts` guard (282/282), build pass. Screenshots GPA/Attendance/settings Glass+Classic light/dark + 320 (CSS harness with built CSS).
+
 ## 20 Dec 2026 — MCP permission rows reordered (branch `study-plan`, not deployed)
 
 - Jim: Study plans row was added at the bottom; arrange the rows. New order: Profile, Schedule, Deadlines, My tasks, Study plans, Exams, GPA & courses, Past papers (CR rows unchanged after). Same picker drives create, edit-permissions and token detail, so all three show the new order.
