@@ -140,19 +140,22 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
             </span>
           )}
         </div>
-        <div className="mt-3 space-y-2">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-[#344054]">Attended</span>
-            <PillStepper label={`${card.name} attended`} value={entry.attended}
+        {/* Concise card (Jim, 19 Dec 2026): Attended/Missed side by
+            side in one row, labels above each half, result as a plain
+            bold line instead of a filled box. */}
+        <div className="mt-2.5 flex gap-2.5">
+          <div className="min-w-0 flex-1">
+            <span className="mb-1 block text-xs font-bold text-[#475467]">Attended</span>
+            <PillStepper compact label={`${card.name} attended`} value={entry.attended}
               onChange={(value) => setEntry(card.key, 'attended', value)} />
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm font-semibold text-[#344054]">Missed</span>
-            <PillStepper label={`${card.name} missed`} value={entry.missed}
+          <div className="min-w-0 flex-1">
+            <span className="mb-1 block text-xs font-bold text-[#475467]">Missed</span>
+            <PillStepper compact label={`${card.name} missed`} value={entry.missed}
               onChange={(value) => setEntry(card.key, 'missed', value)} />
           </div>
         </div>
-        <p className={`attendance-result mt-3 rounded-xl px-3 py-2 text-sm font-extrabold ${card.off && card.off.kind !== 'future-permanent' ? 'bg-[#eef2f7] text-[#475467]' : below ? 'bg-red-50 text-red-700' : 'bg-[#eef4ff] text-[#16336d]'}`}>
+        <p className={`attendance-result mt-2 text-sm font-extrabold ${card.off && card.off.kind !== 'future-permanent' ? 'text-[#475467]' : below ? 'text-red-700' : 'text-[#16336d]'}`}>
           {resultLine(card, entry.attended, entry.missed, pref.targetPercent)}
         </p>
       </Card>
