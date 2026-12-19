@@ -67,6 +67,7 @@ export default function YouTab({
   onUnhideCourse,
   onAddCourse,
   navigationTabs,
+  navDefaults,
   navigationError,
   onNavigationTabsChange,
   programOptions,
@@ -122,8 +123,9 @@ export default function YouTab({
   onUnhideCourse?: (courseCode: string) => void;
   onAddCourse?: () => void;
   navigationTabs: StudentHubTab[];
+  navDefaults?: import('@shared/navTabs').NavDefaults;
   navigationError: string;
-  onNavigationTabsChange: (tabs: StudentHubTab[]) => void;
+  onNavigationTabsChange: (tabs: StudentHubTab[], defaults: import('@shared/navTabs').NavDefaults) => void;
   programOptions: string[];
   semesterOptions: number[];
   sectionChoices: RoutineSectionChoice[];
@@ -751,8 +753,8 @@ export default function YouTab({
             <Icon name="compass" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-[#172235]">Edit tabs</span>
-            <span className="mt-0.5 block text-xs text-[#667085]">Choose which tabs show below</span>
+            <span className="block text-sm font-semibold text-[#172235]">Edit navbar</span>
+            <span className="mt-0.5 block text-xs text-[#667085]">Rearrange tabs, choose default pages</span>
           </span>
           <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
         </button>
@@ -793,6 +795,7 @@ export default function YouTab({
       {tabCustomizerOpen && (
         <TabBarCustomizerSheet
           visibleTabs={navigationTabs}
+          navDefaults={navDefaults}
           onSave={onNavigationTabsChange}
           onClose={() => setTabCustomizerOpen(false)}
         />

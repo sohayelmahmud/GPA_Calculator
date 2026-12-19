@@ -1,29 +1,82 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
-import { validateNavTabs } from '../src/shared/navTabs.ts';
-import { validatePreferences, parseStoredPreferences } from '../src/shared/preferences.ts';
+import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
+import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
+import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
-test('validateNavTabs: normalizes order, dedupes, pins Today/You', () => {
+test('validateNavTabs: fixed five, Home first Explore last, middle rearranges', () => {
   assert.deepEqual(
-    validateNavTabs(['You', 'Tasks', 'Today', 'Tasks', 'Papers']),
-    ['Today', 'Tasks', 'Papers', 'You'],
+    validateNavTabs(['You', 'Papers', 'Today', 'Tasks']),
+    ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'],
   );
-  assert.deepEqual(validateNavTabs(['Today', 'You']), ['Today', 'You']);
+  assert.deepEqual(validateNavTabs(['Today', 'You']),
+    ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore']);
+  assert.deepEqual(normalizeNavTabs(['Tasks', 'Timetable']),
+    ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore']);
 });
 
-test('validateNavTabs: rejects unknown, missing required, over max, non-array', () => {
+test('validateNavTabs: rejects unknown, over max, non-array, empty', () => {
   assert.equal(validateNavTabs(['Today', 'Nope', 'You']), null);
-  assert.equal(validateNavTabs(['Tasks', 'You']), null);
-  assert.equal(validateNavTabs(['Today', 'Tasks']), null);
+  assert.equal(validateNavTabs([]), null);
   assert.equal(
     validateNavTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Explore', 'You', 'Tasks']),
     null,
   );
   assert.equal(validateNavTabs('Today'), null);
   assert.equal(validateNavTabs(null), null);
+});
+
+test('navDefaults: validate + slot/secondary mapping', () => {
+  assert.deepEqual(validateNavDefaults({ tasks: 'plans' }),
+    { home: 'home', tasks: 'plans', papers: 'papers' });
+  assert.equal(validateNavDefaults({ home: 'nope' }), null);
+  assert.equal(slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'notes' }), 'plans');
+  assert.equal(slotDestination('Papers', { home: 'timer', tasks: 'tasks', papers: 'notes' }), 'notes');
+  assert.equal(secondaryForDestination('home').label, 'Timer');
+  assert.equal(secondaryForDestination('plans').destination, 'tasks');
+  assert.equal(secondaryForDestination('papers').action.kind, 'coming-soon');
+  assert.equal(secondaryForDestination('gpa').destination, 'target');
+  // Attendance removed from the GPA cycle (Jim, 20 Dec 2026):
+  // GPA -> Target GPA -> GPA only.
+  assert.equal(secondaryForDestination('target').destination, 'gpa');
+  assert.equal(secondaryForDestination('attendance').destination, 'gpa');
+  assert.equal(secondaryForDestination('explore').destination, 'settings');
+  assert.equal(secondaryForDestination('explore').label, 'Settings');
+});
+
+test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 2026)', () => {
+  const defaults = { home: 'home', tasks: 'tasks', papers: 'papers' } as const;
+  // On Plans the Tasks slot becomes Plans; circle offers Tasks.
+  assert.equal(slotDestination('Tasks', defaults, 'plans'), 'plans');
+  assert.equal(secondaryForDestination('plans').destination, 'tasks');
+  // Back on Tasks the slot is Tasks again; circle offers Plans.
+  assert.equal(slotDestination('Tasks', defaults, 'tasks'), 'tasks');
+  assert.equal(secondaryForDestination('tasks').destination, 'plans');
+  // Same swap for the other pairs, whatever the saved default is.
+  assert.equal(slotDestination('Today', defaults, 'timer'), 'timer');
+  assert.equal(secondaryForDestination('timer').destination, 'home');
+  assert.equal(slotDestination('Papers', defaults, 'notes'), 'notes');
+  assert.equal(secondaryForDestination('notes').destination, 'papers');
+  assert.equal(
+    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'tasks'),
+    'tasks',
+  );
+  // Away from the pair the slot falls back to the saved default.
+  assert.equal(slotDestination('Tasks', defaults, 'calendar'), 'tasks');
+  assert.equal(
+    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'explore'),
+    'plans',
+  );
+  // GPA/Target have no main slot: Explore stays Explore (reachable),
+  // the circle swaps GPA <-> Target.
+  assert.equal(slotDestination('Explore', defaults, 'gpa'), 'explore');
+  assert.equal(slotDestination('Explore', defaults, 'target'), 'explore');
+  assert.equal(secondaryForDestination('gpa').destination, 'target');
+  assert.equal(secondaryForDestination('target').destination, 'gpa');
 });
 
 function fakeDb(legacy: Record<string, string> = {}) {
@@ -75,10 +128,10 @@ test('nav-tabs: GET null before save, PUT then GET round-trips per user', async 
 
   res = await put(app, e, ['Today', 'Papers', 'Tasks', 'You']);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
 
   res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
 
   // Another account on the same DB has its own (empty) preference.
   res = await appFor({ id: 'u2' }).request('/api/user/nav-tabs', {}, e);
@@ -88,7 +141,7 @@ test('nav-tabs: GET null before save, PUT then GET round-trips per user', async 
 test('nav-tabs: PUT rejects invalid lists with 400 and stores nothing', async () => {
   const e = env();
   const app = appFor({ id: 'u1' });
-  for (const tabs of [['Today', 'Nope', 'You'], ['Tasks', 'You'], 'x', null]) {
+  for (const tabs of [['Today', 'Nope', 'You'], [], 'x', null]) {
     const res = await put(app, e, tabs);
     assert.equal(res.status, 400, JSON.stringify(tabs));
   }
@@ -107,11 +160,13 @@ test('nav-tabs: guest gets 401 through requireAuth', async () => {
 test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid known', () => {
   assert.deepEqual(
     validatePreferences({ theme: 'glass', mode: 'dark', navTabs: ['Today', 'Tasks', 'You'], junk: 1 }),
-    { navTabs: ['Today', 'Tasks', 'You'], theme: 'glass', mode: 'dark' },
+    { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'], theme: 'glass', mode: 'dark' },
   );
   assert.equal(validatePreferences({ theme: 'neon' }), null);
   assert.equal(validatePreferences({ mode: 'auto' }), null);
-  assert.equal(validatePreferences({ navTabs: ['Today'] }), null);
+  assert.deepEqual(validatePreferences({ navTabs: ['Today'], navDefaults: { tasks: 'plans' } })?.navDefaults,
+    { home: 'home', tasks: 'plans', papers: 'papers' });
+  assert.equal(validatePreferences({ navDefaults: { papers: 'x' } }), null);
   assert.equal(validatePreferences('x'), null);
   assert.deepEqual(parseStoredPreferences('{bad json'), {});
   assert.deepEqual(parseStoredPreferences('{"theme":"primary","mode":"nope"}'), { theme: 'primary' });
@@ -146,7 +201,7 @@ test('preferences: PUT merges keys without wiping others, per user', async () =>
   assert.equal(res.status, 200);
   res = await app.request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), {
-    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'You'] },
+    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'Timetable', 'Tasks', 'Explore'] },
   });
   res = await putPrefs({ mode: 'light' });
   assert.deepEqual((await res.json()).preferences.mode, 'light');
@@ -163,10 +218,10 @@ test('preferences: legacy user_nav_tabs migrates into prefs on first read', asyn
   const e = { gpa_db: db };
   const app = appFor({ id: 'u1' });
   let res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'You'] });
-  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'You'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
+  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
   res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'You'] } });
+  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] } });
 });
 
 test('preferences: onboardingSeen + activeSemesterId merge without wiping, per user', async () => {
@@ -188,4 +243,176 @@ test('preferences: onboardingSeen + activeSemesterId merge without wiping, per u
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), { preferences: null });
+});
+
+test('toggle circle page change reuses dark circular spread, reduced-motion fallback', () => {
+  const theme = readFileSync(new URL('../src/web/lib/theme.ts', import.meta.url), 'utf8');
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(theme, /export function circularSpread/);
+  assert.match(theme, /prefers-reduced-motion: reduce/);
+  assert.match(theme, /spreadMode[\s\S]*circularSpread/);
+  assert.match(nav, /circularSpread\(\s*\(\) => flushSync/);
+  assert.match(nav, /onClick=\{goSecondary\}/);
+});
+
+test('target icon: exact target-dart SVG, used by Explore card and GPA toggle', () => {
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  const explore = readFileSync(new URL('../src/web/components/explore/ExploreTab.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'target':[\s\S]*viewBox=\"0 0 16 16\" fill=\"currentColor\"/);
+  assert.match(shared, /fillRule=\"evenodd\" clipRule=\"evenodd\" d=\"M13\.293 0c\.39 0 \.707\.317\.707\.707V2h1\.293/);
+  assert.match(shared, /2\.5 2\.5 0 1 1-2\.63-2\.686/);
+  assert.match(explore, /<Icon name="target" \/>/);
+  assert.equal(secondaryForDestination('gpa').icon, 'target');
+});
+
+test('plan icon: exact clipboard-pencil SVG, used by Plans nav/toggle and Plan settings', () => {
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  const plansPage = readFileSync(new URL('../src/web/components/study/StudyPlansPage.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'plan':[\s\S]*strokeWidth=\{2\}[\s\S]*M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5/);
+  assert.match(shared, /m9 12 1\.5 1\.5L13 11[\s\S]*m9 16 1\.5 1\.5L13 15/);
+  assert.match(shared, /m18\.5 13\.5 2\.5 2\.5-5\.5 5\.5H13v-2\.5l5\.5-5\.5z/);
+  assert.equal(secondaryForDestination('tasks').icon, 'plan');
+  assert.match(plansPage, /<Icon name="plan" className="h-5 w-5 text-\[#16336d\]" \/> Plan settings/);
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /h-\[58px\] w-\[58px\] shrink-0/);
+  // Curved round title removed (Jim: looks odd) — icon centred in
+  // the round circle, destination kept as aria-label + title.
+  assert.doesNotMatch(nav, /textPath|toggle-title-arc|-translate-y-\[7px\]/);
+  assert.match(nav, /aria-label=\{`Switch to \$\{secondary\.label\}`\}/);
+  assert.match(nav, /title=\{secondary\.label\}/);
+  assert.match(nav, /items-center justify-center rounded-full/);
+});
+
+test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {
+  assert.equal(destinationForTab('Plans'), 'plans');
+  assert.deepEqual(secondaryForDestination('tasks').action, { kind: 'tab', tab: 'Plans' });
+  assert.deepEqual(secondaryForDestination('plans').action, { kind: 'tab', tab: 'Tasks' });
+  assert.equal(secondaryForDestination('explore').icon, 'settings');
+});
+
+test('planSettings: defaults mirror tasks, validation drops junk, rejects bad', () => {
+  assert.deepEqual(resolvePlanSettings(null),
+    { showOnHome: false, showDone: true, showOnCalendar: false });
+  assert.deepEqual(validatePlanSettings({ showOnHome: true, swipeLeft: 'delete' }),
+    { showOnHome: true });
+  assert.equal(validatePlanSettings({ showDone: 'yes' }), null);
+  assert.deepEqual(
+    validatePreferences({ planSettings: { showOnCalendar: true } })?.planSettings,
+    { showOnCalendar: true });
+  assert.equal(validatePreferences({ planSettings: { showOnHome: 1 } }), null);
+  assert.deepEqual(
+    parseStoredPreferences(JSON.stringify({ planSettings: { showDone: false } })).planSettings,
+    { showDone: false });
+});
+
+test('nav slider: selected capsule slides between slots, only re-added value', () => {
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+  // Capsule element behind the slots, translated by selected index.
+  assert.match(nav, /className="nav-slider pointer-events-none absolute bottom-1\.5 left-1\.5 top-1\.5 rounded-full"/);
+  assert.match(nav, /width: 'calc\(\(100% - 12px\) \/ 5\)'/);
+  assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
+  // No slot selected (GPA/Target/Settings): fade out, keep last place.
+  assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
+  assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\)/);
+  // Buttons stay above the capsule; original container values intact.
+  assert.match(nav, /relative z-10 flex min-w-0 flex-1 flex-col/);
+  assert.match(nav, /border-\[#e7e8e3\] bg-\[#f7f8f6\]\/95 px-1\.5 py-1\.5 shadow-\[0_8px_30px_rgba\(31,41,55,0\.16\)\] backdrop-blur-md/);
+  // Slider fill per theme/mode; slide easing from main's active line.
+  assert.match(css, /\.app-bottom-nav \.nav-slider \{\n  background: #e8edf7;\n  transition: transform 320ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
+  assert.match(css, /html\[data-theme="glass"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(255, 255, 255, 0\.55\); \}/);
+  assert.match(css, /html\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.16\); \}/);
+  assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.22\); \}/);
+});
+
+test('pair toggle holds two fixed levels, back never walks toggles', () => {
+  // Jim, 20 Dec 2026: prev -> GPA (level 3) -> Target
+  // (level 4); back Target -> GPA -> prev, however many times
+  // he toggled. Same for Tasks (base) -> Plans (upper).
+  assert.equal(pairToggleMode('gpa', 'target'), 'push');
+  assert.equal(pairToggleMode('target', 'gpa', 1), 'pop');
+  assert.equal(pairToggleMode('target', 'gpa', null), 'replace');
+  assert.equal(pairToggleMode('tasks', 'plans'), 'push');
+  assert.equal(pairToggleMode('plans', 'tasks', 1), 'pop');
+  assert.equal(pairToggleMode('plans', 'tasks', null), 'replace');
+  assert.equal(pairToggleMode('attendance', 'gpa'), 'normal');
+  assert.equal(pairToggleMode('explore', 'settings'), 'normal');
+  assert.equal(pairLevelFor('target'), 1);
+  assert.equal(pairLevelFor('gpa'), 0);
+  assert.equal(pairLevelFor('plans'), 1);
+  assert.equal(pairLevelFor('tasks'), 0);
+
+  // Simulate a real history stack: entries + index, push
+  // truncates forward entries, pop/back move the index.
+  type Entry = { page: string; pairLevel: number | null };
+  const simulate = (initial: Entry[]) => {
+    const stack = [...initial];
+    let idx = stack.length - 1;
+    return {
+      get page() { return stack[idx].page; },
+      get depth() { return idx + 1; },
+      toggle(to: string) {
+        const mode = pairToggleMode(
+          stack[idx].page as never, to as never, stack[idx].pairLevel,
+        );
+        if (mode === 'pop') { idx -= 1; return; }
+        const entry = { page: to, pairLevel: pairLevelFor(to as never) };
+        if (mode === 'replace') { stack[idx] = entry; return; }
+        stack.length = idx + 1;
+        stack.push(entry);
+        idx += 1;
+      },
+      back() { idx -= 1; },
+    };
+  };
+
+  // GPA pair: toggle five times, stack never grows past 4.
+  const gpa = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'explore', pairLevel: null },
+    { page: 'gpa', pairLevel: 0 },
+  ]);
+  for (const to of ['target', 'gpa', 'target', 'gpa', 'target']) gpa.toggle(to);
+  assert.equal(gpa.page, 'target');
+  assert.equal(gpa.depth, 4);
+  gpa.back(); assert.equal(gpa.page, 'gpa');
+  gpa.back(); assert.equal(gpa.page, 'explore');
+
+  // Tasks pair: same, back Plans -> Tasks -> Home.
+  const tasks = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'tasks', pairLevel: 0 },
+  ]);
+  for (const to of ['plans', 'tasks', 'plans', 'tasks', 'plans']) tasks.toggle(to);
+  assert.equal(tasks.page, 'plans');
+  assert.equal(tasks.depth, 3);
+  tasks.back(); assert.equal(tasks.page, 'tasks');
+  tasks.back(); assert.equal(tasks.page, 'home');
+
+  // Upper page reached directly (no base below): toggle down
+  // replaces with the base, then the pair holds two levels.
+  const direct = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'plans', pairLevel: null },
+  ]);
+  direct.toggle('tasks'); assert.equal(direct.page, 'tasks');
+  assert.equal(direct.depth, 2);
+  direct.toggle('plans'); assert.equal(direct.depth, 3);
+  direct.back(); assert.equal(direct.page, 'tasks');
+  direct.back(); assert.equal(direct.page, 'home');
+
+  // Wiring: toggle circle pops/pushes by pair mode, direct
+  // Target seeds GPA below it, Plans push carries pairLevel.
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
+  assert.match(nav, /if \(pairMode === 'pop'\) \{ navigate\(-1\); return; \}/);
+  assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
+  assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
+  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Explore', pairLevel: 0 \} \}\);/);
+  assert.match(nav, /go\(secondary\.destination, true\)/);
+  assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
+  assert.match(hub, /pairLevel: tab === 'Plans' && pairMode === 'push' \? 1/);
+  assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
 });

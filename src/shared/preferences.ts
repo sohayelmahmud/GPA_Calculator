@@ -2,13 +2,15 @@
 // mode today, future keys later. Stored as one JSON object per user
 // (user_preferences.prefs_json) so new customizations add a key,
 // not a new table. Shared by web + worker so both validate alike.
-import { validateNavTabs, type NavTab } from './navTabs.ts';
+import { validateNavDefaults, validateNavTabs, type MainNavTab, type NavDefaults } from './navTabs.ts';
 
 export type AppThemePref = 'glass' | 'primary'; // primary = Classic
 export type AppModePref = 'light' | 'dark';
 
 export interface UserPreferences {
-  navTabs?: NavTab[];
+  navTabs?: MainNavTab[];
+  /** Default page per navbar pair (Home/Timer, Tasks/Plans, Papers/Notes). */
+  navDefaults?: NavDefaults;
   theme?: AppThemePref;
   mode?: AppModePref;
   onboardingSeen?: boolean;
@@ -19,6 +21,8 @@ export interface UserPreferences {
   taskOrder?: number[];
   /** Tasks page settings (drawer). Partial: defaults fill gaps. */
   taskSettings?: TaskSettings;
+  /** Study Plans settings (drawer). Partial: defaults fill gaps. */
+  planSettings?: PlanSettings;
   /** Target GPA choices; clean shape for a later column migration. */
   targetGpa?: TargetGpaPreference;
   /** Attendance inputs; calculated values are never stored. */
@@ -56,6 +60,44 @@ export interface TaskSettings {
 }
 
 export type ResolvedTaskSettings = Required<TaskSettings>;
+
+/** Study Plans drawer (Jim, 20 Dec 2026): shared structure with
+ *  Task settings — Manage first, then these three, nothing else. */
+export interface PlanSettings {
+  /** Today's plan topics get their own card on Home. */
+  showOnHome?: boolean;
+  /** Done topics + archived/completed plans stay visible. */
+  showDone?: boolean;
+  /** Plan topics appear on Calendar days (with dots). */
+  showOnCalendar?: boolean;
+}
+
+export type ResolvedPlanSettings = Required<PlanSettings>;
+
+/** Same defaults as Tasks: Home/Calendar off, done shown. */
+export const DEFAULT_PLAN_SETTINGS: ResolvedPlanSettings = {
+  showOnHome: false,
+  showDone: true,
+  showOnCalendar: false,
+};
+
+export function resolvePlanSettings(settings?: PlanSettings | null): ResolvedPlanSettings {
+  return { ...DEFAULT_PLAN_SETTINGS, ...(settings ?? {}) };
+}
+
+/** Partial plan settings; unknown keys dropped, bad known -> null. */
+export function validatePlanSettings(value: unknown): PlanSettings | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const out: PlanSettings = {};
+  for (const key of ['showOnHome', 'showDone', 'showOnCalendar'] as const) {
+    if (key in input) {
+      if (typeof input[key] !== 'boolean') return null;
+      out[key] = input[key] as boolean;
+    }
+  }
+  return out;
+}
 
 /** Jim, 16 Dec 2026: overdue/done shown, Home/Calendar off,
  *  both swipes off until the user turns them on. */
@@ -226,6 +268,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!tabs) return null;
     prefs.navTabs = tabs;
   }
+  if ('navDefaults' in input) {
+    const defaults = validateNavDefaults(input.navDefaults);
+    if (!defaults) return null;
+    prefs.navDefaults = defaults;
+  }
   if ('theme' in input) {
     const theme = validateTheme(input.theme);
     if (!theme) return null;
@@ -261,6 +308,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!settings) return null;
     prefs.taskSettings = settings;
   }
+  if ('planSettings' in input) {
+    const settings = validatePlanSettings(input.planSettings);
+    if (!settings) return null;
+    prefs.planSettings = settings;
+  }
   if ('targetGpa' in input) {
     const targetGpa = validateTargetGpa(input.targetGpa);
     if (!targetGpa) return null;
@@ -285,6 +337,8 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   const prefs: UserPreferences = {};
   const tabs = validateNavTabs(input.navTabs);
   if (tabs) prefs.navTabs = tabs;
+  const navDefaults = validateNavDefaults(input.navDefaults);
+  if (navDefaults) prefs.navDefaults = navDefaults;
   const theme = validateTheme(input.theme);
   if (theme) prefs.theme = theme;
   const mode = validateMode(input.mode);
@@ -299,6 +353,8 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (taskOrder) prefs.taskOrder = taskOrder;
   const taskSettings = validateTaskSettings(input.taskSettings);
   if (taskSettings) prefs.taskSettings = taskSettings;
+  const planSettings = validatePlanSettings(input.planSettings);
+  if (planSettings) prefs.planSettings = planSettings;
   const targetGpa = validateTargetGpa(input.targetGpa);
   if (targetGpa) prefs.targetGpa = targetGpa;
   const attendance = validateAttendance(input.attendance);

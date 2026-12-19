@@ -8,9 +8,12 @@ import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
+import type { NavDefaults } from '@shared/navTabs';
+import type { PairToggleMode } from '@shared/secondaryNav';
 import ExploreTab from '@/components/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
+import StudyPlansPage from '@/components/study/StudyPlansPage';
 import PaperViewer from '@/components/papers/PaperViewer';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
@@ -43,7 +46,6 @@ import {
   fetchHiddenCourseCodes,
   fetchPreferences,
   updatePreferences,
-  updateNavTabs,
   hasPendingNavTabsSync,
   setPendingNavTabsSync,
   loadStudentHubTabsOwner,
@@ -61,6 +63,8 @@ import {
   loadStudentHubSchedule,
   loadLastStudentHubTab,
   loadStudentHubTabs,
+  loadNavDefaults,
+  saveNavDefaults,
   migrateLegacyDroppedCourseCodes,
   resetRoutineOverrides,
   saveDroppedCourseCodes,
@@ -146,6 +150,7 @@ export default function StudentHub({
     () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
+  const [navDefaults, setNavDefaults] = useState<NavDefaults>(loadNavDefaults);
   useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
 
   // Phone back-button rules: Home (Today) is the bottom of the
@@ -169,9 +174,12 @@ export default function StudentHub({
     if (routeState.seeded) {
       // Reload mid-stack: the stack is already shaped
       // [Today, navbar?, subpage?], so the bottom is below us.
+      // Plans pushed above Tasks (pair upper level) sits two
+      // entries above Today, like a subpage.
+      const depth = hasSubpage || routeState.pairLevel === 1 ? 2 : 1;
       bottomIdxRef.current = initialTab === 'Today' && !hasSubpage
         ? idx
-        : Math.max(0, idx - (hasSubpage ? 2 : 1));
+        : Math.max(0, idx - depth);
       return;
     }
     // Shape the stack even when arriving from another route (idx > 0)
@@ -205,7 +213,7 @@ export default function StudentHub({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
-  const selectTab = (tab: StudentHubTab) => {
+  const selectTab = (tab: StudentHubTab, pairMode?: PairToggleMode) => {
     const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
     if (tab === activeTab) {
       if (subpageOpen) navigate(-1);
@@ -216,14 +224,24 @@ export default function StudentHub({
     setActiveTab(tab);
     const idx = (window.history.state as { idx?: number } | null)?.idx
       ?? bottomIdxRef.current ?? 0;
-    const mode = tabHistoryMode(activeTab, tab);
+    // Pair toggle Tasks -> Plans pushes Plans one level above
+    // Tasks (Jim, 20 Dec 2026); Plans -> Tasks with no Tasks
+    // entry below replaces. Toggling down with Tasks below is
+    // a history pop in BottomNavBar, never reaches here.
+    const mode = pairMode === 'push' || pairMode === 'replace'
+      ? pairMode
+      : tabHistoryMode(activeTab, tab);
     if (mode === 'back') {
       const delta = homeTapDelta(idx, bottomIdxRef.current);
       if (delta < 0) navigate(delta);
       else navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
       return;
     }
-    if (subpageOpen) {
+    // Navbar tap from the pair upper level (Plans above Tasks)
+    // collapses the pair like a subpage: pop to Today first,
+    // then push the tapped tab, so back still goes Home.
+    const pairUpperOpen = routeState.pairLevel === 1 && !pairMode;
+    if ((subpageOpen || pairUpperOpen) && !pairMode) {
       // Pop the subpage and its parent first, then push the tapped
       // tab above Today (see pendingTabRef in the pop effect).
       const delta = homeTapDelta(idx, bottomIdxRef.current);
@@ -233,7 +251,16 @@ export default function StudentHub({
         return;
       }
     }
-    navigate('/', { replace: mode === 'replace', state: { activeTab: tab, seeded: true } });
+    navigate('/', {
+      replace: mode === 'replace',
+      state: {
+        activeTab: tab,
+        seeded: true,
+        // Plans pushed by the toggle is the pair upper level;
+        // Tasks is the base. Other tabs carry no pair level.
+        pairLevel: tab === 'Plans' && pairMode === 'push' ? 1 : tab === 'Tasks' ? 0 : null,
+      },
+    });
   };
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
@@ -709,7 +736,7 @@ export default function StudentHub({
   }, []);
 
   useEffect(() => {
-    if (activeTab !== 'Papers' && activeTab !== 'Tasks' && !navigationTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
+    // Fixed five slots: every main tab always exists; You opens from the profile avatar.
   }, [activeTab, navigationTabs]);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
@@ -1103,14 +1130,15 @@ export default function StudentHub({
   // one preferences row): local cache renders instantly
   // (guest/offline), the DB copy wins on sign-in, pending flags
   // retry an offline change when connection returns.
-  const syncNavTabs = (tabs: StudentHubTab[], ownerId: string) => {
+  const syncNavTabs = (tabs: StudentHubTab[], ownerId: string, defaults: NavDefaults = loadNavDefaults()) => {
     const request = navTabsSyncRef.current.then(async () => {
       if (userIdRef.current !== ownerId) return;
-      const saved = await updateNavTabs(tabs);
-      if (JSON.stringify(loadStudentHubTabs()) === JSON.stringify(tabs)) {
-        saveStudentHubTabs(saved, ownerId);
+      const saved = await updatePreferences({ navTabs: tabs as never, navDefaults: defaults });
+      if (JSON.stringify(loadStudentHubTabs()) === JSON.stringify(tabs)
+        && JSON.stringify(loadNavDefaults()) === JSON.stringify(defaults)) {
+        if (saved.navTabs) { saveStudentHubTabs(saved.navTabs, ownerId); setNavigationTabs(saved.navTabs); }
+        if (saved.navDefaults) { saveNavDefaults(saved.navDefaults); setNavDefaults(saved.navDefaults); }
         setPendingNavTabsSync(ownerId, false);
-        setNavigationTabs(saved);
       }
     });
     navTabsSyncRef.current = request.catch(() => undefined);
@@ -1183,9 +1211,17 @@ export default function StudentHub({
         if (JSON.stringify(loadStudentHubTabs()) !== JSON.stringify(localAtStart)) return;
         if (loadTheme() !== themeAtStart || loadMode() !== modeAtStart) return;
         const serverTabs = prefs?.navTabs ?? null;
+        if (prefs?.navDefaults) {
+          saveNavDefaults(prefs.navDefaults);
+          setNavDefaults(prefs.navDefaults);
+        }
         if (serverTabs) {
           saveStudentHubTabs(serverTabs, ownerId);
           setNavigationTabs(serverTabs);
+          if (!prefs?.navDefaults) {
+            setPendingNavTabsSync(ownerId, true);
+            await syncNavTabs(serverTabs, ownerId, loadNavDefaults());
+          }
         } else if (loadStudentHubTabsOwner() === null || loadStudentHubTabsOwner() === ownerId) {
           // First save for this account: migrate the local choice up.
           setPendingNavTabsSync(ownerId, true);
@@ -1193,7 +1229,7 @@ export default function StudentHub({
         } else {
           // Local cache belongs to another account on this device and
           // this account has none saved: start from the default set.
-          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'You'], ownerId);
+          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Explore'], ownerId);
           setNavigationTabs(defaults);
           setPendingNavTabsSync(ownerId, true);
           await syncNavTabs(defaults, ownerId);
@@ -1256,15 +1292,17 @@ export default function StudentHub({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
 
-  const updateNavigationTabs = (tabs: StudentHubTab[]) => {
+  const updateNavigationTabs = (tabs: StudentHubTab[], defaults: NavDefaults = navDefaults) => {
     try {
       const savedTabs = saveStudentHubTabs(tabs, user?.id ?? null);
+      const savedDefaults = saveNavDefaults(defaults);
       setNavigationTabs(savedTabs);
+      setNavDefaults(savedDefaults);
       setNavigationError('');
-      if (!savedTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
+      if (!savedTabs.includes(activeTab) && activeTab !== 'You' && activeTab !== 'Plans') { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
       if (user) {
         setPendingNavTabsSync(user.id, true);
-        void syncNavTabs(savedTabs, user.id).catch(() => {
+        void syncNavTabs(savedTabs, user.id, savedDefaults).catch(() => {
           setNavigationError('Tabs are saved on this device and will sync when you are back online.');
         });
       }
@@ -1345,6 +1383,8 @@ export default function StudentHub({
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
+      {/* Top-right trio lives on Home only (TodayTab header); other
+          pages keep their original headers (Jim, 20 Dec 2026). */}
       {activeTab === 'Today' && (
         <TodayTab
           greeting={greeting}
@@ -1384,9 +1424,12 @@ export default function StudentHub({
           }}
           onOpenPapersPage={() => { setOpenPaperCourse(null); selectTab('Papers'); }}
           paperCount={papers.length}
-          showPapersCard={!navigationTabs.includes('Papers')}
+          showPapersCard={false}
           onOpenTimetable={() => selectTab('Timetable')}
           onOpenTasks={() => selectTab('Tasks')}
+          userId={user?.id ?? null}
+          onOpenPlans={() => selectTab('Plans')}
+          onOpenProfile={() => selectTab('You')}
           tasks={visibleTasks}
           onToggleTask={(task) => void toggleTask(task)}
           isGuest={!user}
@@ -1417,6 +1460,7 @@ export default function StudentHub({
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           courses={visibleSchedule.courses}
           onToggleDeadline={(task) => void toggleTask(task)}
+          userId={user?.id ?? null}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
         />
@@ -1520,7 +1564,8 @@ export default function StudentHub({
           }}
         />
       )}
-      {activeTab === 'Explore' && <ExploreTab onOpenTasks={() => selectTab('Tasks')} />}
+      {activeTab === 'Plans' && <StudyPlansPage user={user} />}
+      {activeTab === 'Explore' && <ExploreTab />}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab
@@ -1543,6 +1588,7 @@ export default function StudentHub({
           onUnhideCourse={(courseCode) => changeHiddenCourse(courseCode, false)}
           onAddCourse={() => { selectTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
           navigationTabs={navigationTabs}
+          navDefaults={navDefaults}
           navigationError={navigationError}
           onNavigationTabsChange={updateNavigationTabs}
           programOptions={
@@ -1608,7 +1654,7 @@ export default function StudentHub({
         <BottomNavBar
           activeTab={activeTab}
           visibleTabs={navigationTabs}
-          userName={user?.name}
+          navDefaults={navDefaults}
           onTabSelect={selectTab}
         />
       )}

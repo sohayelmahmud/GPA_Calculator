@@ -11,7 +11,8 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
-import { normalizeNavTabs, validateNavTabs } from '@shared/navTabs';
+import { normalizeNavTabs, resolveNavDefaults, validateNavDefaults, validateNavTabs, type NavDefaults } from '@shared/navTabs';
+export type { NavDefaults } from '@shared/navTabs';
 import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
 export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
@@ -34,7 +35,8 @@ const ONBOARDING_SEEN_KEY = 'studenthub_onboarding_seen_v1';
 const ONBOARDING_OWNER_KEY = 'studenthub_onboarding_owner_v1';
 const PREF_PENDING_SYNC_KEY = 'studenthub_preferences_pending_sync_v1';
 export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
-const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'You'];
+const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore'];
+const NAV_DEFAULTS_KEY = 'studenthub_nav_defaults_v1';
 
 export function loadStudentHubTabs(): StudentHubTab[] {
   try {
@@ -42,12 +44,24 @@ export function loadStudentHubTabs(): StudentHubTab[] {
     if (!raw) return DEFAULT_TAB_BAR;
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return DEFAULT_TAB_BAR;
-    const middle = [...new Set(parsed.filter(isStudentHubTab))].filter((tab) => tab !== 'Today' && tab !== 'You');
-    return ['Today', ...middle, 'You'];
+    return normalizeNavTabs(parsed.filter(isStudentHubTab)) as StudentHubTab[];
   } catch (error) {
     console.error('Unable to load customized navigation tabs:', error);
     return DEFAULT_TAB_BAR;
   }
+}
+
+export function loadNavDefaults(): NavDefaults {
+  try {
+    const raw = localStorage.getItem(NAV_DEFAULTS_KEY);
+    return resolveNavDefaults(raw ? validateNavDefaults(JSON.parse(raw)) : null);
+  } catch { return resolveNavDefaults(null); }
+}
+
+export function saveNavDefaults(defaults: NavDefaults): NavDefaults {
+  const resolved = resolveNavDefaults(defaults);
+  try { localStorage.setItem(NAV_DEFAULTS_KEY, JSON.stringify(resolved)); } catch { /* storage unavailable */ }
+  return resolved;
 }
 
 export function loadLastStudentHubTab(): StudentHubTab | null {

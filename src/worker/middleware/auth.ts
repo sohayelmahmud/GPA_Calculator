@@ -82,6 +82,19 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
     if (method === 'GET' && path === '/api/studenthub/cr/deadlines') return has('cr:deadlines:write');
     if (method === 'GET' && path === '/api/studenthub/exams') return has('exams:read', 'cr:exams:write');
     if (method === 'GET' && path === '/api/data') return has('gpa:read');
+    // Attendance + Target GPA preference keys ride the GPA scope
+    // (Jim, 20 Dec 2026). Only the MCP tools dispatch here and they
+    // only read/write those two keys — theme/navbar stay unexposed.
+    if (path === '/api/user/preferences') {
+        return method === 'GET' ? has('gpa:read', 'gpa:write')
+            : method === 'PUT' && has('gpa:write');
+    }
+    // Study Plans: own MCP option. Write tools list first, so GET
+    // accepts either scope; the tools themselves gate read vs write.
+    if (path === '/api/studenthub/study-plans') return method === 'GET' && has('plans:read', 'plans:write');
+    if (/^\/api\/studenthub\/study-plans\/[^/]+$/.test(path)) {
+        return (method === 'PUT' || method === 'DELETE') && has('plans:write');
+    }
     // GPA writes: only semester/course/mark CRUD. Grade scale,
     // previous semesters, guest sync stay unreachable by token.
     if (/^\/api\/(semesters|courses|marks)(\/[^/]+)?$/.test(path)) {

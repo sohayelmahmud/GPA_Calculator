@@ -138,6 +138,9 @@ export default function App() {
           </GpaPage>
         }
       />
+      {/* Plans is a major navbar page now (Jim, 20 Dec 2026);
+          the old route lands on that tab. */}
+      <Route path="/study-plans" element={<Navigate to="/" replace state={{ activeTab: 'Plans' }} />} />
       <Route
         path="/profile"
         element={
