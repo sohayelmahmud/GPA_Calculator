@@ -7,6 +7,7 @@ import {
 } from '@shared/studyPlan';
 import { Card, Icon } from '@/components/shared';
 import BottomSheet from '@/components/shared/BottomSheet';
+import MiniCalendar from '@/components/shared/MiniCalendar';
 import RightDrawer from '@/components/shared/RightDrawer';
 import { usePlanSettings } from './planSettings';
 import { confirmDialog } from '@/components/shared/ConfirmDialog';
@@ -96,7 +97,10 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
   const [taskTags, setTaskTags] = useState<PlanTag[]>([]);
   const [tagError, setTagError] = useState('');
-  const [openPanel, setOpenPanel] = useState<'tag' | 'course' | null>(null);
+  const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | null>(null);
+  // Focus always stays in the input; picker taps never steal
+  // it, keyboard stays open (Jim, 20 Dec 2026).
+  const keepFocus = (e: React.PointerEvent) => e.preventDefault();
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
@@ -644,10 +648,10 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                     onClick={() => setDraft({ ...draft, courseCode: '' })}
                     className="rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-bold text-white" style={{ minHeight: 0 }}>{draft.courseCode} ×</button>
                 )}
-                <button type="button" aria-expanded={openPanel === 'tag'}
+                <button type="button" aria-expanded={openPanel === 'tag'} onPointerDown={keepFocus}
                   onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
                   className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ tag</button>
-                <button type="button" aria-expanded={openPanel === 'course'}
+                <button type="button" aria-expanded={openPanel === 'course'} onPointerDown={keepFocus}
                   onClick={() => setOpenPanel(openPanel === 'course' ? null : 'course')}
                   className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
               </div>
@@ -656,8 +660,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 {/* Own backdrop: outside tap closes only the
                     picker, never the whole form (Jim, 20 Dec
                     2026). Same layering as the Tasks pickers. */}
-                <div className="fixed inset-0 z-50" onClick={() => setOpenPanel(null)} />
-                <div className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div onPointerDown={keepFocus} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
                   <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Plan settings.</span>}
@@ -679,8 +683,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 {/* Own backdrop: outside tap closes only the
                     picker, never the whole form (Jim, 20 Dec
                     2026). Same layering as the Tasks pickers. */}
-                <div className="fixed inset-0 z-50" onClick={() => setOpenPanel(null)} />
-                <div className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
+                <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                <div onPointerDown={keepFocus} className="picker-overlay absolute left-0 top-full z-[60] mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
                   {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                   {courses.map((course) => (
                     <button key={course.code} type="button"
@@ -700,11 +704,30 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 </button>
               )}
             </div>
-            <div>
-              <label htmlFor="plan-target" className="mb-1 block text-xs font-bold text-[#475467]">Target / exam date (optional)</label>
-              <input id="plan-target" type="date" value={draft.targetDate}
-                onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
-                className="w-[58%] min-w-[170px] rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            <div className="relative">
+              <span className="mb-1 block text-xs font-bold text-[#475467]">Target / exam date (optional)</span>
+              {/* Our own calendar popup, same as the Task form —
+                  not the phone's native picker (Jim, 20 Dec 2026). */}
+              <button type="button" onPointerDown={keepFocus}
+                onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
+                className="w-[58%] min-w-[170px] rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-left text-sm text-[#1d2939]" style={{ minHeight: 0 }}>
+                {draft.targetDate ? dateLabel(draft.targetDate) : 'No target date'}
+              </button>
+              {openPanel === 'date' && (
+                <>
+                  <div className="fixed inset-0 z-50" onPointerDown={keepFocus} onClick={() => setOpenPanel(null)} />
+                  <div className="picker-overlay absolute left-0 top-full z-[60] mt-2 w-full rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+                    <MiniCalendar value={draft.targetDate}
+                      onPick={(d) => { setDraft({ ...draft, targetDate: d }); setOpenPanel(null); }} />
+                    <div className="mt-2 flex items-center justify-between" onPointerDown={keepFocus}>
+                      <button type="button" onClick={() => { setDraft({ ...draft, targetDate: '' }); setOpenPanel(null); }}
+                        className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>No date</button>
+                      <button type="button" onClick={() => setOpenPanel(null)}
+                        className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Done</button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
             <div>
               <label htmlFor="plan-topics" className="mb-1 block text-xs font-bold text-[#475467]">
