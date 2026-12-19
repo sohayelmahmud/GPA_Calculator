@@ -5,9 +5,7 @@ export const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}
 
 /** Our own month calendar (Jim, 20 Dec 2026): one component for
  *  the Task form and the Plan form — never the phone's native
- *  date picker. Pointer-down is prevented so picking a day
- *  never steals focus from the form's input / closes the
- *  keyboard. */
+ *  date picker. */
 export default function MiniCalendar({ value, onPick }: {
   value: string;
   onPick: (date: string) => void;
@@ -28,7 +26,7 @@ export default function MiniCalendar({ value, onPick }: {
   }, [month]);
   const today = dateStr(new Date());
   return (
-    <div onPointerDown={(e) => e.preventDefault()}>
+    <div>
       <div className="flex items-center justify-between">
         <button type="button" aria-label="Previous month"
           onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
