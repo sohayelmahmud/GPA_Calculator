@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
-import { destinationForTab, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
+import { destinationForTab, secondaryForDestination, slotDestination, toggleReplacesHistory } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
@@ -323,4 +323,32 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(css, /html\[data-theme="glass"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(255, 255, 255, 0\.55\); \}/);
   assert.match(css, /html\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.16\); \}/);
   assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.22\); \}/);
+});
+
+test('pair toggle replaces history entry, normal nav still pushes', () => {
+  // GPA <-> Target and Tasks <-> Plans share one history entry:
+  // back leaves the pair instead of walking every toggle.
+  assert.equal(toggleReplacesHistory('gpa', 'target'), true);
+  assert.equal(toggleReplacesHistory('target', 'gpa'), true);
+  assert.equal(toggleReplacesHistory('tasks', 'plans'), true);
+  assert.equal(toggleReplacesHistory('plans', 'tasks'), true);
+  // Unpaired toggles and normal navbar taps keep pushing.
+  assert.equal(toggleReplacesHistory('attendance', 'gpa'), false);
+  assert.equal(toggleReplacesHistory('explore', 'settings'), false);
+  assert.equal(toggleReplacesHistory('explore', 'gpa'), false);
+  assert.equal(toggleReplacesHistory('home', 'tasks'), false);
+  assert.equal(toggleReplacesHistory('gpa', 'gpa'), false);
+  // Wiring: only the toggle circle passes viaToggle, route uses
+  // replace, tab select receives the replace flag.
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(nav, /const replace = viaToggle && toggleReplacesHistory\(current, destination\);/);
+  assert.match(nav, /navigate\(action\.path, \{ replace, state:/);
+  assert.match(nav, /onTabSelect\(action\.tab as StudentHubTab, replace\);/);
+  assert.match(nav, /go\(secondary\.destination, true\)/);
+  assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.match(hub, /const selectTab = \(tab: StudentHubTab, forceReplace = false\)/);
+  assert.match(hub, /const mode = forceReplace \? 'replace' : tabHistoryMode\(activeTab, tab\);/);
+  // Normal navbar tap from a subpage still pops the subpage first.
+  assert.match(hub, /if \(subpageOpen && !forceReplace\)/);
 });

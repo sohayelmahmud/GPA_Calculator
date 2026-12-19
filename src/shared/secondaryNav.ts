@@ -100,6 +100,24 @@ export function secondaryForDestination(
   }
 }
 
+/**
+ * Pair toggles replace the current history entry instead of
+ * pushing each toggle (Jim, 20 Dec 2026): GPA <-> Target GPA and
+ * Tasks <-> Plans share one entry, so back from either lands on
+ * the page before the pair, never walks every toggle. Normal
+ * navbar taps and unpaired toggles (Attendance -> GPA, Explore ->
+ * Settings) keep pushing as before.
+ */
+export function toggleReplacesHistory(
+  current: NavDestination,
+  destination: NavDestination,
+): boolean {
+  return (current === 'gpa' && destination === 'target')
+    || (current === 'target' && destination === 'gpa')
+    || (current === 'tasks' && destination === 'plans')
+    || (current === 'plans' && destination === 'tasks');
+}
+
 export function destinationForPath(pathname: string): NavDestination | null {
   switch (pathname) {
     case '/study-plans': return 'plans';

@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Pair toggle back stack: replace, not push (branch `study-plan`, not deployed)
+
+- Problem (Jim): GPA <-> Target toggle pushed a history entry every tap, so phone back walked every toggle instead of leaving the pair.
+- Fix: `toggleReplacesHistory(current, destination)` in `secondaryNav.ts` — true only for GPA <-> Target GPA and Tasks <-> Plans. BottomNavBar toggle circle passes it through: route destinations navigate with `replace`, tab destinations call `onTabSelect(tab, replace)` and StudentHub `selectTab` forces replace mode (Tasks/Plans already replaced as navbar pages; now explicit). Back from Target/GPA lands on the page before the pair; back from Plans/Tasks lands Home. Normal navbar taps and unpaired toggles (Attendance -> GPA, Explore -> Settings) still push unchanged.
+- Shell cache v18 → v19. Tests 288/288 (pair-replace unit + source guards, Tasks/Plans tabHistoryMode replace assertions), build pass.
+
 ## 20 Dec 2026 — Curved toggle title removed (branch `study-plan`, not deployed)
 
 - Jim: remove the round text in the toggle circle, it looks odd.

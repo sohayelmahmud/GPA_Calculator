@@ -209,7 +209,7 @@ export default function StudentHub({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
-  const selectTab = (tab: StudentHubTab) => {
+  const selectTab = (tab: StudentHubTab, forceReplace = false) => {
     const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
     if (tab === activeTab) {
       if (subpageOpen) navigate(-1);
@@ -220,14 +220,16 @@ export default function StudentHub({
     setActiveTab(tab);
     const idx = (window.history.state as { idx?: number } | null)?.idx
       ?? bottomIdxRef.current ?? 0;
-    const mode = tabHistoryMode(activeTab, tab);
+    // Pair toggle (Tasks <-> Plans) replaces its entry explicitly,
+    // even though navbar-page switches already replace.
+    const mode = forceReplace ? 'replace' : tabHistoryMode(activeTab, tab);
     if (mode === 'back') {
       const delta = homeTapDelta(idx, bottomIdxRef.current);
       if (delta < 0) navigate(delta);
       else navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
       return;
     }
-    if (subpageOpen) {
+    if (subpageOpen && !forceReplace) {
       // Pop the subpage and its parent first, then push the tapped
       // tab above Today (see pendingTabRef in the pop effect).
       const delta = homeTapDelta(idx, bottomIdxRef.current);

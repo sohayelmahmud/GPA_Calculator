@@ -11,6 +11,7 @@ import {
   destinationMeta,
   secondaryForDestination,
   slotDestination,
+  toggleReplacesHistory,
   type NavDestination,
 } from '@shared/secondaryNav';
 
@@ -28,7 +29,7 @@ export default function BottomNavBar({
   visibleTabs?: StudentHubTab[];
   navDefaults?: NavDefaults;
   userName?: string | null;
-  onTabSelect: (tab: StudentHubTab) => void;
+  onTabSelect: (tab: StudentHubTab, replace?: boolean) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -58,14 +59,18 @@ export default function BottomNavBar({
     if (selectedIndex >= 0) setSliderIndex(selectedIndex);
   }, [selectedIndex]);
 
-  const go = (destination: NavDestination) => {
+  // Pair toggles (GPA <-> Target, Tasks <-> Plans) replace the
+  // current history entry; normal navbar taps push as before
+  // (Jim, 20 Dec 2026).
+  const go = (destination: NavDestination, viaToggle = false) => {
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
+    const replace = viaToggle && toggleReplacesHistory(current, destination);
     if (action.kind === 'route') {
-      if (location.pathname !== action.path) navigate(action.path, { state: { activeTab: 'Explore' } });
+      if (location.pathname !== action.path) navigate(action.path, { replace, state: { activeTab: 'Explore' } });
       return;
     }
-    onTabSelect(action.tab as StudentHubTab);
+    onTabSelect(action.tab as StudentHubTab, replace);
   };
 
   // Toggle circle page change spreads circularly from the button,
@@ -76,7 +81,7 @@ export default function BottomNavBar({
     if (secondary.action.kind === 'coming-soon') { go(secondary.destination); return; }
     const rect = event.currentTarget.getBoundingClientRect();
     circularSpread(
-      () => flushSync(() => go(secondary.destination)),
+      () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
     );
   };
