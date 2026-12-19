@@ -130,26 +130,10 @@ export default function BottomNavBar({
           title={secondary.label}
           className="app-bottom-nav relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 text-[#667085] shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md transition-transform active:scale-95"
         >
-          <span className="-translate-y-[7px]">
-            <Icon name={secondary.icon} className="h-[23px] w-[23px]" strokeWidth={2} />
-          </span>
-          {/* Curved destination title along the bottom arc (Jim,
-              20 Dec 2026); long titles shrink + tighten spacing. */}
-          <svg aria-hidden viewBox="0 0 58 58" className="pointer-events-none absolute inset-0 h-full w-full">
-            <defs>
-              <path id="toggle-title-arc" d="M8.5 35.5A21.5 21.5 0 0 0 49.5 35.5" fill="none" />
-            </defs>
-            <text
-              fill="currentColor"
-              fontSize={secondary.label.length > 9 ? 5.6 : secondary.label.length > 7 ? 6.1 : secondary.label.length > 5 ? 6.7 : 7.4}
-              fontWeight={800}
-              letterSpacing={secondary.label.length > 9 ? '0.01em' : secondary.label.length > 7 ? '0.04em' : '0.14em'}
-            >
-              <textPath href="#toggle-title-arc" startOffset="50%" textAnchor="middle">
-                {secondary.label.toUpperCase()}
-              </textPath>
-            </text>
-          </svg>
+          {/* Curved round title removed (Jim, 20 Dec 2026: looks
+              odd) — icon centred, destination kept in aria-label
+              + title above. */}
+          <Icon name={secondary.icon} className="h-[23px] w-[23px]" strokeWidth={2} />
         </button>
       </nav>
     </>

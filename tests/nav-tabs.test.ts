@@ -275,10 +275,12 @@ test('plan icon: exact clipboard-pencil SVG, used by Plans nav/toggle and Plan s
   assert.match(plansPage, /<Icon name="plan" className="h-5 w-5 text-\[#16336d\]" \/> Plan settings/);
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
   assert.match(nav, /h-\[58px\] w-\[58px\] shrink-0/);
-  assert.match(nav, /-translate-y-\[7px\]/);
-  assert.match(nav, /<textPath href="#toggle-title-arc" startOffset="50%" textAnchor="middle">/);
-  assert.match(nav, /secondary\.label\.toUpperCase\(\)/);
-  assert.match(nav, /secondary\.label\.length > 9 \? 5\.6/);
+  // Curved round title removed (Jim: looks odd) — icon centred in
+  // the round circle, destination kept as aria-label + title.
+  assert.doesNotMatch(nav, /textPath|toggle-title-arc|-translate-y-\[7px\]/);
+  assert.match(nav, /aria-label=\{`Switch to \$\{secondary\.label\}`\}/);
+  assert.match(nav, /title=\{secondary\.label\}/);
+  assert.match(nav, /items-center justify-center rounded-full/);
 });
 
 test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {

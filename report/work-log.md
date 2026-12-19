@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Curved toggle title removed (branch `study-plan`, not deployed)
+
+- Jim: remove the round text in the toggle circle, it looks odd.
+- Fix: curved destination title (`textPath` bottom arc) and the icon's 7px upward shift removed from `BottomNavBar.tsx`; icon now centred in the round 58×58 circle. Destination name kept for accessibility/hover via `aria-label="Switch to …"` + `title`. No other nav values changed.
+- Shell cache v17 → v18. Guard test updated (no textPath/arc/translate, aria + title present). Tests/build pass; screenshot toggle circle light/dark (harness).
+
 ## 20 Dec 2026 — Navbar slider re-added only (branch `study-plan`, not deployed)
 
 - Jim: navbar values stay exactly as main, but the slider from the first floating-pill commit was good — re-add only that one.
