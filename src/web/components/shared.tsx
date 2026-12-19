@@ -90,17 +90,8 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       return <svg {...common}><circle cx="8" cy="15" r="4.5" /><path d="m11.2 11.8 8.3-8.3M17 6l2.5 2.5M14 9l2 2" /></svg>;
     case 'target':
       return (
-        <svg {...common} strokeWidth={2.3}>
-          <path d="M14.2 5.2A8.5 8.5 0 1 0 19 13.8" />
-          <path d="M13.2 9.3A5 5 0 1 0 15.2 12" />
-          <circle cx="10.5" cy="13.5" r="2.2" strokeWidth={2.2} />
-          <path d="M12 12l4.8-4.8" strokeWidth={2.6} />
-          <path
-            d="M15 4l5-3.2.7 3.8 2.8.8-3.7 3.8h-4V4Z M17.2 4.8l1.4-1.4.5 2.6 1.9.4-2 2h-1.8V4.8Z"
-            fill="currentColor"
-            fillRule="evenodd"
-            stroke="none"
-          />
+        <svg className={className} viewBox="0 0 16 16" fill="currentColor" aria-hidden={true}>
+          <path fillRule="evenodd" clipRule="evenodd" d="M13.293 0c.39 0 .707.317.707.707V2h1.293a.707.707 0 0 1 .5 1.207l-1.46 1.46A1.14 1.14 0 0 1 13.53 5h-1.47L8.53 8.53a.75.75 0 0 1-1.06-1.06L11 3.94V2.47c0-.301.12-.59.333-.804l1.46-1.46a.7.7 0 0 1 .5-.207M2.5 8a5.5 5.5 0 0 1 6.598-5.39a.75.75 0 0 0 .298-1.47A7 7 0 1 0 14.86 6.6a.75.75 0 0 0-1.47.299q.109.533.11 1.101a5.5 5.5 0 1 1-11 0m5.364-2.496a.75.75 0 0 0-.08-1.498A4 4 0 1 0 11.988 8.3a.75.75 0 0 0-1.496-.111a2.5 2.5 0 1 1-2.63-2.686" />
         </svg>
       );
     case 'plus':
@@ -113,13 +104,13 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       return <svg {...common}><path d="M6 3h9l4 4v14H6Z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></svg>;
     case 'plan':
       return (
-        <svg {...common} strokeWidth={1.95}>
-          <path d="M16.2 4.6h1.6a2 2 0 0 1 2 2v.6M19.8 9.4v10.1a2 2 0 0 1-2 2h-5M7.8 21.5H5.8a2 2 0 0 1-2-2V6.6a2 2 0 0 1 2-2h2.4" />
-          <path d="M8.4 7V4.9a1.5 1.5 0 0 1 1.5-1.5h4.2a1.5 1.5 0 0 1 1.5 1.5V7Z" />
-          <path d="m6.2 10.4 1.3 1.3 2.2-2.6M6.2 15.3l1.3 1.3 2.2-2.6" />
-          <path d="M11.2 9.8h2.8" />
-          <path d="m9 20.6.9-3 9.4-12.8 1.8 1.6-9.4 12.8Z" />
-          <path d="m9.9 17.6 1.8 1.6M17.7 6.8l1.8 1.6" />
+        <svg {...common} strokeWidth={2}>
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5" />
+          <path d="M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z" />
+          <path d="M19 7v4" />
+          <path d="m9 12 1.5 1.5L13 11" />
+          <path d="m9 16 1.5 1.5L13 15" />
+          <path d="m18.5 13.5 2.5 2.5-5.5 5.5H13v-2.5l5.5-5.5z" />
         </svg>
       );
     case 'sparkles':

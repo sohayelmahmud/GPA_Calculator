@@ -1,5 +1,10 @@
 # Work log — everything
 
+## 20 Dec 2026 — Exact Plan + Target SVGs from Jim (branch `study-plan`, not deployed)
+
+- Jim: use these exact SVGs, no new hand-made icons. Plan icon replaced with his exact clipboard-pencil paths (`viewBox 0 0 24 24`, stroke `currentColor`, width 2); Target icon replaced with his exact `target-dart` path (`viewBox 0 0 16 16`, fill `currentColor`, evenodd). Shared `Icon` component now renders the target as a fill icon with its own viewBox; paths unchanged.
+- Same icon names, so both land everywhere already used (Plans nav/toggle/settings, Explore Target card, Target page, GPA toggle). Shell cache v14 → v15. Guard tests updated to assert the exact paths.
+
 ## 20 Dec 2026 — Plan icon pencil clipboard + curved toggle title (branch `study-plan`, not deployed)
 
 - Jim chose the pencil-clipboard image for Plans over the bold checklist (too Tasks-like). Hand-authored simplified SVG in the shared icon set (`shared.tsx`, `plan`): clipboard with clip, two checks + line (not three), thick diagonal pencil with tip and eraser bands, board edges broken where the pencil crosses, `viewBox 0 0 24 24`, stroke `currentColor`, 1.95 lines for small-size clarity. No raster copied.

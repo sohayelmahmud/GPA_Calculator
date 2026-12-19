@@ -224,22 +224,22 @@ test('toggle circle page change reuses dark circular spread, reduced-motion fall
   assert.match(nav, /onClick=\{goSecondary\}/);
 });
 
-test('target icon: broken rings + NE arrow, used by Explore card and GPA toggle', () => {
+test('target icon: exact target-dart SVG, used by Explore card and GPA toggle', () => {
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
   const explore = readFileSync(new URL('../src/web/components/explore/ExploreTab.tsx', import.meta.url), 'utf8');
-  assert.match(shared, /case 'target':[\s\S]*M14\.2 5\.2A8\.5 8\.5 0 1 0 19 13\.8/);
-  assert.match(shared, /M13\.2 9\.3A5 5 0 1 0 15\.2 12/);
-  assert.match(shared, /M12 12l4\.8-4\.8/);
+  assert.match(shared, /case 'target':[\s\S]*viewBox=\"0 0 16 16\" fill=\"currentColor\"/);
+  assert.match(shared, /fillRule=\"evenodd\" clipRule=\"evenodd\" d=\"M13\.293 0c\.39 0 \.707\.317\.707\.707V2h1\.293/);
+  assert.match(shared, /2\.5 2\.5 0 1 1-2\.63-2\.686/);
   assert.match(explore, /<Icon name="target" \/>/);
   assert.equal(secondaryForDestination('gpa').icon, 'target');
 });
 
-test('plan icon: pencil clipboard, used by Plans nav/toggle and Plan settings', () => {
+test('plan icon: exact clipboard-pencil SVG, used by Plans nav/toggle and Plan settings', () => {
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
   const plansPage = readFileSync(new URL('../src/web/components/study/StudyPlansPage.tsx', import.meta.url), 'utf8');
-  assert.match(shared, /case 'plan':[\s\S]*M8\.4 7V4\.9a1\.5 1\.5 0 0 1 1\.5-1\.5/);
-  assert.match(shared, /m6\.2 10\.4 1\.3 1\.3 2\.2-2\.6M6\.2 15\.3l1\.3 1\.3 2\.2-2\.6/);
-  assert.match(shared, /m9 20\.6\.9-3 9\.4-12\.8 1\.8 1\.6-9\.4 12\.8Z/);
+  assert.match(shared, /case 'plan':[\s\S]*strokeWidth=\{2\}[\s\S]*M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5/);
+  assert.match(shared, /m9 12 1\.5 1\.5L13 11[\s\S]*m9 16 1\.5 1\.5L13 15/);
+  assert.match(shared, /m18\.5 13\.5 2\.5 2\.5-5\.5 5\.5H13v-2\.5l5\.5-5\.5z/);
   assert.equal(secondaryForDestination('tasks').icon, 'plan');
   assert.match(plansPage, /<Icon name="plan" className="h-5 w-5 text-\[#16336d\]" \/> Plan settings/);
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
