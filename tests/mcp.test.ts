@@ -9,6 +9,7 @@ import { examRoutes } from '../src/worker/routes/exams.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { routineRoutes } from '../src/worker/routes/routines.ts';
 import { paperRoutes } from '../src/worker/routes/papers.ts';
+import { studyPlanRoutes } from '../src/worker/routes/studyPlans.ts';
 import { mcpRoutes, setMcpDispatcher } from '../src/worker/routes/mcp.ts';
 import { hashMcpToken } from '../src/worker/mcpTokens.ts';
 import { parseMcpScopes, MCP_SCOPE_IDS } from '../src/shared/mcpScopes.ts';
@@ -75,6 +76,9 @@ function fakeDb() {
     hiddenCourses: [] as any[],
     overrides: [] as any[],
     nextTaskId: 100,
+    preferences: [] as any[],
+    studyPlans: [] as any[],
+    studyPlanItems: [] as any[],
     activity: [] as any[],
   };
   const stmt = (sql: string, args: any[] = []): any => ({
@@ -123,6 +127,10 @@ function fakeDb() {
       if (sql.includes('COUNT(*) as cnt FROM marks')) return { cnt: state.marks.filter((r) => r.course_id === args[0] && r.user_id === args[1]).length };
       if (sql.includes('FROM courses WHERE id')) return state.courses.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
       if (sql.includes('FROM marks WHERE id')) return state.marks.find((r) => r.id === args[0] && r.user_id === args[1]) ?? null;
+      if (sql.includes('FROM user_preferences')) return state.preferences.find((r) => r.user_id === args[0]) ?? null;
+      if (sql.includes('FROM user_nav_tabs')) return null;
+      if (sql.includes('SELECT user_id, created_at FROM study_plans')) return state.studyPlans.find((r) => r.id === args[0]) ?? null;
+      if (sql.includes('COUNT(*) AS n FROM study_plans')) return { n: state.studyPlans.filter((r) => r.user_id === args[0]).length };
       return null;
     },
     all: async () => {
@@ -220,6 +228,8 @@ function fakeDb() {
       if (sql.includes('FROM marks')) return { results: state.marks.filter((r) => r.user_id === args[0]) };
       if (sql.includes('FROM grade_scale')) return { results: state.gradeScale.filter((r) => r.user_id === args[0]) };
       if (sql.includes('FROM previous_semesters')) return { results: state.previousSemesters.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM study_plans')) return { results: state.studyPlans.filter((r) => r.user_id === args[0]) };
+      if (sql.includes('FROM study_plan_items')) return { results: state.studyPlanItems.filter((r) => args.includes(r.plan_id)) };
       return { results: [] };
     },
     run: async () => {
@@ -356,6 +366,24 @@ function fakeDb() {
       } else if (sql.startsWith('UPDATE marks SET')) {
         const row = state.marks.find((x) => x.id === args[3] && x.user_id === args[4]);
         if (row) { row.label = args[0]; row.obtained = args[1]; row.max = args[2]; } else changes = 0;
+      } else if (sql.startsWith('INSERT INTO user_preferences')) {
+        const row = state.preferences.find((r) => r.user_id === args[0]);
+        if (row) { row.prefs_json = args[1]; row.updated_at = args[2]; }
+        else state.preferences.push({ user_id: args[0], prefs_json: args[1], updated_at: args[2] });
+      } else if (sql.startsWith('INSERT INTO study_plans')) {
+        const row = { id: args[0], user_id: args[1], name: args[2], target_date: args[3], course_code: args[4], topics_per_day: args[5], rest_days_json: args[6], revision_buffer_days: args[7], tags_json: args[8], archived: args[9], created_at: args[10], updated_at: args[11] };
+        const existing = state.studyPlans.findIndex((r) => r.id === row.id);
+        if (existing >= 0) state.studyPlans[existing] = { ...state.studyPlans[existing], ...row, created_at: state.studyPlans[existing].created_at };
+        else state.studyPlans.push(row);
+      } else if (sql.startsWith('DELETE FROM study_plan_items')) {
+        if (sql.includes('SELECT id FROM study_plans')) {
+          const owned = state.studyPlans.some((r) => r.id === args[0] && r.user_id === args[1]);
+          if (owned) state.studyPlanItems = state.studyPlanItems.filter((r) => r.plan_id !== args[0]);
+        } else state.studyPlanItems = state.studyPlanItems.filter((r) => r.plan_id !== args[0]);
+      } else if (sql.startsWith('INSERT INTO study_plan_items')) {
+        state.studyPlanItems.push({ id: args[0], plan_id: args[1], title: args[2], sort_order: args[3], scheduled_date: args[4], done: args[5], done_at: args[6] });
+      } else if (sql.startsWith('DELETE FROM study_plans')) {
+        state.studyPlans = state.studyPlans.filter((r) => !(r.id === args[0] && r.user_id === args[1]));
       } else if (sql.startsWith('DELETE FROM marks')) {
         const before = state.marks.length;
         state.marks = state.marks.filter((x) => !(x.id === args[0] && x.user_id === args[1]));
@@ -387,6 +415,7 @@ function makeApp() {
   app.route('/', paperRoutes);
   app.route('/', academicRoutes);
   app.route('/', routineRoutes);
+  app.route('/', studyPlanRoutes);
   app.route('/', mcpRoutes);
   setMcpDispatcher((request, env) => app.request(request, undefined, env));
   return app;
@@ -576,7 +605,7 @@ test('unknown tool and bad expiry are rejected', async () => {
 
 // ─── Full tool coverage: every tool, every area ───
 
-const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:read', 'exams:read', 'gpa:read', 'papers:read'];
+const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:read', 'exams:read', 'gpa:read', 'papers:read', 'plans:read'];
 const ALL_TOOLS = [
   'get_profile', 'get_schedule', 'list_deadlines', 'list_tasks',
   'create_task', 'update_task', 'delete_task', 'mark_task_done',
@@ -585,6 +614,10 @@ const ALL_TOOLS = [
   'create_semester', 'update_semester', 'delete_semester',
   'create_course', 'update_course', 'delete_course',
   'create_mark', 'update_mark', 'delete_mark',
+  'get_attendance', 'update_attendance', 'set_attendance_target',
+  'get_target_gpa', 'set_target_gpa',
+  'list_study_plans', 'get_study_plan', 'create_study_plan', 'update_study_plan',
+  'tick_study_plan_topic', 'rebalance_study_plan', 'archive_study_plan', 'delete_study_plan',
   'list_papers',
   'cr_list_deadlines', 'cr_create_deadline', 'cr_update_deadline', 'cr_delete_deadline',
   'cr_list_makeup', 'cr_create_makeup', 'cr_update_makeup', 'cr_delete_makeup',
@@ -1308,4 +1341,75 @@ test('activity log: success, denied and unknown calls recorded, own token only',
     headers: { Cookie: 'session_id=sess-cr1' },
   }, env(db));
   assert.equal(other.status, 404);
+});
+
+
+test('attendance + target GPA ride the GPA scope, no new scope', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const read = await createToken(app, db, 'u1', ['gpa:read']);
+  const write = await createToken(app, db, 'u1', ['gpa:read', 'gpa:write']);
+  const none = await createToken(app, db, 'u1', []);
+  // tools/list: GPA read shows reads only, write adds writes.
+  const readTools = (await rpc(app, db, read.token, 'tools/list')).body.result.tools.map((t: any) => t.name);
+  assert.ok(readTools.includes('get_attendance') && readTools.includes('get_target_gpa'));
+  assert.ok(!readTools.includes('update_attendance') && !readTools.includes('set_target_gpa'));
+  denied(await callTool(app, db, none.token, 'get_attendance'), 'attendance no scope');
+  denied(await callTool(app, db, read.token, 'update_attendance', { courseCode: 'CSC241', part: 'theory', attended: 23, missed: 2 }), 'attendance read-only');
+  const set = await callTool(app, db, write.token, 'update_attendance', { courseCode: 'CSC241', part: 'theory', attended: 23, missed: 2 });
+  ok(set, 'update_attendance');
+  assert.equal(set.body.result.structuredContent.targetPercent, 85);
+  assert.equal(set.body.result.structuredContent.entries[0].canMiss, 2);
+  const inc = await callTool(app, db, write.token, 'update_attendance', { courseCode: 'CSC241', part: 'theory', incrementMissed: 1 });
+  assert.equal(inc.body.result.structuredContent.entries[0].missed, 3);
+  const target = await callTool(app, db, write.token, 'set_attendance_target', { targetPercent: 75 });
+  assert.equal(target.body.result.structuredContent.targetPercent, 75);
+  denied(await callTool(app, db, write.token, 'update_attendance', { courseCode: 'CSC241', part: 'theory', attended: -1 }), 'attendance invalid');
+  const setTarget = await callTool(app, db, write.token, 'set_target_gpa', { cgpa: 3.9, semesterId: 'sem-u1', courseTargets: { 'course-u1': 'A' } });
+  ok(setTarget, 'set_target_gpa');
+  assert.equal(setTarget.body.result.structuredContent.cgpa, 3.9);
+  assert.equal(setTarget.body.result.structuredContent.calculated.courses[0].targetGrade, 'A');
+  assert.ok(setTarget.body.result.structuredContent.calculated.requiredSgpa);
+  const got = await callTool(app, db, read.token, 'get_target_gpa');
+  assert.equal(got.body.result.structuredContent.courseTargets['course-u1'], 'A');
+  // Other user sees own empty prefs, not u1's.
+  const other = await createToken(app, db, 'cr1', ['gpa:read']);
+  const otherAtt = await callTool(app, db, other.token, 'get_attendance');
+  assert.deepEqual(otherAtt.body.result.structuredContent.entries, []);
+});
+
+test('study plans MCP: separate scope, lifecycle, ownership', async () => {
+  const { db } = fakeDb();
+  const app = makeApp();
+  const read = await createToken(app, db, 'u1', ['plans:read']);
+  const write = await createToken(app, db, 'u1', ['plans:read', 'plans:write']);
+  const gpaOnly = await createToken(app, db, 'u1', ['gpa:read', 'gpa:write']);
+  denied(await callTool(app, db, gpaOnly.token, 'list_study_plans'), 'plans under gpa scope');
+  denied(await callTool(app, db, read.token, 'create_study_plan', { name: 'DS', topics: ['Sets'] }), 'plans read-only');
+  const created = await callTool(app, db, write.token, 'create_study_plan', {
+    name: 'DS Final', courseCode: 'CSC102', tags: [{ title: 'Focus', color: '#7c3aed', group: 'Personal' }],
+    topics: ['Sets', 'Functions', 'Recurrence'], topicsPerDay: 2,
+  });
+  ok(created, 'create_study_plan');
+  const plan = created.body.result.structuredContent;
+  assert.equal(plan.tags[0].title, 'Focus');
+  assert.equal(plan.stats.total, 3);
+  assert.equal(plan.stats.todayItems.length, 2);
+  const ticked = await callTool(app, db, write.token, 'tick_study_plan_topic', { planId: plan.id, title: 'Sets' });
+  assert.equal(ticked.body.result.structuredContent.stats.doneCount, 1);
+  const updated = await callTool(app, db, write.token, 'update_study_plan', { id: plan.id, topicsPerDay: 1 });
+  ok(updated, 'update_study_plan');
+  const rebalanced = await callTool(app, db, write.token, 'rebalance_study_plan', { planId: plan.id, mode: 'spread' });
+  ok(rebalanced, 'rebalance_study_plan');
+  const archived = await callTool(app, db, write.token, 'archive_study_plan', { planId: plan.id });
+  assert.equal(archived.body.result.structuredContent.archived, true);
+  const listed = await callTool(app, db, read.token, 'list_study_plans', { includeArchived: false });
+  assert.deepEqual(listed.body.result.structuredContent.plans, []);
+  // Other user cannot read/delete u1 plan.
+  const other = await createToken(app, db, 'cr1', ['plans:read', 'plans:write']);
+  denied(await callTool(app, db, other.token, 'get_study_plan', { id: plan.id }), 'other user plan');
+  denied(await callTool(app, db, other.token, 'delete_study_plan', { planId: plan.id }), 'other user delete');
+  const deleted = await callTool(app, db, write.token, 'delete_study_plan', { planId: plan.id });
+  ok(deleted, 'delete_study_plan');
+  assert.deepEqual((await callTool(app, db, read.token, 'list_study_plans')).body.result.structuredContent.plans, []);
 });

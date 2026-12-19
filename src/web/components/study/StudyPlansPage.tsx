@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '@shared/types';
 import {
   capacityCheck, cleanTopics, mergeEditedTopics, pktToday, planStats,
-  rebalancePlan, spreadPlanItems, type RebalanceMode, type StudyPlan,
+  rebalancePlan, spreadPlanItems, type RebalanceMode, type StudyPlan, type StudyPlanTag,
 } from '@shared/studyPlan';
 import { Card, Icon } from '@/components/shared';
 import BottomSheet from '@/components/shared/BottomSheet';
 import { confirmDialog } from '@/components/shared/ConfirmDialog';
 import PillStepper from '@/components/attendance/PillStepper';
 import {
-  cacheStudentHubSchedule, fetchStudentHubExams, fetchStudentHubSchedule,
+  cacheStudentHubSchedule, fetchStudentHubExams, fetchStudentHubSchedule, fetchStudentHubTasks, loadCachedTasks,
   getDroppedCoursesStorageKey, loadAcademicProfile, loadCachedExams,
   loadDroppedCourseCodes, loadStudentHubSchedule, type StudentHubExam,
 } from '@/lib/studentHubApi';
@@ -48,6 +48,7 @@ function statusChip(plan: StudyPlan, today: string): { label: string; className:
 interface Draft {
   id: string | null;
   name: string;
+  tags: StudyPlanTag[];
   targetDate: string;
   courseCode: string;
   topicsPerDay: number;
@@ -57,7 +58,7 @@ interface Draft {
 }
 
 const EMPTY_DRAFT: Draft = {
-  id: null, name: '', targetDate: '', courseCode: '',
+  id: null, name: '', tags: [], targetDate: '', courseCode: '',
   topicsPerDay: 2, restDays: [], revisionBufferDays: 0, topicsText: '',
 };
 
@@ -72,6 +73,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [showUpcoming, setShowUpcoming] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
+  const [taskTags, setTaskTags] = useState<StudyPlanTag[]>([]);
+  const [openPanel, setOpenPanel] = useState<'tag' | 'course' | null>(null);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const syncedForRef = useRef<string | null>(null);
 
@@ -96,6 +99,14 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         setCourses(fresh.courses);
         cacheStudentHubSchedule(profile.program, profile.semester, profile.section, fresh, userId);
       })
+      .catch(() => undefined);
+    const cachedTasks = loadCachedTasks(profile.program, profile.semester, profile.section, userId ?? '');
+    const personalTags = (data: { tags?: Array<{ scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number }> }) =>
+      (data.tags ?? []).filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
+        .map((t) => ({ title: t.title, color: t.color, group: 'Personal' }));
+    if (cachedTasks) setTaskTags(personalTags(cachedTasks));
+    if (userId) fetchStudentHubTasks(profile.program, profile.semester, profile.section, userId)
+      .then((fresh) => { if (!cancelled) setTaskTags(personalTags(fresh)); })
       .catch(() => undefined);
     fetchStudentHubExams(profile.program, profile.semester, profile.section)
       .then((fresh) => { if (!cancelled) setExams(fresh); })
@@ -180,11 +191,11 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     setOpenPlanId(null);
   };
 
-  const startCreate = () => { setFormError(''); setDraft({ ...EMPTY_DRAFT }); };
+  const startCreate = () => { setOpenPanel(null); setFormError(''); setDraft({ ...EMPTY_DRAFT }); };
   const startEdit = (plan: StudyPlan) => {
-    setFormError('');
+    setOpenPanel(null); setFormError('');
     setDraft({
-      id: plan.id, name: plan.name, targetDate: plan.targetDate ?? '',
+      id: plan.id, name: plan.name, tags: plan.tags ?? [], targetDate: plan.targetDate ?? '',
       courseCode: plan.courseCode ?? '', topicsPerDay: plan.topicsPerDay,
       restDays: plan.restDays, revisionBufferDays: plan.revisionBufferDays,
       topicsText: [...plan.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => item.title).join('\n'),
@@ -219,6 +230,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     const base: StudyPlan = {
       id: existing?.id ?? makeId(),
       name: draft.name.trim(),
+      tags: draft.tags,
       targetDate: draft.targetDate || null,
       courseCode: draft.courseCode || null,
       topicsPerDay: draft.topicsPerDay,
@@ -251,6 +263,13 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         className="flex min-h-[150px] flex-col rounded-2xl bg-white p-3.5 text-left shadow-sm">
         <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#172235]">{plan.name}</span>
         <span className={`mt-1.5 w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
+        {(plan.tags?.length ?? 0) > 0 && (
+          <span className="mt-1.5 flex flex-wrap gap-1">
+            {plan.tags.map((tag) => (
+              <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
+            ))}
+          </span>
+        )}
         <span className="mt-1 text-xs text-[#667085]">
           {plan.targetDate
             ? `${dateLabel(plan.targetDate)}${stats.daysLeft !== null ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft}d ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft}d left`}` : ''}`
@@ -306,6 +325,13 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 {plan.courseCode ? ` · ${plan.courseCode}` : ''}
                 {` · ${plan.topicsPerDay}/day`}
               </p>
+              {(plan.tags?.length ?? 0) > 0 && (
+                <span className="mt-1.5 flex flex-wrap gap-1">
+                  {plan.tags.map((tag) => (
+                    <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
+                  ))}
+                </span>
+              )}
               {plan.courseCode && droppedCodes.includes(plan.courseCode) && (
                 <span className="mt-1 inline-block rounded bg-[#eef2f7] px-1.5 py-0.5 text-[11px] font-bold text-[#475467]">Course dropped — plan kept</span>
               )}
@@ -461,35 +487,68 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 placeholder="DS Final"
                 className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             </div>
-            {courses.length > 0 && (
-              <div>
-                <span className="mb-1 block text-xs font-bold text-[#475467]">Course (optional)</span>
-                <div className="flex flex-wrap gap-1.5">
-                  <button type="button" aria-pressed={!draft.courseCode}
+            <div className="relative">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {draft.tags.map((tag) => (
+                  <button key={tag.title} type="button" aria-label={`Remove tag ${tag.title}`}
+                    onClick={() => setDraft({ ...draft, tags: draft.tags.filter((t) => t.title !== tag.title) })}
+                    className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
+                    style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color, minHeight: 0 }}>{tag.title} ×</button>
+                ))}
+                {draft.courseCode && (
+                  <button type="button" aria-label="Remove course"
                     onClick={() => setDraft({ ...draft, courseCode: '' })}
-                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${!draft.courseCode ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
-                    style={{ minHeight: 0 }}>None</button>
+                    className="rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-bold text-white" style={{ minHeight: 0 }}>{draft.courseCode} ×</button>
+                )}
+                <button type="button" aria-expanded={openPanel === 'tag'}
+                  onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
+                  className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ tag</button>
+                <button type="button" aria-expanded={openPanel === 'course'}
+                  onClick={() => setOpenPanel(openPanel === 'course' ? null : 'course')}
+                  className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
+              </div>
+              {openPanel === 'tag' && (
+                <div className="absolute left-0 top-full z-20 mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white p-3 shadow-xl">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Task settings.</span>}
+                    {taskTags.map((tag) => {
+                      const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
+                      return (
+                        <button key={tag.title} type="button" aria-pressed={selected}
+                          onClick={() => setDraft({ ...draft, tags: selected ? draft.tags.filter((t) => t.title !== tag.title) : [...draft.tags, tag].slice(0, 6) })}
+                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
+                          style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color, minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+              {openPanel === 'course' && (
+                <div className="absolute left-0 top-full z-20 mt-2 max-h-56 w-full overflow-y-auto rounded-2xl border border-[#e7e8e3] bg-white p-2 shadow-xl">
+                  {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
                   {courses.map((course) => (
-                    <button key={course.code} type="button" aria-pressed={draft.courseCode === course.code}
-                      onClick={() => setDraft({ ...draft, courseCode: course.code })}
-                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${draft.courseCode === course.code ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
-                      style={{ minHeight: 0 }}>{course.code}</button>
+                    <button key={course.code} type="button"
+                      onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === course.code ? '' : course.code }); setOpenPanel(null); }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${draft.courseCode === course.code ? 'bg-[#16336d] text-white' : 'text-[#172235]'}`} style={{ minHeight: 0 }}>
+                      <span>{course.code} · {course.name}</span>{draft.courseCode === course.code && <Icon name="check" className="h-4 w-4" />}
+                    </button>
                   ))}
                 </div>
-                {draftExam && draft.targetDate !== draftExam.date.slice(0, 10) && (
-                  <button type="button"
-                    onClick={() => setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) })}
-                    className="mt-2 rounded-full bg-[#eef2fa] px-3 py-1.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-                    Use exam date {dateLabel(draftExam.date.slice(0, 10))}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+              {draftExam && draft.targetDate !== draftExam.date.slice(0, 10) && (
+                <button type="button"
+                  onClick={() => setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) })}
+                  className="mt-2 rounded-full bg-[#eef2fa] px-3 py-1.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                  Use exam date {dateLabel(draftExam.date.slice(0, 10))}
+                </button>
+              )}
+            </div>
             <div>
               <label htmlFor="plan-target" className="mb-1 block text-xs font-bold text-[#475467]">Target / exam date (optional)</label>
               <input id="plan-target" type="date" value={draft.targetDate}
                 onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
-                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+                className="w-[58%] min-w-[170px] rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
             </div>
             <div>
               <label htmlFor="plan-topics" className="mb-1 block text-xs font-bold text-[#475467]">

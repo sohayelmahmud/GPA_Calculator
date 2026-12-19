@@ -6,6 +6,13 @@ import {
     publicToken, type McpAuth, type McpTokenRow,
 } from '../mcpTokens.ts';
 import { getCrSections, isOwner } from '../cr.ts';
+import { attendanceResult } from '../../shared/attendance.ts';
+import { DEFAULT_ATTENDANCE, validateAttendance, validateTargetGpa } from '../../shared/preferences.ts';
+import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget } from '../../shared/targetGpa.ts';
+import {
+    cleanTopics, mergeEditedTopics, pktToday, planStats, rebalancePlan,
+    spreadPlanItems, validateStudyPlan, type StudyPlan,
+} from '../../shared/studyPlan.ts';
 
 export const mcpRoutes = new Hono<AppContext>();
 
@@ -251,6 +258,106 @@ function cleanTagInput(args: any, existing?: any) {
     if (isPriorityTitle(title)) throw new ToolError('Priority tags (High/Mid/Low) are fixed and cannot be created or renamed to');
     if (String(color) !== 'none' && !/^#[0-9a-f]{6}$/i.test(String(color))) throw new ToolError('Tag colour must be a hex colour like #2563eb, or none for colorless');
     return { title, color: String(color) };
+}
+
+
+// Attendance + Target GPA live under the GPA scope (Jim, 20 Dec 2026):
+// no separate option. Values are preference keys, validated by the
+// shared preference validators, owned by the token's user via the
+// existing preferences route.
+async function readPrefs(ctx: ToolContext) {
+    const data = await must(ctx, 'GET', '/api/user/preferences');
+    return data.preferences ?? {};
+}
+async function writePrefs(ctx: ToolContext, patch: Record<string, unknown>) {
+    const data = await must(ctx, 'PUT', '/api/user/preferences', { preferences: patch });
+    return data.preferences ?? {};
+}
+function attendanceView(prefs: any) {
+    const attendance = validateAttendance(prefs?.attendance) ?? { ...DEFAULT_ATTENDANCE, entries: {} };
+    return {
+        targetPercent: attendance.targetPercent,
+        entries: Object.entries(attendance.entries).map(([key, entry]) => {
+            const [courseCode, part] = key.split(':');
+            return { key, courseCode, part: part.toLowerCase(), ...entry,
+                ...attendanceResult(entry.attended, entry.missed, attendance.targetPercent) };
+        }),
+    };
+}
+async function targetGpaView(ctx: ToolContext, prefs: any) {
+    const targetGpa = validateTargetGpa(prefs?.targetGpa) ?? { cgpa: null, semesterId: null, courseTargets: {} };
+    let calculated: any = null;
+    try {
+        const data = await must(ctx, 'GET', '/api/data');
+        // Older rows may carry an empty scheme; default like create_course.
+        for (const course of data.courses ?? []) {
+            if (!course.scheme?.theory) course.scheme = { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
+                ...(course.has_lab ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}) };
+        }
+        const semesterId = targetGpa.semesterId ?? data.semesters?.[data.semesters.length - 1]?.id ?? null;
+        const before = currentBeforeSemester(data, semesterId);
+        const projected = semesterId ? projectedTarget(data, semesterId, targetGpa.courseTargets, before.cgpa, before.doneCredits) : null;
+        calculated = {
+            currentCgpa: before.cgpa, doneCredits: before.doneCredits, semesterId,
+            requiredSgpa: targetGpa.cgpa !== null && projected
+                ? requiredSgpaForTarget({ targetCgpa: targetGpa.cgpa, currentCgpa: before.cgpa, doneCredits: before.doneCredits, semesterCredits: projected.semesterCredits })
+                : null,
+            projected,
+            courses: (data.courses ?? [])
+                .filter((course: any) => !semesterId || course.semester_id === semesterId)
+                .map((course: any) => {
+                    const letter = targetGpa.courseTargets[course.id] ?? null;
+                    let target: any = null;
+                    try { target = letter ? courseTarget(course, data.marks ?? [], data.gradeScale ?? [], letter) : null; } catch { target = null; }
+                    return { id: course.id, code: course.code, name: course.name, credits: course.credits,
+                        targetGrade: letter, status: target?.status ?? null,
+                        currentPercent: target?.currentPercent ?? null,
+                        maxReachablePercent: target?.maxReachablePercent ?? null,
+                        parts: target?.parts ?? [] };
+                }),
+        };
+    } catch { calculated = null; }
+    return { ...targetGpa, calculated };
+}
+
+// Study Plans have their own MCP option (Jim, 20 Dec 2026).
+async function listPlans(ctx: ToolContext): Promise<StudyPlan[]> {
+    const data = await must(ctx, 'GET', '/api/studenthub/study-plans');
+    return (data.plans ?? []).map((plan: any) => validateStudyPlan(plan)).filter(Boolean);
+}
+async function findPlan(ctx: ToolContext, id: unknown): Promise<StudyPlan> {
+    const plan = (await listPlans(ctx)).find((item) => item.id === String(id ?? ''));
+    if (!plan) throw new ToolError('Study plan not found', 404);
+    return plan;
+}
+async function savePlan(ctx: ToolContext, plan: StudyPlan) {
+    const valid = validateStudyPlan({ ...plan, updatedAt: new Date().toISOString() });
+    if (!valid) throw new ToolError('That plan is not valid. Check name, date, topics and tags.');
+    const data = await must(ctx, 'PUT', `/api/studenthub/study-plans/${encodeURIComponent(valid.id)}`, valid);
+    return planView(data.plan ?? valid);
+}
+function planView(plan: StudyPlan) {
+    const today = pktToday();
+    const stats = planStats(plan, today);
+    return { ...plan, stats: { percent: stats.percent, doneCount: stats.doneCount, total: stats.total,
+        daysLeft: stats.daysLeft, status: stats.status, finishDate: stats.finishDate,
+        todayItems: stats.todayItems, overdueItems: stats.overdueItems } };
+}
+const planTagSchema = { type: 'array', description: 'Tags from Tasks page, max 6', items: obj({
+    title: str('Tag title'), color: str('Hex colour #rrggbb or none'), group: { type: 'string', enum: ['Academic', 'Priority', 'Personal'] },
+}, ['title']) };
+const planProps = {
+    name: str('Plan name'), targetDate: { type: ['string', 'null'], description: 'YYYY-MM-DD or null' },
+    courseCode: { type: ['string', 'null'], description: 'Course code or null' }, tags: planTagSchema,
+    topics: { type: 'array', items: { type: 'string' }, description: 'Topic titles, in order' },
+    topicsText: str('Topics one per line (alternative to topics)'),
+    topicsPerDay: num('Topics per day 1-50'), restDays: { type: 'array', items: { type: 'number' }, description: 'Weekdays 0=Sun..6=Sat' },
+    revisionBufferDays: num('Revision days before target 0-30'),
+};
+function topicsOf(args: any, fallback: string[] = []): string[] {
+    if (Array.isArray(args?.topics)) return cleanTopics(args.topics.join('\n'));
+    if (typeof args?.topicsText === 'string') return cleanTopics(args.topicsText);
+    return fallback;
 }
 
 const TOOLS: Tool[] = [
@@ -550,6 +657,179 @@ const TOOLS: Tool[] = [
         description: 'Delete a mark entry by id.',
         inputSchema: obj({ id: str('Mark id') }, ['id']),
         run: (ctx, args) => must(ctx, 'DELETE', `/api/marks/${encodeURIComponent(String(args.id))}`),
+    },
+
+    {
+        name: 'get_attendance', scope: 'gpa:read',
+        description: 'Your attendance counts per course/part with percent, can-miss and must-attend calculated at your required percent (default 85%).',
+        inputSchema: obj({}),
+        run: async (ctx) => attendanceView(await readPrefs(ctx)),
+    },
+    {
+        name: 'update_attendance', scope: 'gpa:write',
+        description: 'Set or increment one attendance entry. Give attended/missed to set counts, or incrementAttended/incrementMissed to add (e.g. +1 after a class).',
+        inputSchema: obj({
+            courseCode: str('Course code, e.g. CSC241'), part: { type: 'string', enum: ['theory', 'lab'] },
+            attended: num('Set attended count 0-999'), missed: num('Set missed count 0-999'),
+            incrementAttended: num('Add to attended, e.g. 1'), incrementMissed: num('Add to missed, e.g. 1'),
+        }, ['courseCode', 'part']),
+        run: async (ctx, args) => {
+            const prefs = await readPrefs(ctx);
+            const attendance = validateAttendance(prefs.attendance) ?? { ...DEFAULT_ATTENDANCE, entries: {} };
+            const key = `${String(args.courseCode).trim().toUpperCase()}:${String(args.part).toUpperCase()}`;
+            const current = attendance.entries[key] ?? { attended: 0, missed: 0 };
+            const next = {
+                attended: args.attended !== undefined ? Number(args.attended) : current.attended + Number(args.incrementAttended ?? 0),
+                missed: args.missed !== undefined ? Number(args.missed) : current.missed + Number(args.incrementMissed ?? 0),
+            };
+            const updated = validateAttendance({ ...attendance, entries: { ...attendance.entries, [key]: next } });
+            if (!updated) throw new ToolError('Attendance counts must be whole numbers 0-999 and courseCode/part valid.');
+            return attendanceView(await writePrefs(ctx, { attendance: updated }));
+        },
+    },
+    {
+        name: 'set_attendance_target', scope: 'gpa:write',
+        description: 'Set your required attendance percent (university default 85).',
+        inputSchema: obj({ targetPercent: num('Required percent 0-100') }, ['targetPercent']),
+        run: async (ctx, args) => {
+            const prefs = await readPrefs(ctx);
+            const attendance = validateAttendance(prefs.attendance) ?? { ...DEFAULT_ATTENDANCE, entries: {} };
+            const updated = validateAttendance({ ...attendance, targetPercent: Number(args.targetPercent) });
+            if (!updated) throw new ToolError('targetPercent must be 0-100.');
+            return attendanceView(await writePrefs(ctx, { attendance: updated }));
+        },
+    },
+    {
+        name: 'get_target_gpa', scope: 'gpa:read',
+        description: 'Your target CGPA, semester and per-course target grades, with required SGPA, projected SGPA/CGPA and required marks calculated.',
+        inputSchema: obj({}),
+        run: async (ctx) => targetGpaView(ctx, await readPrefs(ctx)),
+    },
+    {
+        name: 'set_target_gpa', scope: 'gpa:write',
+        description: 'Set target CGPA and/or semester and/or per-course target grades (courseTargets maps course id to grade letter; merged with existing unless replaceCourseTargets).',
+        inputSchema: obj({
+            cgpa: { type: ['number', 'null'], description: 'Target CGPA 0-4, or null to clear' },
+            semesterId: { type: ['string', 'null'], description: 'Semester id, or null' },
+            courseTargets: { type: 'object', additionalProperties: { type: 'string' }, description: 'course id -> grade letter' },
+            replaceCourseTargets: { type: 'boolean', description: 'Replace instead of merge' },
+        }),
+        run: async (ctx, args) => {
+            const prefs = await readPrefs(ctx);
+            const current = validateTargetGpa(prefs.targetGpa) ?? { cgpa: null, semesterId: null, courseTargets: {} };
+            const updated = validateTargetGpa({
+                cgpa: args.cgpa !== undefined ? args.cgpa : current.cgpa,
+                semesterId: args.semesterId !== undefined ? args.semesterId : current.semesterId,
+                courseTargets: args.courseTargets !== undefined
+                    ? (args.replaceCourseTargets ? args.courseTargets : { ...current.courseTargets, ...args.courseTargets })
+                    : current.courseTargets,
+            });
+            if (!updated) throw new ToolError('Target GPA values are not valid (cgpa 0-4, grade letters short).');
+            return targetGpaView(ctx, await writePrefs(ctx, { targetGpa: updated }));
+        },
+    },
+    {
+        name: 'list_study_plans', scope: 'plans:read',
+        description: 'Your study plans with progress, today topics, overdue topics and status.',
+        inputSchema: obj({ includeArchived: { type: 'boolean', description: 'Default true' } }),
+        run: async (ctx, args) => ({
+            plans: (await listPlans(ctx))
+                .filter((plan) => args.includeArchived !== false || !plan.archived)
+                .map(planView),
+        }),
+    },
+    {
+        name: 'get_study_plan', scope: 'plans:read',
+        description: 'One study plan by id, with all topics and calculated stats.',
+        inputSchema: obj({ id: str('Plan id') }, ['id']),
+        run: async (ctx, args) => planView(await findPlan(ctx, args.id)),
+    },
+    {
+        name: 'create_study_plan', scope: 'plans:write',
+        description: 'Create a study plan: topics spread from today at topicsPerDay (default 2), skipping rest days, revision buffer before target.',
+        inputSchema: obj({ ...planProps }, ['name']),
+        run: async (ctx, args) => {
+            if ((await listPlans(ctx)).length >= 50) throw new ToolError('You already have 50 plans. Delete an old one first.');
+            const topics = topicsOf(args);
+            if (!topics.length) throw new ToolError('Add at least one topic.');
+            const now = new Date().toISOString();
+            const base: StudyPlan = {
+                id: crypto.randomUUID(), name: String(args.name ?? ''), tags: args.tags ?? [],
+                targetDate: args.targetDate ?? null, courseCode: args.courseCode ?? null,
+                topicsPerDay: args.topicsPerDay ?? 2, restDays: args.restDays ?? [],
+                revisionBufferDays: args.revisionBufferDays ?? 0, archived: false,
+                createdAt: now, updatedAt: now,
+                items: topics.map((title, index) => ({ id: crypto.randomUUID(), title, sortOrder: index, scheduledDate: null, done: false, doneAt: null })),
+            };
+            return savePlan(ctx, { ...base, items: spreadPlanItems(base, pktToday()) });
+        },
+    },
+    {
+        name: 'update_study_plan', scope: 'plans:write',
+        description: 'Edit a study plan. Omitted fields keep their value; changing topics/target/pace re-spreads undone topics, done topics stay.',
+        inputSchema: obj({ id: str('Plan id'), ...planProps }, ['id']),
+        run: async (ctx, args) => {
+            const existing = await findPlan(ctx, args.id);
+            const topics = topicsOf(args, existing.items.map((item) => item.title));
+            if (!topics.length) throw new ToolError('Add at least one topic.');
+            const next: StudyPlan = {
+                ...existing,
+                name: args.name !== undefined ? String(args.name) : existing.name,
+                tags: args.tags !== undefined ? args.tags : existing.tags,
+                targetDate: args.targetDate !== undefined ? args.targetDate : existing.targetDate,
+                courseCode: args.courseCode !== undefined ? args.courseCode : existing.courseCode,
+                topicsPerDay: args.topicsPerDay !== undefined ? Number(args.topicsPerDay) : existing.topicsPerDay,
+                restDays: args.restDays !== undefined ? args.restDays : existing.restDays,
+                revisionBufferDays: args.revisionBufferDays !== undefined ? Number(args.revisionBufferDays) : existing.revisionBufferDays,
+                items: mergeEditedTopics(existing.items, topics, () => crypto.randomUUID()),
+            };
+            return savePlan(ctx, { ...next, items: spreadPlanItems(next, pktToday()) });
+        },
+    },
+    {
+        name: 'tick_study_plan_topic', scope: 'plans:write',
+        description: 'Mark one topic done or not done, by itemId or exact title.',
+        inputSchema: obj({
+            planId: str('Plan id'), itemId: str('Topic item id'), title: str('Topic title (alternative to itemId)'),
+            done: { type: 'boolean', description: 'Default true' },
+        }, ['planId']),
+        run: async (ctx, args) => {
+            const plan = await findPlan(ctx, args.planId);
+            const item = plan.items.find((entry) => entry.id === String(args.itemId ?? '')
+                || entry.title.toLowerCase() === String(args.title ?? '').trim().toLowerCase());
+            if (!item) throw new ToolError('Topic not found in that plan', 404);
+            const done = args.done !== false;
+            return savePlan(ctx, { ...plan, items: plan.items.map((entry) => entry.id === item.id
+                ? { ...entry, done, doneAt: done ? new Date().toISOString() : null } : entry) });
+        },
+    },
+    {
+        name: 'rebalance_study_plan', scope: 'plans:write',
+        description: 'Missed-day rebalance: spread (re-spread undone from today), catchup (missed on top of next 3 study days), or keep dates.',
+        inputSchema: obj({ planId: str('Plan id'), mode: { type: 'string', enum: ['spread', 'catchup', 'keep'] } }, ['planId', 'mode']),
+        run: async (ctx, args) => {
+            const plan = await findPlan(ctx, args.planId);
+            const result = rebalancePlan(plan, args.mode, pktToday());
+            if (args.mode === 'keep') return { ...planView(plan), moved: 0 };
+            const saved = await savePlan(ctx, { ...plan, items: result.items });
+            return { ...saved, moved: result.moved };
+        },
+    },
+    {
+        name: 'archive_study_plan', scope: 'plans:write',
+        description: 'Archive or unarchive a study plan.',
+        inputSchema: obj({ planId: str('Plan id'), archived: { type: 'boolean', description: 'Default true' } }, ['planId']),
+        run: async (ctx, args) => savePlan(ctx, { ...(await findPlan(ctx, args.planId)), archived: args.archived !== false }),
+    },
+    {
+        name: 'delete_study_plan', scope: 'plans:write',
+        description: 'Delete a study plan and its topics.',
+        inputSchema: obj({ planId: str('Plan id') }, ['planId']),
+        run: async (ctx, args) => {
+            await findPlan(ctx, args.planId);
+            await must(ctx, 'DELETE', `/api/studenthub/study-plans/${encodeURIComponent(String(args.planId))}`);
+            return { ok: true, deleted: String(args.planId) };
+        },
     },
     {
         name: 'list_papers', scope: 'papers:read',

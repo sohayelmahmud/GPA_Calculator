@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 20 Dec 2026 — Study plan tags + MCP attendance/target/plans (branch `study-plan`, not deployed)
+
+- Form (Jim mock): Course (optional) chips row removed. + tag / + course like the task form — selected chips with ×, anchored pickers under the row. Tags imported from the Tasks page (own Personal tags, cached then fresh); plan stores tags + course (`tags_json`, migration `0023_study_plan_tags.sql`, runtime ensure adds the column). Grid/detail show tag chips. Target date input shorter (58% width).
+- MCP: Attendance + Target GPA ride the existing GPA scope, no new option — `get_attendance`, `update_attendance` (set or increment), `set_attendance_target`, `get_target_gpa`, `set_target_gpa`, with can-miss/must-attend and required SGPA/projected/required marks calculated by the shared pure logic. Preference keys validated, token user's own row only; internal dispatch allowlist adds preferences under GPA scopes (tools only touch those two keys, theme/navbar unexposed).
+- MCP: Study Plans get their own option — `plans:read` / `plans:write` scopes, tools list/get/create/update/tick/rebalance/archive/delete, ownership + 50-plan cap via the existing study-plans API. Navbar/theme prefs and class-off/makeup MCP left as Jim directed.
+- Tests: MCP scope gating (GPA read vs write, plans separate from GPA, read-only denied, other-user denied), attendance set/increment/target, target GPA set/read, plan lifecycle; study-plan tag validation. Screenshots form/grid light/dark/320 (CSS harness).
+
 ## 19 Dec 2026 — Study Plans V1 (branch `study-plan`, not deployed)
 
 - Problem: no answer to "what do I study today, and am I still on track?" before exams; note plans went stale after one missed day.

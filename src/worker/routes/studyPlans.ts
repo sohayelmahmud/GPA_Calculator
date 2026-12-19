@@ -15,18 +15,20 @@ async function ensure(c: any): Promise<void> {
   if (ensured) return;
   try {
     for (const sql of [
-      `CREATE TABLE IF NOT EXISTS study_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, target_date TEXT, course_code TEXT, topics_per_day INTEGER NOT NULL DEFAULT 2, rest_days_json TEXT NOT NULL DEFAULT '[]', revision_buffer_days INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS study_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, target_date TEXT, course_code TEXT, topics_per_day INTEGER NOT NULL DEFAULT 2, rest_days_json TEXT NOT NULL DEFAULT '[]', revision_buffer_days INTEGER NOT NULL DEFAULT 0, tags_json TEXT NOT NULL DEFAULT '[]', archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
       `CREATE INDEX IF NOT EXISTS idx_study_plans_user ON study_plans(user_id, archived, updated_at)`,
       `CREATE TABLE IF NOT EXISTS study_plan_items (id TEXT NOT NULL, plan_id TEXT NOT NULL, title TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, scheduled_date TEXT, done INTEGER NOT NULL DEFAULT 0, done_at TEXT, PRIMARY KEY (plan_id, id))`,
       `CREATE INDEX IF NOT EXISTS idx_study_plan_items_plan ON study_plan_items(plan_id, scheduled_date)`,
     ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+    // Tags column for tables created before 20 Dec 2026.
+    try { await c.env.gpa_db.prepare(`ALTER TABLE study_plans ADD COLUMN tags_json TEXT NOT NULL DEFAULT '[]'`).run(); } catch { /* exists */ }
     ensured = true;
   } catch (e) { console.error('study plans ensure failed', e); }
 }
 
 type PlanRow = {
   id: string; name: string; target_date: string | null; course_code: string | null;
-  topics_per_day: number; rest_days_json: string; revision_buffer_days: number;
+  topics_per_day: number; rest_days_json: string; revision_buffer_days: number; tags_json?: string;
   archived: number; created_at: string; updated_at: string;
 };
 type ItemRow = {
@@ -37,8 +39,10 @@ type ItemRow = {
 function rowToPlan(row: PlanRow, items: ItemRow[]): StudyPlan {
   let restDays: number[] = [];
   try { restDays = JSON.parse(row.rest_days_json || '[]'); } catch { restDays = []; }
+  let tags: StudyPlan['tags'] = [];
+  try { const parsed = JSON.parse(row.tags_json || '[]'); if (Array.isArray(parsed)) tags = parsed; } catch { tags = []; }
   return {
-    id: row.id, name: row.name, targetDate: row.target_date, courseCode: row.course_code,
+    id: row.id, name: row.name, tags, targetDate: row.target_date, courseCode: row.course_code,
     topicsPerDay: row.topics_per_day, restDays: Array.isArray(restDays) ? restDays : [],
     revisionBufferDays: row.revision_buffer_days, archived: row.archived === 1,
     createdAt: row.created_at, updatedAt: row.updated_at,
@@ -95,15 +99,15 @@ studyPlanRoutes.put('/api/studenthub/study-plans/:id', async (c) => {
   const now = new Date().toISOString();
   const statements = [
     c.env.gpa_db.prepare(
-      `INSERT INTO study_plans (id, user_id, name, target_date, course_code, topics_per_day, rest_days_json, revision_buffer_days, archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO study_plans (id, user_id, name, target_date, course_code, topics_per_day, rest_days_json, revision_buffer_days, tags_json, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, target_date = excluded.target_date,
          course_code = excluded.course_code, topics_per_day = excluded.topics_per_day,
-         rest_days_json = excluded.rest_days_json, revision_buffer_days = excluded.revision_buffer_days,
+         rest_days_json = excluded.rest_days_json, revision_buffer_days = excluded.revision_buffer_days, tags_json = excluded.tags_json,
          archived = excluded.archived, updated_at = excluded.updated_at`,
     ).bind(
       plan.id, user.id, plan.name, plan.targetDate, plan.courseCode, plan.topicsPerDay,
-      JSON.stringify(plan.restDays), plan.revisionBufferDays, plan.archived ? 1 : 0,
+      JSON.stringify(plan.restDays), plan.revisionBufferDays, JSON.stringify(plan.tags ?? []), plan.archived ? 1 : 0,
       existing?.created_at ?? plan.createdAt, now,
     ),
     c.env.gpa_db.prepare('DELETE FROM study_plan_items WHERE plan_id = ?').bind(plan.id),

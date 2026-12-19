@@ -130,6 +130,15 @@ test('validation rejects bad shapes, normalizes good ones', () => {
   const ok = validateStudyPlan({ ...makePlan(), courseCode: 'csc102', restDays: [0, 0, 9] });
   assert.equal(ok?.courseCode, 'CSC102');
   assert.deepEqual(ok?.restDays, [0]);
+  const tagged = validateStudyPlan({ ...makePlan(), tags: [
+    { title: 'Focus', color: '#7c3aed', group: 'Personal' },
+    { title: 'focus', color: '#000000', group: 'Personal' },
+    { title: 'Bad', color: 'red', group: 'Nope' },
+  ] });
+  assert.deepEqual(tagged?.tags, [
+    { title: 'Focus', color: '#7c3aed', group: 'Personal' },
+    { title: 'Bad', color: '#16336d', group: 'Personal' },
+  ]);
 });
 
 test('offline queue: latest snapshot wins, delete cancels upsert', () => {

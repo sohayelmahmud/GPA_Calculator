@@ -17,9 +17,13 @@ export interface StudyPlanItem {
   doneAt: string | null;
 }
 
+export interface StudyPlanTag { title: string; color: string; group: string; }
+
 export interface StudyPlan {
   id: string;
   name: string;
+  /** Tags imported from the Tasks page (Jim, 20 Dec 2026). */
+  tags: StudyPlanTag[];
   /** Exam / target date, or null for an open-ended plan. */
   targetDate: string | null;
   courseCode: string | null;
@@ -346,9 +350,24 @@ export function validateStudyPlan(value: unknown): StudyPlan | null {
   }
   items.sort((a, b) => a.sortOrder - b.sortOrder);
   items.forEach((item, index) => { item.sortOrder = index; });
+  const tags: StudyPlanTag[] = [];
+  if (Array.isArray(raw.tags)) {
+    const seenTags = new Set<string>();
+    for (const entry of raw.tags.slice(0, 6)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const tag = entry as Record<string, unknown>;
+      const title = typeof tag.title === 'string' ? tag.title.trim().slice(0, 40) : '';
+      if (!title || seenTags.has(title.toLowerCase())) continue;
+      seenTags.add(title.toLowerCase());
+      const color = typeof tag.color === 'string' && (/^#[0-9a-f]{6}$/i.test(tag.color) || tag.color === 'none') ? tag.color : '#16336d';
+      const group = ['Academic', 'Priority', 'Personal'].includes(String(tag.group)) ? String(tag.group) : 'Personal';
+      tags.push({ title, color, group });
+    }
+  }
   return {
     id,
     name,
+    tags,
     targetDate,
     courseCode: typeof raw.courseCode === 'string' && raw.courseCode.trim()
       ? raw.courseCode.trim().toUpperCase().slice(0, 20) : null,
