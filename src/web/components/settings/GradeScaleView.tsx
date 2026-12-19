@@ -2,19 +2,55 @@ import { useEffect, useRef, useState } from 'react';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import { BackButton, Card } from '../shared';
 import { validateGradeScale } from '@shared/gradeScaleValidation';
+import { DEFAULT_ATTENDANCE, type AttendancePreference } from '@shared/preferences';
+import PillStepper from '../attendance/PillStepper';
+import {
+  fetchPreferences, hasPendingPreferenceSync, loadAttendance, saveAttendance, syncAttendance,
+} from '@/lib/studentHubApi';
 
 type Props = {
   data: AppData;
   updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
   resetGradeScale: () => void;
   onBack: () => void;
+  userId?: string | null;
 };
 
-export default function GradeScaleView({ data, updateGradeScale, resetGradeScale, onBack }: Props) {
+export default function GradeScaleView({ data, updateGradeScale, resetGradeScale, onBack, userId = null }: Props) {
   const [scale, setScale] = useState(data.gradeScale);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
   const dirtyRef = useRef(false);
+  const [attendance, setAttendance] = useState<AttendancePreference>(() => loadAttendance(userId) ?? DEFAULT_ATTENDANCE);
+  const attendanceSyncedRef = useRef<string | null>(null);
+
+  // Default attendance required (Jim, 19 Dec 2026): same preference
+  // key the Attendance page reads, default 85%.
+  useEffect(() => {
+    setAttendance(loadAttendance(userId) ?? DEFAULT_ATTENDANCE);
+    if (!userId || attendanceSyncedRef.current === userId) return;
+    attendanceSyncedRef.current = userId;
+    void (async () => {
+      try {
+        if (hasPendingPreferenceSync(userId, 'attendance')) {
+          await syncAttendance(userId, loadAttendance(userId) ?? DEFAULT_ATTENDANCE);
+          return;
+        }
+        const prefs = await fetchPreferences();
+        if (prefs?.attendance) {
+          setAttendance(prefs.attendance);
+          saveAttendance(userId, prefs.attendance);
+        }
+      } catch { attendanceSyncedRef.current = null; }
+    })();
+  }, [userId]);
+
+  const saveAttendanceTarget = (targetPercent: number) => {
+    const next = { ...attendance, targetPercent };
+    setAttendance(next);
+    saveAttendance(userId, next);
+    if (userId) void syncAttendance(userId, next).catch(() => undefined);
+  };
 
   useEffect(() => {
     // Background refetch must not wipe unsaved edits (L10).
@@ -136,6 +172,18 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
           </button>
           {saved && <span role="status" className="text-xs text-emerald-700">Saved.</span>}
           {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+        </div>
+      </Card>
+
+      <Card primary dense>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-[#172235]">Default attendance required</h2>
+            <p className="mt-0.5 text-xs text-[#667085]">Used by the Attendance calculator for every course.</p>
+          </div>
+          <PillStepper label="Default attendance required percent" suffix="%"
+            value={attendance.targetPercent} min={0} max={100}
+            onChange={saveAttendanceTarget} />
         </div>
       </Card>
     </main>

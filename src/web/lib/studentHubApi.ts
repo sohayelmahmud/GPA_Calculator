@@ -12,8 +12,8 @@ import type {
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
 import { normalizeNavTabs, validateNavTabs } from '@shared/navTabs';
-import { validatePreferences, validateTargetGpa, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
-export type { TargetGpaPreference } from '@shared/preferences';
+import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
+export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
 export type { TaskQueueOp } from '@shared/offlineQueue';
@@ -176,7 +176,7 @@ export function saveActiveSemesterId(userId: string | null | undefined, id: stri
   } catch { /* storage unavailable */ }
 }
 
-export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa';
+export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa' | 'attendance';
 export function hasPendingPreferenceSync(userId: string, key: PreferenceSyncKey): boolean {
   try { return localStorage.getItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`) === 'true'; } catch { return false; }
 }
@@ -224,6 +224,17 @@ export function saveTargetGpa(userId: string | null | undefined, value: TargetGp
 export function syncTargetGpa(ownerId: string, value: TargetGpaPreference): Promise<void> {
   return syncPreferenceKey(ownerId, 'targetGpa', { targetGpa: value },
     () => JSON.stringify(loadTargetGpa(ownerId)) === JSON.stringify(value));
+}
+const ATTENDANCE_KEY = 'studenthub_attendance_v1';
+export function loadAttendance(userId?: string | null): AttendancePreference | null {
+  try { const raw = localStorage.getItem(`${ATTENDANCE_KEY}_${userId ?? 'guest'}`); return raw ? validateAttendance(JSON.parse(raw)) : null; } catch { return null; }
+}
+export function saveAttendance(userId: string | null | undefined, value: AttendancePreference): void {
+  try { localStorage.setItem(`${ATTENDANCE_KEY}_${userId ?? 'guest'}`, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+export function syncAttendance(ownerId: string, value: AttendancePreference): Promise<void> {
+  return syncPreferenceKey(ownerId, 'attendance', { attendance: value },
+    () => JSON.stringify(loadAttendance(ownerId)) === JSON.stringify(value));
 }
 export function syncActiveSemesterId(ownerId: string, id: string | null): Promise<void> {
   return syncPreferenceKey(ownerId, 'activeSemesterId', { activeSemesterId: id },
