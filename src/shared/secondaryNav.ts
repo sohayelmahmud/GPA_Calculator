@@ -1,7 +1,8 @@
 // Round toggle button right of the floating pill (Jim, 20 Dec
 // 2026). Its icon shows the destination, never a generic toggle:
 // pair pages show the opposite page, academics cycle
-// GPA -> Target GPA -> Attendance -> GPA. Unbuilt pages are
+// GPA -> Target GPA -> GPA (Attendance removed from the cycle,
+// Jim 20 Dec 2026; its Explore card stays). Unbuilt pages are
 // coming-soon toasts, never dead taps.
 import { resolveNavDefaults, type NavDefaults } from './navTabs.ts';
 
@@ -67,7 +68,9 @@ export function secondaryForDestination(
     case 'papers': return destinationMeta('notes');
     case 'notes': return destinationMeta('papers');
     case 'gpa': return destinationMeta('target');
-    case 'target': return destinationMeta('attendance');
+    case 'target': return destinationMeta('gpa');
+    // Attendance is outside the cycle; from there the circle
+    // returns to GPA.
     case 'attendance': return destinationMeta('gpa');
     // Unpaired pages: Calendar toggles to the Home pair opposite,
     // Explore circle opens Settings, You returns Home.

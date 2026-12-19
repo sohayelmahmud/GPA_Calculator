@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
 import { destinationForTab, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
@@ -39,7 +40,9 @@ test('navDefaults: validate + slot/secondary mapping', () => {
   assert.equal(secondaryForDestination('plans').destination, 'tasks');
   assert.equal(secondaryForDestination('papers').action.kind, 'coming-soon');
   assert.equal(secondaryForDestination('gpa').destination, 'target');
-  assert.equal(secondaryForDestination('target').destination, 'attendance');
+  // Attendance removed from the GPA cycle (Jim, 20 Dec 2026):
+  // GPA -> Target GPA -> GPA only.
+  assert.equal(secondaryForDestination('target').destination, 'gpa');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
   assert.equal(secondaryForDestination('explore').destination, 'settings');
   assert.equal(secondaryForDestination('explore').label, 'Settings');
@@ -209,6 +212,16 @@ test('preferences: onboardingSeen + activeSemesterId merge without wiping, per u
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), { preferences: null });
+});
+
+test('toggle circle page change reuses dark circular spread, reduced-motion fallback', () => {
+  const theme = readFileSync(new URL('../src/web/lib/theme.ts', import.meta.url), 'utf8');
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  assert.match(theme, /export function circularSpread/);
+  assert.match(theme, /prefers-reduced-motion: reduce/);
+  assert.match(theme, /spreadMode[\s\S]*circularSpread/);
+  assert.match(nav, /circularSpread\(\s*\(\) => flushSync/);
+  assert.match(nav, /onClick=\{goSecondary\}/);
 });
 
 test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {

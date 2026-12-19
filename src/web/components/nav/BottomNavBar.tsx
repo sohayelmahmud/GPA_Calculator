@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '../shared';
+import { circularSpread } from '@/lib/theme';
 import type { StudentHubTab } from '@/types/studentHub';
 import { normalizeNavTabs, type NavDefaults } from '@shared/navTabs';
 import {
@@ -53,6 +55,19 @@ export default function BottomNavBar({
     onTabSelect(action.tab as StudentHubTab);
   };
 
+  // Toggle circle page change spreads circularly from the button,
+  // same transition as the dark toggle (Jim, 20 Dec 2026).
+  // Coming-soon toasts stay instant; flushSync makes the new page
+  // render inside the view transition snapshot.
+  const goSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (secondary.action.kind === 'coming-soon') { go(secondary.destination); return; }
+    const rect = event.currentTarget.getBoundingClientRect();
+    circularSpread(
+      () => flushSync(() => go(secondary.destination)),
+      { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+    );
+  };
+
   return (
     <>
       {toast && (
@@ -88,7 +103,7 @@ export default function BottomNavBar({
         </div>
         <button
           type="button"
-          onClick={() => go(secondary.destination)}
+          onClick={goSecondary}
           aria-label={`Switch to ${secondary.label}`}
           title={secondary.label}
           className="app-bottom-nav flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 text-[#667085] shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md transition-transform active:scale-95"

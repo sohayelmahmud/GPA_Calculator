@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Circular toggle transition + GPA cycle without Attendance (branch `study-plan`, not deployed)
+
+- Jim: navbar toggle circle page change uses the same transition as the dark toggle — new page spreads circularly from the button to the whole page. Fix: dark/theme spread extracted into shared `circularSpread(update, origin)` in `theme.ts` (View Transition + clip-path circle, 550ms ease-in-out, identical values); `spreadMode`/`spreadTheme` now call it. BottomNavBar circle tap runs the page change (`flushSync` so the new page renders inside the transition snapshot) through `circularSpread` from the button centre. Coming-soon toasts stay instant. Fallback: no View Transition support, no origin, or `prefers-reduced-motion: reduce` applies instantly with no animation (dark toggle gains the reduced-motion fallback too).
+- GPA toggle cycle: Attendance removed — GPA → Target GPA → GPA only. Attendance Explore card unchanged; from the Attendance page the circle returns to GPA.
+- Shell cache v11 → v12. Tests: cycle mapping updated + guard that circle reuses `circularSpread` with reduced-motion fallback (283/283), build pass. Screenshots mid-spread light/dark (CSS harness simulating the clip circle; live animation check still needed on beta).
+
 ## 20 Dec 2026 — Dark-mode solid boxes fixed + Grading & Attendance rename (branch `study-plan`, not deployed)
 
 - Problem (Jim screenshots, light vs dark): GPA +Add / × buttons and the Attendance pill number input (incl. Default attendance editor) showed solid dark square boxes in dark mode; light blended clean.
