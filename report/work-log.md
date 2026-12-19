@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 20 Dec 2026 — Navbar slider re-added only (branch `study-plan`, not deployed)
+
+- Jim: navbar values stay exactly as main, but the slider from the first floating-pill commit was good — re-add only that one.
+- Fix: selected-tab capsule is back as a real sliding element (`.nav-slider`) behind the five slots in `BottomNavBar.tsx` — absolute, one slot wide, `translateX(selectedIndex × 100%)`, 320ms `cubic-bezier(0.4,0,0.2,1)` (main's old nav-active-line easing). Buttons raised `relative z-10`. Pages with no slot (GPA/Target/Settings…) fade the capsule out in place; it slides from its last slot on return. Reduced-motion global rule already makes it instant.
+- Only re-added value is the capsule fill per theme/mode from that commit's theme pass: Classic light `#e8edf7`, Glass light `rgba(255,255,255,.55)`, dark `rgba(147,178,255,.16)`, Glass dark `rgba(147,178,255,.22)`. Pill/circle glass, blur, border, shadow and text values untouched — still exactly main `da8f933`.
+- Shell cache v16 → v17. Tests 287/287 (new nav-slider guard), build pass. Screenshots Classic light (Home / mid-slide / Explore), Glass dark, Classic dark (built-CSS harness).
+
 ## 20 Dec 2026 — Navbar pair swap: slot shows current page (branch `study-plan`, not deployed)
 
 - Problem (Jim): tapping the toggle circle to Plans changed only the circle to the Tasks icon; the main nav slot still showed Tasks. Both must swap — nav slot = current page, circle = destination.

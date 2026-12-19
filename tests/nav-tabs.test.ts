@@ -302,3 +302,23 @@ test('planSettings: defaults mirror tasks, validation drops junk, rejects bad', 
     parseStoredPreferences(JSON.stringify({ planSettings: { showDone: false } })).planSettings,
     { showDone: false });
 });
+
+test('nav slider: selected capsule slides between slots, only re-added value', () => {
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+  // Capsule element behind the slots, translated by selected index.
+  assert.match(nav, /className="nav-slider pointer-events-none absolute bottom-1\.5 left-1\.5 top-1\.5 rounded-full"/);
+  assert.match(nav, /width: 'calc\(\(100% - 12px\) \/ 5\)'/);
+  assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
+  // No slot selected (GPA/Target/Settings): fade out, keep last place.
+  assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
+  assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\)/);
+  // Buttons stay above the capsule; original container values intact.
+  assert.match(nav, /relative z-10 flex min-w-0 flex-1 flex-col/);
+  assert.match(nav, /border-\[#e7e8e3\] bg-\[#f7f8f6\]\/95 px-1\.5 py-1\.5 shadow-\[0_8px_30px_rgba\(31,41,55,0\.16\)\] backdrop-blur-md/);
+  // Slider fill per theme/mode; slide easing from main's active line.
+  assert.match(css, /\.app-bottom-nav \.nav-slider \{\n  background: #e8edf7;\n  transition: transform 320ms cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
+  assert.match(css, /html\[data-theme="glass"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(255, 255, 255, 0\.55\); \}/);
+  assert.match(css, /html\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.16\); \}/);
+  assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.22\); \}/);
+});
