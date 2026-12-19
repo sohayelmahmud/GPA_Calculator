@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — MCP token form: Study Plans permission row (branch `study-plan`, not deployed)
+
+- Problem (Jim screenshot): New token form had no Study Plans option — `plans:read`/`plans:write` scopes and tools existed, but the `AREAS` list driving the permission picker in `AiAccessView.tsx` never got a Plans row, so the scope could not be granted at all.
+- Fix: Study plans row (No access / Read / Read + Write) added after Past papers. Same picker drives create, edit-permissions and the token detail list, so an existing token can gain Plans by editing its permissions — no new token needed. GPA & courses detail now mentions attendance + target GPA (they ride the GPA scope).
+- Tests: new guard that every scope id appears in the token form (279/279). Build pass (pre-existing chunk warning). Token-form CSS harness saved; headless Chrome screenshot blocked in this environment (WebGL domain policy).
+
 ## 20 Dec 2026 — Navbar values restored exactly to main (branch `study-plan`, not deployed)
 
 - Problem (Jim): navbar redesign changed theme values (always-dark pill, then theme-following overrides with new selected backgrounds/blur). Directive: keep exactly the same values — blur, glass, colour, everything — as main/studenthub `da8f933`.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { Hono } from 'hono';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
@@ -447,6 +448,15 @@ test('scope validation rejects unknown scopes', () => {
   assert.deepEqual(parseMcpScopes(['tasks:read', 'tasks:read']), ['tasks:read']);
   assert.equal(parseMcpScopes(['theme:read']), null);
   assert.equal(parseMcpScopes('tasks:read'), null);
+});
+
+test('token form offers every scope, incl. study plans under its own row', () => {
+  // The create/edit permission picker is driven by AREAS in
+  // AiAccessView; a scope missing there can never be granted.
+  const view = readFileSync(new URL('../src/web/components/settings/AiAccessView.tsx', import.meta.url), 'utf8');
+  for (const id of MCP_SCOPE_IDS) assert.ok(view.includes(`'${id}'`), `token form missing ${id}`);
+  assert.ok(view.includes("label: 'Study plans'"));
+  assert.ok(view.includes('attendance, target GPA'), 'GPA row mentions attendance + target');
 });
 
 test('token created once, stored hashed, listed without secret', async () => {
