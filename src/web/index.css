@@ -521,3 +521,16 @@ html[data-theme="primary"] {
 html[data-theme="glass"] .own-task-entry { background-color: #f2f6fc; }
 html[data-mode="dark"] .own-task-entry { background-color: #1a2130; }
 html[data-theme="glass"][data-mode="dark"] .own-task-entry { background-color: #1c2739; }
+
+/* Attendance pill stepper + result line, dark contrast (19 Dec 2026). */
+html[data-mode="dark"] .attendance-pill { background-color: rgba(147,178,255,.16) !important; }
+html[data-mode="dark"] .attendance-pill button { background-color: #232d40 !important; color: #c9d8fb !important; }
+html[data-mode="dark"] .attendance-pill input { color: #e6ebf2 !important; }
+/* Result is a plain bold line now (concise card, 19 Dec 2026) —
+   old filled-box rules commented:
+html[data-mode="dark"] .attendance-result[class*="bg-[#eef4ff]"] { background-color: rgba(147,178,255,.16) !important; color: #c9d8fb !important; }
+html[data-mode="dark"] .attendance-result[class*="bg-red-50"] { background-color: rgba(228,67,50,.18) !important; color: #fecaca !important; }
+html[data-mode="dark"] .attendance-result[class*="bg-[#eef2f7]"] { background-color: rgba(255,255,255,.08) !important; color: #cbd5e1 !important; } */
+html[data-mode="dark"] .attendance-result { color: #c9d8fb !important; }
+html[data-mode="dark"] .attendance-result.text-red-700 { color: #fecaca !important; }
+html[data-mode="dark"] .attendance-result.text-\[\#475467\] { color: #cbd5e1 !important; }
