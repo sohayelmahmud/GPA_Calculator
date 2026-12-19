@@ -1,5 +1,13 @@
 # Work log — everything
 
+## 20 Dec 2026 — Study Plans major-nav page + Plan settings (branch `study-plan`, not deployed)
+
+- Problem (Jim video): Plans opened with the Explore sub-page header (back arrow + small title). Fix: Plans is a major navbar tab inside StudentHub like Tasks — title header, no back, + button, settings lines top-right. Pair toggle swaps Tasks/Plans tabs (no route); old `/study-plans` route redirects to the Plans tab. Navbar-edit guard no longer kicks Plans/You to Home.
+- Plan settings drawer shares the Task settings structure: first section Manage only (Manage plans — edit/archive/+ Plan; Manage tags — shared with Tasks, edit in Task settings), second section Show on Home / Show done / Show on Calendar, no third section.
+- Toggles are real, stored as `planSettings` in `user_preferences` (defaults mirror Tasks: Home/Calendar off, done on; guest local cache + account sync): Show on Home adds a Study Plans card on Home (today + missed topics, tickable); Show done off hides done topics, completed and archived plans (Manage plans still lists all); Show on Calendar adds emerald dots + a Study Plans section on the selected day (tickable).
+- Explore toggle settings icon: broken gear replaced with the Profile page (YouTab) settings SVG in the shared icon set. Shell cache v10 → v11.
+- Tests: 278/278 (new: Plans tab pair mapping, planSettings defaults/validation/preference round-trip). Build pass (pre-existing chunk warning). Screenshots Plans/settings/Explore light+dark, Plans 320 (CSS harness with built CSS).
+
 ## 20 Dec 2026 — Navbar corrections (branch `study-plan`, not deployed)
 
 - Problem (Jim screenshots): Profile avatar / Bell / Dark toggle showed on every page; pill was always dark in light theme; Explore toggle circle opened GPA.

@@ -10,7 +10,6 @@ import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
 import TargetGpaPage from '@/components/gpa/TargetGpaPage';
 import AttendancePage from '@/components/attendance/AttendancePage';
-import StudyPlansPage from '@/components/study/StudyPlansPage';
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 
@@ -139,14 +138,9 @@ export default function App() {
           </GpaPage>
         }
       />
-      <Route
-        path="/study-plans"
-        element={
-          <GpaPage title="Study Plans" backTab="Explore">
-            <StudyPlansPage user={user} />
-          </GpaPage>
-        }
-      />
+      {/* Plans is a major navbar page now (Jim, 20 Dec 2026);
+          the old route lands on that tab. */}
+      <Route path="/study-plans" element={<Navigate to="/" replace state={{ activeTab: 'Plans' }} />} />
       <Route
         path="/profile"
         element={

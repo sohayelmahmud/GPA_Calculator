@@ -22,7 +22,7 @@ export function isNavTab(value: unknown): value is NavTab {
 }
 
 /** Fixed five: Home first, Explore last, middle three in chosen order. */
-export function normalizeNavTabs(tabs: readonly NavTab[]): MainNavTab[] {
+export function normalizeNavTabs(tabs: readonly string[]): MainNavTab[] {
   const middle = [...new Set(tabs)].filter(
     (tab): tab is (typeof MIDDLE_NAV_TABS)[number] =>
       (MIDDLE_NAV_TABS as readonly string[]).includes(tab),

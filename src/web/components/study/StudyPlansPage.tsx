@@ -6,6 +6,8 @@ import {
 } from '@shared/studyPlan';
 import { Card, Icon } from '@/components/shared';
 import BottomSheet from '@/components/shared/BottomSheet';
+import RightDrawer from '@/components/shared/RightDrawer';
+import { usePlanSettings } from './planSettings';
 import { confirmDialog } from '@/components/shared/ConfirmDialog';
 import PillStepper from '@/components/attendance/PillStepper';
 import {
@@ -76,6 +78,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [taskTags, setTaskTags] = useState<StudyPlanTag[]>([]);
   const [openPanel, setOpenPanel] = useState<'tag' | 'course' | null>(null);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPanel, setSettingsPanel] = useState<'plans' | 'tags' | null>(null);
+  const { settings: planSettings, updatePlanSettings } = usePlanSettings(Boolean(userId));
   const syncedForRef = useRef<string | null>(null);
 
   const profile = useMemo(() => {
@@ -250,8 +255,11 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     setOpenPlanId(plan.id);
   };
 
-  const activePlans = plans.filter((plan) => !plan.archived);
-  const archivedPlans = plans.filter((plan) => plan.archived);
+  // Show done off hides completed + archived plans from the grid
+  // (Manage plans in settings still lists everything).
+  const activePlans = plans.filter((plan) => !plan.archived
+    && (planSettings.showDone || planStats(plan, today).status !== 'done'));
+  const archivedPlans = planSettings.showDone ? plans.filter((plan) => plan.archived) : [];
   const openPlan = openPlanId ? plans.find((plan) => plan.id === openPlanId) : undefined;
 
   const planCard = (plan: StudyPlan) => {
@@ -416,7 +424,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
           </section>
         )}
 
-        {stats.doneItems.length > 0 && (
+        {planSettings.showDone && stats.doneItems.length > 0 && (
           <section>
             <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
               className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
@@ -437,15 +445,100 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-24">
+      {/* Major navbar page like Tasks (Jim, 20 Dec 2026): title
+          header, no back arrow, settings lines top-right. */}
+      <div className="flex items-start justify-between">
+        <h1 className="text-2xl font-bold text-[#172235]">Study Plans</h1>
+        <button type="button" aria-label="Plan settings" onClick={() => { setSettingsPanel(null); setSettingsOpen(true); }}
+          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+          <Icon name="grip" className="h-5 w-5" />
+        </button>
+      </div>
+      {settingsOpen && (
+        <RightDrawer label="Plan settings" onClose={() => { setSettingsOpen(false); setSettingsPanel(null); }}>
+          <h2 className="text-base font-bold text-[#172235]">Plan settings</h2>
+          <div className="mt-2">
+            {/* First section: Manage only (Jim, 20 Dec 2026). */}
+            <button type="button" aria-expanded={settingsPanel === 'plans'}
+              onClick={() => setSettingsPanel(settingsPanel === 'plans' ? null : 'plans')}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Manage plans <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'plans' ? '-rotate-90' : 'rotate-90'}`} />
+            </button>
+            {settingsPanel === 'plans' && (
+              <div className="border-b border-[#e7e8e3] pb-3">
+                {plans.length === 0
+                  ? <p className="py-2 text-xs text-[#98a2b3]">No plans yet.</p>
+                  : plans.map((plan) => (
+                    <div key={plan.id} className="flex items-center gap-1 py-1">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-[#172235]">{plan.name}</span>
+                        <span className="block text-xs text-[#98a2b3]">{plan.archived ? 'Archived' : `${planStats(plan, today).percent}% done`}</span>
+                      </span>
+                      <button type="button" aria-label={`Edit ${plan.name}`} title="Edit"
+                        onClick={() => { setSettingsOpen(false); setSettingsPanel(null); startEdit(plan); }}
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+                        <Icon name="pencil" className="h-5 w-5" />
+                      </button>
+                      <button type="button" onClick={() => updatePlan({ ...plan, archived: !plan.archived })}
+                        className="rounded-full bg-[#eef2f7] px-3 py-1.5 text-xs font-bold text-[#475467]" style={{ minHeight: 0 }}>
+                        {plan.archived ? 'Unarchive' : 'Archive'}
+                      </button>
+                    </div>
+                  ))}
+                <button type="button" onClick={() => { setSettingsOpen(false); setSettingsPanel(null); startCreate(); }}
+                  className="mt-3 w-full rounded-xl bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                  + Plan
+                </button>
+              </div>
+            )}
+            <button type="button" aria-expanded={settingsPanel === 'tags'}
+              onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
+              className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
+              Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
+            </button>
+            {settingsPanel === 'tags' && (
+              <div className="border-b border-[#e7e8e3] pb-3">
+                {taskTags.length === 0
+                  ? <p className="py-2 text-xs text-[#98a2b3]">No personal tags yet.</p>
+                  : taskTags.map((tag) => (
+                    <div key={tag.title} className="flex items-center gap-2.5 py-2.5">
+                      <span className="h-3.5 w-3.5 shrink-0 rounded-full" style={{ backgroundColor: tag.color === 'none' ? '#cbd5e1' : tag.color }} />
+                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{tag.title}</span>
+                    </div>
+                  ))}
+                <p className="pt-1 text-xs text-[#667085]">Tags are shared with Tasks — create or edit them in Task settings.</p>
+              </div>
+            )}
+            <div aria-hidden className="h-5" />
+            {/* Second section: Home / done / Calendar only.
+                No third section for now (Jim, 20 Dec 2026). */}
+            {([
+              ['showOnHome', 'Show on Home'],
+              ['showDone', 'Show done'],
+              ['showOnCalendar', 'Show on Calendar'],
+            ] as const).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between border-b border-[#e7e8e3] py-3.5">
+                <span className="text-sm font-semibold text-[#172235]">{label}</span>
+                <button type="button" role="switch" aria-checked={planSettings[key]} aria-label={label}
+                  onClick={() => updatePlanSettings({ [key]: !planSettings[key] })}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${planSettings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                  style={{ minHeight: 0, minWidth: 0 }}>
+                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${planSettings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </RightDrawer>
+      )}
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest plans stay on this device. Sign in to sync.</p>}
       {openPlan ? detail(openPlan) : (
         <>
           {activePlans.length === 0 ? (
             <Card className="text-center">
               <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="plan" /></div>
-              <h2 className="font-semibold text-[#172235]">No study plans yet</h2>
-              <p className="mt-1 text-sm text-[#667085]">Paste your topics, pick topics per day, and see what to study today.</p>
+              <h2 className="font-semibold text-[#172235]">{plans.length ? 'Nothing to show' : 'No study plans yet'}</h2>
+              <p className="mt-1 text-sm text-[#667085]">{plans.length ? 'Done plans are hidden — turn on Show done in Plan settings.' : 'Paste your topics, pick topics per day, and see what to study today.'}</p>
               <button type="button" onClick={startCreate}
                 className="mt-4 rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>
                 New plan

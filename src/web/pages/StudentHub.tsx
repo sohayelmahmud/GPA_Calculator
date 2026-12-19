@@ -12,6 +12,7 @@ import type { NavDefaults } from '@shared/navTabs';
 import ExploreTab from '@/components/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
+import StudyPlansPage from '@/components/study/StudyPlansPage';
 import PaperViewer from '@/components/papers/PaperViewer';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
@@ -1275,7 +1276,7 @@ export default function StudentHub({
       setNavigationTabs(savedTabs);
       setNavDefaults(savedDefaults);
       setNavigationError('');
-      if (!savedTabs.includes(activeTab)) { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
+      if (!savedTabs.includes(activeTab) && activeTab !== 'You' && activeTab !== 'Plans') { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
       if (user) {
         setPendingNavTabsSync(user.id, true);
         void syncNavTabs(savedTabs, user.id, savedDefaults).catch(() => {
@@ -1403,6 +1404,8 @@ export default function StudentHub({
           showPapersCard={false}
           onOpenTimetable={() => selectTab('Timetable')}
           onOpenTasks={() => selectTab('Tasks')}
+          userId={user?.id ?? null}
+          onOpenPlans={() => selectTab('Plans')}
           onOpenProfile={() => selectTab('You')}
           tasks={visibleTasks}
           onToggleTask={(task) => void toggleTask(task)}
@@ -1434,6 +1437,7 @@ export default function StudentHub({
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           courses={visibleSchedule.courses}
           onToggleDeadline={(task) => void toggleTask(task)}
+          userId={user?.id ?? null}
           needsSectionGuide={needsSectionGuide}
           onSetSection={openSectionSetup}
         />
@@ -1537,6 +1541,7 @@ export default function StudentHub({
           }}
         />
       )}
+      {activeTab === 'Plans' && <StudyPlansPage user={user} />}
       {activeTab === 'Explore' && <ExploreTab />}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (

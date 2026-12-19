@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
 import TasksCard from '../tasks/TasksCard';
+import PlansCard from '../study/PlansCard';
 import PapersCard from '../papers/PapersCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
@@ -99,6 +100,8 @@ export default function TodayTab({
   onOpenPapersPage,
   onOpenTimetable,
   onOpenTasks,
+  userId = null,
+  onOpenPlans,
   tasks,
   onToggleTask,
   needsSectionGuide = false,
@@ -124,6 +127,8 @@ export default function TodayTab({
   onOpenPapersPage: () => void;
   onOpenTimetable: () => void;
   onOpenTasks?: () => void;
+  userId?: string | null;
+  onOpenPlans?: () => void;
   tasks: StudentHubTask[];
   onToggleTask: (task: StudentHubTask) => void;
   isGuest?: boolean;
@@ -424,6 +429,7 @@ export default function TodayTab({
         <>
           <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
           <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} />
+          <PlansCard userId={userId} onOpenPlans={onOpenPlans} />
         </>
       )}
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}

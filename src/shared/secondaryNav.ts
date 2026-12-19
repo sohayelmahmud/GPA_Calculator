@@ -26,7 +26,7 @@ const META: Record<NavDestination, { icon: string; label: string; action: Second
   timer: { icon: 'clock', label: 'Timer', action: { kind: 'coming-soon', message: 'Timer — coming soon' } },
   calendar: { icon: 'calendar', label: 'Calendar', action: { kind: 'tab', tab: 'Timetable' } },
   tasks: { icon: 'check', label: 'Tasks', action: { kind: 'tab', tab: 'Tasks' } },
-  plans: { icon: 'plan', label: 'Plans', action: { kind: 'route', path: '/study-plans' } },
+  plans: { icon: 'plan', label: 'Plans', action: { kind: 'tab', tab: 'Plans' } },
   papers: { icon: 'book', label: 'Papers', action: { kind: 'tab', tab: 'Papers' } },
   notes: { icon: 'note', label: 'Notes', action: { kind: 'coming-soon', message: 'Notes — coming soon' } },
   explore: { icon: 'compass', label: 'Explore', action: { kind: 'tab', tab: 'Explore' } },
@@ -92,6 +92,7 @@ export function destinationForTab(tab: string | null): NavDestination {
   switch (tab) {
     case 'Timetable': return 'calendar';
     case 'Tasks': return 'tasks';
+    case 'Plans': return 'plans';
     case 'Papers': return 'papers';
     case 'Explore': return 'explore';
     case 'You': return 'you';

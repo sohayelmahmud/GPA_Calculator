@@ -16,6 +16,8 @@ import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
 import { calendarDeadlineDates, calendarDeadlinesOnDate, deadlineTag } from '@shared/deadlines';
 import { useTaskSettings } from '../tasks/taskSettings';
+import { usePlanSettings } from '../study/planSettings';
+import { usePlans } from '../study/usePlans';
 import { WEEKDAY_LETTERS, calendarFoldHeight, clampDragOffset, expandedWeeksOf, headerMonthOf, inlineMonthLabel, isCurrentWeek, mondayOfDate, shiftWeek, snapDurationMs, snapTargetOffset, snapWeekDirection, weekDaysOf } from '@shared/calendarWeek';
 
 const slotAccentBars = ['bg-[#7c90c9]', 'bg-[#359a7a]', 'bg-[#8c67b8]', 'bg-[#c48b45]'];
@@ -186,6 +188,7 @@ export default function TimetableTab({
   exams = [],
   courses = [],
   onToggleDeadline,
+  userId = null,
   needsSectionGuide = false,
   onSetSection,
 }: {
@@ -209,6 +212,7 @@ export default function TimetableTab({
   exams?: StudentHubExam[];
   courses?: Array<{ code: string; name: string }>;
   onToggleDeadline?: (task: StudentHubTask) => void;
+  userId?: string | null;
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
@@ -272,6 +276,14 @@ export default function TimetableTab({
   const deadlineDates = calendarDeadlineDates(
     taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines,
     taskSettings.showOnCalendar);
+  // Plan topics join Calendar only when Show on Calendar is on in
+  // Plan settings (default off, Jim 20 Dec 2026).
+  const { settings: planSettings } = usePlanSettings(Boolean(userId));
+  const { plans: studyPlans, toggleItem: togglePlanItem } = usePlans(userId);
+  const planDates = new Set(planSettings.showOnCalendar
+    ? studyPlans.filter((plan) => !plan.archived)
+      .flatMap((plan) => plan.items.map((item) => item.scheduledDate))
+    : []);
   const examDates = new Set(exams.map((exam) => exam.date));
   const makeupDates = new Set(makeupClasses.map((makeup) => makeup.date));
   const classExceptions = schedule.classExceptions ?? [];
@@ -402,6 +414,12 @@ export default function TimetableTab({
   // Show on Calendar is on — never mixed in (Jim, 16 Dec 2026).
   const selectedOwnTasks = taskSettings.showOnCalendar
     ? calendarDeadlinesOnDate(ownTasks, selectedDate, true) : [];
+  const selectedPlanTopics = planSettings.showOnCalendar
+    ? studyPlans.filter((plan) => !plan.archived)
+      .flatMap((plan) => plan.items
+        .filter((item) => item.scheduledDate === selectedDate)
+        .map((item) => ({ plan, item })))
+    : [];
   const selectedIsPast = selectedDate < todayKey;
   const selectedMakeup: RoutineSlot[] = makeupClasses
     .filter((makeup) => makeup.date === selectedDate)
@@ -502,6 +520,7 @@ export default function TimetableTab({
           {examDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#b8864b]" />}
           {deadlineDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-white' : 'deadline-dot'}`} />}
           {makeupDates.has(key) && <span className="h-1.5 w-1.5 rounded-full bg-[#8b5cf6]" />}
+          {planDates.has(key) && <span className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-emerald-300' : 'bg-emerald-600'}`} />}
           {hasClassChangeOn(key, WEEKDAY_SHORT[(date.getDay() + 6) % 7]) && <span className="h-1.5 w-1.5 rounded-full bg-[#d92d20]" />}
         </span>
       </button>
@@ -1036,6 +1055,34 @@ export default function TimetableTab({
               </div>
             ) : (
               <Card compact dense><EmptyState>No tasks{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
+            )}
+          </section>
+          )}
+
+          {planSettings.showOnCalendar && (
+          <section>
+            <h2 className="mb-2 text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Study Plans</h2>
+            {selectedPlanTopics.length ? (
+              <Card compact dense>
+                <div className="divide-y divide-[#eef0ec]">
+                  {selectedPlanTopics.map(({ plan, item }) => (
+                    <div key={`${plan.id}-${item.id}`} className={`flex items-center gap-3 py-2 ${selectedIsPast ? 'opacity-60' : ''}`}>
+                      <button type="button" aria-label={item.done ? `Mark ${item.title} not done` : `Mark ${item.title} done`}
+                        aria-pressed={item.done} onClick={() => togglePlanItem(plan, item.id)}
+                        style={{ minWidth: 0, minHeight: 0 }}
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-95 ${item.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#94a3b8] bg-white text-transparent'}`}>
+                        <Icon name="check" className="h-4 w-4" />
+                      </button>
+                      <span className="min-w-0 flex-1">
+                        <span className={`block break-words text-sm font-semibold ${item.done ? 'text-[#667085] line-through' : 'text-[#172235]'}`}>{item.title}</span>
+                        <span className="block break-words text-xs text-[#667085]">{plan.name}</span>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            ) : (
+              <Card compact dense><EmptyState>No plan topics{selectedDate === todayKey ? ' today' : ' this day'}.</EmptyState></Card>
             )}
           </section>
           )}

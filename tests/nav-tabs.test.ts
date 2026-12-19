@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
-import { secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
-import { validatePreferences, parseStoredPreferences } from '../src/shared/preferences.ts';
+import { destinationForTab, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
+import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
@@ -209,4 +209,26 @@ test('preferences: onboardingSeen + activeSemesterId merge without wiping, per u
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), { preferences: null });
+});
+
+test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () => {
+  assert.equal(destinationForTab('Plans'), 'plans');
+  assert.deepEqual(secondaryForDestination('tasks').action, { kind: 'tab', tab: 'Plans' });
+  assert.deepEqual(secondaryForDestination('plans').action, { kind: 'tab', tab: 'Tasks' });
+  assert.equal(secondaryForDestination('explore').icon, 'settings');
+});
+
+test('planSettings: defaults mirror tasks, validation drops junk, rejects bad', () => {
+  assert.deepEqual(resolvePlanSettings(null),
+    { showOnHome: false, showDone: true, showOnCalendar: false });
+  assert.deepEqual(validatePlanSettings({ showOnHome: true, swipeLeft: 'delete' }),
+    { showOnHome: true });
+  assert.equal(validatePlanSettings({ showDone: 'yes' }), null);
+  assert.deepEqual(
+    validatePreferences({ planSettings: { showOnCalendar: true } })?.planSettings,
+    { showOnCalendar: true });
+  assert.equal(validatePreferences({ planSettings: { showOnHome: 1 } }), null);
+  assert.deepEqual(
+    parseStoredPreferences(JSON.stringify({ planSettings: { showDone: false } })).planSettings,
+    { showDone: false });
 });
