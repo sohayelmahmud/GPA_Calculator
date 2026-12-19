@@ -188,3 +188,9 @@ test('empty task/plan sections hide on Calendar and Home (Jim, 20 Dec 2026)', as
   assert.match(plansCard, /if \(rows\.length === 0\) return null/);
   assert.doesNotMatch(plansCard, /No plan topics today/);
 });
+
+test('entering Tasks re-reads tags made in Plan settings', async () => {
+  const { readFileSync } = await import('node:fs');
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.match(hub, /if \(activeTab === 'Tasks'\) void refreshTasks\(\)/);
+});

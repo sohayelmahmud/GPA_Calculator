@@ -632,6 +632,15 @@ export default function StudentHub({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
 
+  // Re-read tasks/tags when entering Tasks: a tag created in
+  // Plan settings writes the same task_tags table, but this
+  // parent state was fetched once and went stale (Jim found
+  // his Plan-made "Test" tag missing in Tasks, 20 Dec 2026).
+  useEffect(() => {
+    if (activeTab === 'Tasks') void refreshTasks().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;
     setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done, doneAt: done ? new Date().toISOString() : null } : x));
