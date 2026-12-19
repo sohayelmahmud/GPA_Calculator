@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
-import { destinationForTab, secondaryForDestination, slotDestination, toggleReplacesHistory } from '../src/shared/secondaryNav.ts';
+import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
@@ -325,30 +325,94 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.22\); \}/);
 });
 
-test('pair toggle replaces history entry, normal nav still pushes', () => {
-  // GPA <-> Target and Tasks <-> Plans share one history entry:
-  // back leaves the pair instead of walking every toggle.
-  assert.equal(toggleReplacesHistory('gpa', 'target'), true);
-  assert.equal(toggleReplacesHistory('target', 'gpa'), true);
-  assert.equal(toggleReplacesHistory('tasks', 'plans'), true);
-  assert.equal(toggleReplacesHistory('plans', 'tasks'), true);
-  // Unpaired toggles and normal navbar taps keep pushing.
-  assert.equal(toggleReplacesHistory('attendance', 'gpa'), false);
-  assert.equal(toggleReplacesHistory('explore', 'settings'), false);
-  assert.equal(toggleReplacesHistory('explore', 'gpa'), false);
-  assert.equal(toggleReplacesHistory('home', 'tasks'), false);
-  assert.equal(toggleReplacesHistory('gpa', 'gpa'), false);
-  // Wiring: only the toggle circle passes viaToggle, route uses
-  // replace, tab select receives the replace flag.
+test('pair toggle holds two fixed levels, back never walks toggles', () => {
+  // Jim, 20 Dec 2026: prev -> GPA (level 3) -> Target
+  // (level 4); back Target -> GPA -> prev, however many times
+  // he toggled. Same for Tasks (base) -> Plans (upper).
+  assert.equal(pairToggleMode('gpa', 'target'), 'push');
+  assert.equal(pairToggleMode('target', 'gpa', 1), 'pop');
+  assert.equal(pairToggleMode('target', 'gpa', null), 'replace');
+  assert.equal(pairToggleMode('tasks', 'plans'), 'push');
+  assert.equal(pairToggleMode('plans', 'tasks', 1), 'pop');
+  assert.equal(pairToggleMode('plans', 'tasks', null), 'replace');
+  assert.equal(pairToggleMode('attendance', 'gpa'), 'normal');
+  assert.equal(pairToggleMode('explore', 'settings'), 'normal');
+  assert.equal(pairLevelFor('target'), 1);
+  assert.equal(pairLevelFor('gpa'), 0);
+  assert.equal(pairLevelFor('plans'), 1);
+  assert.equal(pairLevelFor('tasks'), 0);
+
+  // Simulate a real history stack: entries + index, push
+  // truncates forward entries, pop/back move the index.
+  type Entry = { page: string; pairLevel: number | null };
+  const simulate = (initial: Entry[]) => {
+    const stack = [...initial];
+    let idx = stack.length - 1;
+    return {
+      get page() { return stack[idx].page; },
+      get depth() { return idx + 1; },
+      toggle(to: string) {
+        const mode = pairToggleMode(
+          stack[idx].page as never, to as never, stack[idx].pairLevel,
+        );
+        if (mode === 'pop') { idx -= 1; return; }
+        const entry = { page: to, pairLevel: pairLevelFor(to as never) };
+        if (mode === 'replace') { stack[idx] = entry; return; }
+        stack.length = idx + 1;
+        stack.push(entry);
+        idx += 1;
+      },
+      back() { idx -= 1; },
+    };
+  };
+
+  // GPA pair: toggle five times, stack never grows past 4.
+  const gpa = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'explore', pairLevel: null },
+    { page: 'gpa', pairLevel: 0 },
+  ]);
+  for (const to of ['target', 'gpa', 'target', 'gpa', 'target']) gpa.toggle(to);
+  assert.equal(gpa.page, 'target');
+  assert.equal(gpa.depth, 4);
+  gpa.back(); assert.equal(gpa.page, 'gpa');
+  gpa.back(); assert.equal(gpa.page, 'explore');
+
+  // Tasks pair: same, back Plans -> Tasks -> Home.
+  const tasks = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'tasks', pairLevel: 0 },
+  ]);
+  for (const to of ['plans', 'tasks', 'plans', 'tasks', 'plans']) tasks.toggle(to);
+  assert.equal(tasks.page, 'plans');
+  assert.equal(tasks.depth, 3);
+  tasks.back(); assert.equal(tasks.page, 'tasks');
+  tasks.back(); assert.equal(tasks.page, 'home');
+
+  // Upper page reached directly (no base below): toggle down
+  // replaces with the base, then the pair holds two levels.
+  const direct = simulate([
+    { page: 'home', pairLevel: null },
+    { page: 'plans', pairLevel: null },
+  ]);
+  direct.toggle('tasks'); assert.equal(direct.page, 'tasks');
+  assert.equal(direct.depth, 2);
+  direct.toggle('plans'); assert.equal(direct.depth, 3);
+  direct.back(); assert.equal(direct.page, 'tasks');
+  direct.back(); assert.equal(direct.page, 'home');
+
+  // Wiring: toggle circle pops/pushes by pair mode, direct
+  // Target seeds GPA below it, Plans push carries pairLevel.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
-  assert.match(nav, /const replace = viaToggle && toggleReplacesHistory\(current, destination\);/);
-  assert.match(nav, /navigate\(action\.path, \{ replace, state:/);
-  assert.match(nav, /onTabSelect\(action\.tab as StudentHubTab, replace\);/);
+  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
+  assert.match(nav, /if \(pairMode === 'pop'\) \{ navigate\(-1\); return; \}/);
+  assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
+  assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
+  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Explore', pairLevel: 0 \} \}\);/);
   assert.match(nav, /go\(secondary\.destination, true\)/);
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
-  assert.match(hub, /const selectTab = \(tab: StudentHubTab, forceReplace = false\)/);
-  assert.match(hub, /const mode = forceReplace \? 'replace' : tabHistoryMode\(activeTab, tab\);/);
-  // Normal navbar tap from a subpage still pops the subpage first.
-  assert.match(hub, /if \(subpageOpen && !forceReplace\)/);
+  assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
+  assert.match(hub, /pairLevel: tab === 'Plans' && pairMode === 'push' \? 1/);
+  assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
 });

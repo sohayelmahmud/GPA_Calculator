@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '../shared';
@@ -11,7 +11,9 @@ import {
   destinationMeta,
   secondaryForDestination,
   slotDestination,
-  toggleReplacesHistory,
+  pairLevelFor,
+  pairToggleMode,
+  type PairToggleMode,
   type NavDestination,
 } from '@shared/secondaryNav';
 
@@ -29,7 +31,7 @@ export default function BottomNavBar({
   visibleTabs?: StudentHubTab[];
   navDefaults?: NavDefaults;
   userName?: string | null;
-  onTabSelect: (tab: StudentHubTab, replace?: boolean) => void;
+  onTabSelect: (tab: StudentHubTab, pairMode?: PairToggleMode) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -59,18 +61,42 @@ export default function BottomNavBar({
     if (selectedIndex >= 0) setSliderIndex(selectedIndex);
   }, [selectedIndex]);
 
-  // Pair toggles (GPA <-> Target, Tasks <-> Plans) replace the
-  // current history entry; normal navbar taps push as before
-  // (Jim, 20 Dec 2026).
+  // Pair pages hold two fixed history levels (Jim, 20 Dec
+  // 2026): GPA base, Target above it; Tasks base, Plans above
+  // it. Toggle up pushes the upper page, toggle down pops to
+  // the base entry below, so back from Target -> GPA -> the
+  // page before GPA however many times he toggled.
+  const routeState = location.state && typeof location.state === 'object'
+    ? location.state as Record<string, unknown>
+    : {};
+  // Target reached directly (Explore card, deep link) has no
+  // GPA entry below it: seed one under it before paint, so the
+  // pair always sits GPA (level 3) under Target (level 4).
+  useLayoutEffect(() => {
+    if (location.pathname === '/target-gpa' && routeState.pairLevel !== 1) {
+      navigate('/gpa', { replace: true, state: { activeTab: 'Explore', pairLevel: 0 } });
+      navigate('/target-gpa', { state: { activeTab: 'Explore', pairLevel: 1 } });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
+
   const go = (destination: NavDestination, viaToggle = false) => {
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
-    const replace = viaToggle && toggleReplacesHistory(current, destination);
+    const pairMode = viaToggle
+      ? pairToggleMode(current, destination, routeState.pairLevel)
+      : 'normal';
+    if (pairMode === 'pop') { navigate(-1); return; }
     if (action.kind === 'route') {
-      if (location.pathname !== action.path) navigate(action.path, { replace, state: { activeTab: 'Explore' } });
+      if (location.pathname !== action.path) {
+        navigate(action.path, {
+          replace: pairMode === 'replace',
+          state: { activeTab: 'Explore', pairLevel: pairLevelFor(destination) },
+        });
+      }
       return;
     }
-    onTabSelect(action.tab as StudentHubTab, replace);
+    onTabSelect(action.tab as StudentHubTab, pairMode === 'normal' ? undefined : pairMode);
   };
 
   // Toggle circle page change spreads circularly from the button,

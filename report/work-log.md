@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 20 Dec 2026 — Pair toggle back stack corrected: two fixed levels (branch `study-plan`, not deployed)
+
+- Jim exact model: prev page -> GPA (level 3) -> Target (level 4); back Target -> GPA -> prev, however many times he toggled. The replace-every-toggle entry below was wrong (back from Target skipped GPA).
+- Fix: `pairToggleMode`/`pairLevelFor` in `secondaryNav.ts`. Toggle up (GPA -> Target, Tasks -> Plans) pushes the upper page with `pairLevel: 1` history state; toggle down pops to the base entry below (no duplicate entries). Target reached directly (Explore card/deep link) seeds a GPA entry under it before paint, so the pair always sits GPA under Target. Plans reached directly toggles down by replacing with Tasks, then holds two levels. Navbar tap from Plans collapses the pair (pop to Today, push tapped tab) so back still goes Home; refresh on Plans counts depth 2 for the Home entry.
+- Shell cache v19 → v20. Tests 288/288 (history-stack simulation: 5 toggles each pair, depth capped, backs Target -> GPA -> Explore and Plans -> Tasks -> Home, direct-entry case), build pass.
+
 ## 20 Dec 2026 — Pair toggle back stack: replace, not push (branch `study-plan`, not deployed)
 
 - Problem (Jim): GPA <-> Target toggle pushed a history entry every tap, so phone back walked every toggle instead of leaving the pair.

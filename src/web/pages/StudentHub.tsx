@@ -9,6 +9,7 @@ import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { NavDefaults } from '@shared/navTabs';
+import type { PairToggleMode } from '@shared/secondaryNav';
 import ExploreTab from '@/components/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
@@ -173,9 +174,12 @@ export default function StudentHub({
     if (routeState.seeded) {
       // Reload mid-stack: the stack is already shaped
       // [Today, navbar?, subpage?], so the bottom is below us.
+      // Plans pushed above Tasks (pair upper level) sits two
+      // entries above Today, like a subpage.
+      const depth = hasSubpage || routeState.pairLevel === 1 ? 2 : 1;
       bottomIdxRef.current = initialTab === 'Today' && !hasSubpage
         ? idx
-        : Math.max(0, idx - (hasSubpage ? 2 : 1));
+        : Math.max(0, idx - depth);
       return;
     }
     // Shape the stack even when arriving from another route (idx > 0)
@@ -209,7 +213,7 @@ export default function StudentHub({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
-  const selectTab = (tab: StudentHubTab, forceReplace = false) => {
+  const selectTab = (tab: StudentHubTab, pairMode?: PairToggleMode) => {
     const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
     if (tab === activeTab) {
       if (subpageOpen) navigate(-1);
@@ -220,16 +224,24 @@ export default function StudentHub({
     setActiveTab(tab);
     const idx = (window.history.state as { idx?: number } | null)?.idx
       ?? bottomIdxRef.current ?? 0;
-    // Pair toggle (Tasks <-> Plans) replaces its entry explicitly,
-    // even though navbar-page switches already replace.
-    const mode = forceReplace ? 'replace' : tabHistoryMode(activeTab, tab);
+    // Pair toggle Tasks -> Plans pushes Plans one level above
+    // Tasks (Jim, 20 Dec 2026); Plans -> Tasks with no Tasks
+    // entry below replaces. Toggling down with Tasks below is
+    // a history pop in BottomNavBar, never reaches here.
+    const mode = pairMode === 'push' || pairMode === 'replace'
+      ? pairMode
+      : tabHistoryMode(activeTab, tab);
     if (mode === 'back') {
       const delta = homeTapDelta(idx, bottomIdxRef.current);
       if (delta < 0) navigate(delta);
       else navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
       return;
     }
-    if (subpageOpen && !forceReplace) {
+    // Navbar tap from the pair upper level (Plans above Tasks)
+    // collapses the pair like a subpage: pop to Today first,
+    // then push the tapped tab, so back still goes Home.
+    const pairUpperOpen = routeState.pairLevel === 1 && !pairMode;
+    if ((subpageOpen || pairUpperOpen) && !pairMode) {
       // Pop the subpage and its parent first, then push the tapped
       // tab above Today (see pendingTabRef in the pop effect).
       const delta = homeTapDelta(idx, bottomIdxRef.current);
@@ -239,7 +251,16 @@ export default function StudentHub({
         return;
       }
     }
-    navigate('/', { replace: mode === 'replace', state: { activeTab: tab, seeded: true } });
+    navigate('/', {
+      replace: mode === 'replace',
+      state: {
+        activeTab: tab,
+        seeded: true,
+        // Plans pushed by the toggle is the pair upper level;
+        // Tasks is the base. Other tabs carry no pair level.
+        pairLevel: tab === 'Plans' && pairMode === 'push' ? 1 : tab === 'Tasks' ? 0 : null,
+      },
+    });
   };
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(

@@ -101,21 +101,40 @@ export function secondaryForDestination(
 }
 
 /**
- * Pair toggles replace the current history entry instead of
- * pushing each toggle (Jim, 20 Dec 2026): GPA <-> Target GPA and
- * Tasks <-> Plans share one entry, so back from either lands on
- * the page before the pair, never walks every toggle. Normal
- * navbar taps and unpaired toggles (Attendance -> GPA, Explore ->
- * Settings) keep pushing as before.
+ * Pair pages hold two fixed history levels (Jim, 20 Dec 2026):
+ * GPA is level 3, Target GPA level 4 above the page he came
+ * from; Tasks is the base navbar level, Plans one above it.
+ * Toggling up pushes the upper page, toggling down pops back
+ * to the base entry already below — so however many times he
+ * toggles, back from Target lands on GPA, then on the page
+ * before GPA (never walks every toggle, never skips GPA).
+ * The upper entry carries pairLevel: 1 in history state; an
+ * upper page reached directly (no base below) toggles down by
+ * replacing itself with the base. Normal navbar taps and
+ * unpaired toggles (Attendance -> GPA, Explore -> Settings)
+ * keep their usual history behaviour.
  */
-export function toggleReplacesHistory(
+export type PairToggleMode = 'push' | 'pop' | 'replace' | 'normal';
+
+export function pairToggleMode(
   current: NavDestination,
   destination: NavDestination,
-): boolean {
-  return (current === 'gpa' && destination === 'target')
-    || (current === 'target' && destination === 'gpa')
-    || (current === 'tasks' && destination === 'plans')
-    || (current === 'plans' && destination === 'tasks');
+  currentPairLevel?: unknown,
+): PairToggleMode {
+  if ((current === 'gpa' && destination === 'target')
+    || (current === 'tasks' && destination === 'plans')) return 'push';
+  if ((current === 'target' && destination === 'gpa')
+    || (current === 'plans' && destination === 'tasks')) {
+    return currentPairLevel === 1 ? 'pop' : 'replace';
+  }
+  return 'normal';
+}
+
+/** History-state level for a pair destination entry. */
+export function pairLevelFor(destination: NavDestination): 0 | 1 | null {
+  if (destination === 'target' || destination === 'plans') return 1;
+  if (destination === 'gpa' || destination === 'tasks') return 0;
+  return null;
 }
 
 export function destinationForPath(pathname: string): NavDestination | null {
