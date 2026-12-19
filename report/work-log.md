@@ -1,5 +1,9 @@
 # Work log — everything
 
+## 20 Dec 2026 — MCP permission rows reordered (branch `study-plan`, not deployed)
+
+- Jim: Study plans row was added at the bottom; arrange the rows. New order: Profile, Schedule, Deadlines, My tasks, Study plans, Exams, GPA & courses, Past papers (CR rows unchanged after). Same picker drives create, edit-permissions and token detail, so all three show the new order.
+
 ## 20 Dec 2026 — MCP token form: Study Plans permission row (branch `study-plan`, not deployed)
 
 - Problem (Jim screenshot): New token form had no Study Plans option — `plans:read`/`plans:write` scopes and tools existed, but the `AREAS` list driving the permission picker in `AiAccessView.tsx` never got a Plans row, so the scope could not be granted at all.
