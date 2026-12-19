@@ -534,3 +534,11 @@ html[data-mode="dark"] .attendance-result[class*="bg-[#eef2f7]"] { background-co
 html[data-mode="dark"] .attendance-result { color: #c9d8fb !important; }
 html[data-mode="dark"] .attendance-result.text-red-700 { color: #fecaca !important; }
 html[data-mode="dark"] .attendance-result.text-\[\#475467\] { color: #cbd5e1 !important; }
+
+/* Study Plans chips/alerts, dark contrast (19 Dec 2026). */
+html[data-mode="dark"] [class*="bg-[#eef2f7]"] { background-color: rgba(255,255,255,.08) !important; }
+html[data-mode="dark"] [class*="bg-red-50"], html[data-mode="dark"] [class*="bg-red-100"] { background-color: rgba(228,67,50,.18) !important; }
+html[data-mode="dark"] [class*="bg-emerald-50"], html[data-mode="dark"] [class*="bg-emerald-100"] { background-color: rgba(5,150,105,.20) !important; }
+html[data-mode="dark"] .text-red-700 { color: #fecaca !important; }
+html[data-mode="dark"] .text-emerald-700 { color: #a7f3d0 !important; }
+html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [class*="border-[#e1e4df]"] { border-color: #2a3345 !important; }

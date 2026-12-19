@@ -1,0 +1,559 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AuthUser } from '@shared/types';
+import {
+  capacityCheck, cleanTopics, mergeEditedTopics, pktToday, planStats,
+  rebalancePlan, spreadPlanItems, type RebalanceMode, type StudyPlan,
+} from '@shared/studyPlan';
+import { Card, Icon } from '@/components/shared';
+import BottomSheet from '@/components/shared/BottomSheet';
+import { confirmDialog } from '@/components/shared/ConfirmDialog';
+import PillStepper from '@/components/attendance/PillStepper';
+import {
+  cacheStudentHubSchedule, fetchStudentHubExams, fetchStudentHubSchedule,
+  getDroppedCoursesStorageKey, loadAcademicProfile, loadCachedExams,
+  loadDroppedCourseCodes, loadStudentHubSchedule, type StudentHubExam,
+} from '@/lib/studentHubApi';
+import {
+  clearGuestPlans, fetchPlans, hasPendingPlanSync, loadCachedPlans,
+  persistPlan, replayPlanQueue, saveCachedPlans,
+} from '@/lib/studyPlans';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+function makeId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `plan-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function dateLabel(dateOnly: string): string {
+  const [y, m, d] = dateOnly.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
+    weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
+  });
+}
+
+function statusChip(plan: StudyPlan, today: string): { label: string; className: string } {
+  const stats = planStats(plan, today);
+  if (plan.archived) return { label: 'Archived', className: 'bg-[#eef2f7] text-[#475467]' };
+  switch (stats.status) {
+    case 'done': return { label: 'Done', className: 'bg-emerald-100 text-emerald-700' };
+    case 'behind': return { label: 'Behind', className: 'bg-red-100 text-red-700' };
+    case 'empty': return { label: 'No topics', className: 'bg-[#eef2f7] text-[#475467]' };
+    case 'no-target': return { label: 'Open-ended', className: 'bg-[#eef2fa] text-[#16336d]' };
+    default: return { label: 'On track', className: 'bg-emerald-100 text-emerald-700' };
+  }
+}
+
+interface Draft {
+  id: string | null;
+  name: string;
+  targetDate: string;
+  courseCode: string;
+  topicsPerDay: number;
+  restDays: number[];
+  revisionBufferDays: number;
+  topicsText: string;
+}
+
+const EMPTY_DRAFT: Draft = {
+  id: null, name: '', targetDate: '', courseCode: '',
+  topicsPerDay: 2, restDays: [], revisionBufferDays: 0, topicsText: '',
+};
+
+export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
+  const userId = user?.id ?? null;
+  const today = pktToday();
+  const [plans, setPlans] = useState<StudyPlan[]>(() => loadCachedPlans(userId));
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [formError, setFormError] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [showUpcoming, setShowUpcoming] = useState(false);
+  const [showDone, setShowDone] = useState(false);
+  const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
+  const [exams, setExams] = useState<StudentHubExam[]>([]);
+  const syncedForRef = useRef<string | null>(null);
+
+  const profile = useMemo(() => {
+    if (user?.program && user.semester) {
+      return { program: user.program, semester: user.semester, section: user.section ?? null };
+    }
+    return loadAcademicProfile(userId) ?? loadAcademicProfile(null);
+  }, [user, userId]);
+
+  // Course/exam link choices come from the student's own timetable.
+  useEffect(() => {
+    if (!profile) return;
+    const cached = loadStudentHubSchedule(profile.program, profile.semester, profile.section, userId);
+    if (cached) setCourses(cached.courses);
+    const cachedExams = loadCachedExams(profile.program, profile.semester, profile.section);
+    if (cachedExams) setExams(cachedExams);
+    let cancelled = false;
+    fetchStudentHubSchedule(profile.program, profile.semester, profile.section)
+      .then((fresh) => {
+        if (cancelled) return;
+        setCourses(fresh.courses);
+        cacheStudentHubSchedule(profile.program, profile.semester, profile.section, fresh, userId);
+      })
+      .catch(() => undefined);
+    fetchStudentHubExams(profile.program, profile.semester, profile.section)
+      .then((fresh) => { if (!cancelled) setExams(fresh); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [profile, userId]);
+
+  // Sync: guest plans merge up on sign-in; queued offline changes
+  // replay before pulling, and a pending local copy wins over server.
+  useEffect(() => {
+    setPlans(loadCachedPlans(userId));
+    if (!userId || syncedForRef.current === userId) return;
+    syncedForRef.current = userId;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const guestPlans = loadCachedPlans(null);
+        if (guestPlans.length) {
+          const mine = loadCachedPlans(userId);
+          const merged = [...mine];
+          for (const guest of guestPlans) {
+            if (!merged.some((plan) => plan.id === guest.id)) merged.push(guest);
+          }
+          setPlans(merged);
+          for (const guest of guestPlans) {
+            persistPlan(userId, merged, { kind: 'upsert', plan: guest });
+          }
+          clearGuestPlans();
+        }
+        await replayPlanQueue(userId);
+        const server = await fetchPlans();
+        if (cancelled) return;
+        const local = loadCachedPlans(userId);
+        const pending = hasPendingPlanSync(userId);
+        const merged = pending
+          ? [...server.filter((plan) => !local.some((mine) => mine.id === plan.id)), ...local]
+          : server;
+        setPlans(merged);
+        saveCachedPlans(userId, merged);
+      } catch { syncedForRef.current = null; }
+    })();
+    return () => { cancelled = true; };
+  }, [userId]);
+
+  useEffect(() => {
+    const onOnline = () => { if (userId) void replayPlanQueue(userId).catch(() => undefined); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [userId]);
+
+  const droppedCodes = profile
+    ? loadDroppedCourseCodes(getDroppedCoursesStorageKey(userId, profile.program, profile.semester))
+    : [];
+
+  const commit = (next: StudyPlan[], op: Parameters<typeof persistPlan>[2]) => {
+    setPlans(next);
+    persistPlan(userId, next, op);
+  };
+
+  const updatePlan = (plan: StudyPlan) => {
+    const stamped = { ...plan, updatedAt: new Date().toISOString() };
+    commit(plans.map((item) => (item.id === plan.id ? stamped : item)), { kind: 'upsert', plan: stamped });
+  };
+
+  const toggleItem = (plan: StudyPlan, itemId: string) => {
+    updatePlan({
+      ...plan,
+      items: plan.items.map((item) => item.id === itemId
+        ? { ...item, done: !item.done, doneAt: !item.done ? new Date().toISOString() : null }
+        : item),
+    });
+  };
+
+  const applyRebalance = (plan: StudyPlan, mode: RebalanceMode) => {
+    const result = rebalancePlan(plan, mode, today);
+    if (mode !== 'keep') updatePlan({ ...plan, items: result.items });
+  };
+
+  const deletePlan = async (plan: StudyPlan) => {
+    if (!(await confirmDialog(`Delete “${plan.name}” and its topics?`, { danger: true, confirmLabel: 'Delete' }))) return;
+    commit(plans.filter((item) => item.id !== plan.id), { kind: 'delete', planId: plan.id });
+    setOpenPlanId(null);
+  };
+
+  const startCreate = () => { setFormError(''); setDraft({ ...EMPTY_DRAFT }); };
+  const startEdit = (plan: StudyPlan) => {
+    setFormError('');
+    setDraft({
+      id: plan.id, name: plan.name, targetDate: plan.targetDate ?? '',
+      courseCode: plan.courseCode ?? '', topicsPerDay: plan.topicsPerDay,
+      restDays: plan.restDays, revisionBufferDays: plan.revisionBufferDays,
+      topicsText: [...plan.items].sort((a, b) => a.sortOrder - b.sortOrder).map((item) => item.title).join('\n'),
+    });
+  };
+
+  const draftTopics = draft ? cleanTopics(draft.topicsText) : [];
+  const draftCapacity = draft
+    ? capacityCheck(draftTopics.length, today, {
+      targetDate: draft.targetDate || null, topicsPerDay: draft.topicsPerDay,
+      restDays: draft.restDays, revisionBufferDays: draft.revisionBufferDays,
+    })
+    : null;
+  const draftExam = draft?.courseCode
+    ? exams.find((exam) => exam.courseCode.toUpperCase() === draft.courseCode.toUpperCase())
+    : undefined;
+
+  const saveDraft = async () => {
+    if (!draft) return;
+    if (!draft.name.trim()) { setFormError('Give the plan a name.'); return; }
+    if (draftTopics.length === 0) { setFormError('Add at least one topic, one per line.'); return; }
+    const existing = draft.id ? plans.find((plan) => plan.id === draft.id) : undefined;
+    // Moving the target re-spreads undone topics; done stays untouched.
+    if (existing && (existing.targetDate ?? '') !== draft.targetDate && existing.items.some((item) => item.done)) {
+      const ok = await confirmDialog(
+        'Target date changed. Undone topics will re-spread from today; done topics stay as they are.',
+        { confirmLabel: 'Re-spread' },
+      );
+      if (!ok) return;
+    }
+    const now = new Date().toISOString();
+    const base: StudyPlan = {
+      id: existing?.id ?? makeId(),
+      name: draft.name.trim(),
+      targetDate: draft.targetDate || null,
+      courseCode: draft.courseCode || null,
+      topicsPerDay: draft.topicsPerDay,
+      restDays: draft.restDays,
+      revisionBufferDays: draft.revisionBufferDays,
+      archived: existing?.archived ?? false,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      items: mergeEditedTopics(existing?.items ?? [], draftTopics, makeId),
+    };
+    const plan = { ...base, items: spreadPlanItems(base, today) };
+    commit(
+      existing ? plans.map((item) => (item.id === plan.id ? plan : item)) : [plan, ...plans],
+      { kind: 'upsert', plan },
+    );
+    setDraft(null);
+    setOpenPlanId(plan.id);
+  };
+
+  const activePlans = plans.filter((plan) => !plan.archived);
+  const archivedPlans = plans.filter((plan) => plan.archived);
+  const openPlan = openPlanId ? plans.find((plan) => plan.id === openPlanId) : undefined;
+
+  const planCard = (plan: StudyPlan) => {
+    const stats = planStats(plan, today);
+    const chip = statusChip(plan, today);
+    const todayTopic = stats.todayItems[0] ?? stats.overdueItems[0];
+    return (
+      <button key={plan.id} type="button" onClick={() => { setOpenPlanId(plan.id); setShowUpcoming(false); setShowDone(false); }}
+        className="flex min-h-[150px] flex-col rounded-2xl bg-white p-3.5 text-left shadow-sm">
+        <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#172235]">{plan.name}</span>
+        <span className={`mt-1.5 w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
+        <span className="mt-1 text-xs text-[#667085]">
+          {plan.targetDate
+            ? `${dateLabel(plan.targetDate)}${stats.daysLeft !== null ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft}d ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft}d left`}` : ''}`
+            : 'No target date'}
+          {plan.courseCode ? ` · ${plan.courseCode}` : ''}
+        </span>
+        {plan.courseCode && droppedCodes.includes(plan.courseCode) && (
+          <span className="mt-1 w-fit rounded bg-[#eef2f7] px-1.5 py-0.5 text-[11px] font-bold text-[#475467]">Course dropped</span>
+        )}
+        <span className="mt-2 text-[26px] font-extrabold leading-none text-[#16336d]">{stats.percent}%</span>
+        <span className="mt-2 block h-2 overflow-hidden rounded-full bg-[#e8edf7]">
+          <span className="block h-full rounded-full bg-emerald-600" style={{ width: `${stats.percent}%` }} />
+        </span>
+        <span className="mt-2 line-clamp-2 text-[13px] font-semibold text-[#344054]">
+          {todayTopic ? `Today: ${todayTopic.title}` : stats.status === 'done' ? 'All topics done' : 'Nothing due today'}
+        </span>
+        <span className="mt-auto pt-2 text-xs text-[#667085]">{stats.doneCount}/{stats.total} topics</span>
+      </button>
+    );
+  };
+
+  const itemRow = (plan: StudyPlan, itemId: string, title: string, done: boolean) => (
+    <div key={itemId} className="flex items-center gap-3 py-2">
+      <button type="button" aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
+        aria-pressed={done} onClick={() => toggleItem(plan, itemId)}
+        style={{ minWidth: 0, minHeight: 0 }}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-95 ${done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#94a3b8] bg-white text-transparent'}`}>
+        <Icon name="check" className="h-4 w-4" />
+      </button>
+      <span className={`min-w-0 break-words text-sm font-medium ${done ? 'text-[#667085] line-through' : 'text-[#172235]'}`}>{title}</span>
+    </div>
+  );
+
+  const detail = (plan: StudyPlan) => {
+    const stats = planStats(plan, today);
+    const chip = statusChip(plan, today);
+    const spreadPreview = rebalancePlan(plan, 'spread', today);
+    const catchupPreview = rebalancePlan(plan, 'catchup', today);
+    return (
+      <div className="space-y-3">
+        <button type="button" onClick={() => setOpenPlanId(null)}
+          className="flex items-center gap-1 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+          <Icon name="chevron" className="h-4 w-4 rotate-180" /> All plans
+        </button>
+        <Card>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="break-words text-lg font-semibold text-[#172235]">{plan.name}</h2>
+              <p className="mt-0.5 text-xs text-[#667085]">
+                {plan.targetDate ? `Target ${dateLabel(plan.targetDate)}` : 'No target date'}
+                {stats.daysLeft !== null && plan.targetDate
+                  ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft} days ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft} days left`}` : ''}
+                {plan.courseCode ? ` · ${plan.courseCode}` : ''}
+                {` · ${plan.topicsPerDay}/day`}
+              </p>
+              {plan.courseCode && droppedCodes.includes(plan.courseCode) && (
+                <span className="mt-1 inline-block rounded bg-[#eef2f7] px-1.5 py-0.5 text-[11px] font-bold text-[#475467]">Course dropped — plan kept</span>
+              )}
+            </div>
+            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold ${chip.className}`}>{chip.label}</span>
+          </div>
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e8edf7]">
+            <div className="h-full rounded-full bg-emerald-600" style={{ width: `${stats.percent}%` }} />
+          </div>
+          <p className="mt-1.5 text-xs font-semibold text-[#667085]">
+            {stats.percent}% done · {stats.doneCount}/{stats.total} topics
+            {stats.finishDate ? ` · finishes ${dateLabel(stats.finishDate)}` : ''}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => startEdit(plan)}
+              className="rounded-full bg-[#eef2fa] px-3.5 py-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
+            <button type="button" onClick={() => updatePlan({ ...plan, archived: !plan.archived })}
+              className="rounded-full bg-[#eef2f7] px-3.5 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+              {plan.archived ? 'Unarchive' : 'Archive'}
+            </button>
+            <button type="button" onClick={() => void deletePlan(plan)}
+              className="rounded-full bg-red-50 px-3.5 py-2 text-sm font-bold text-red-700" style={{ minHeight: 0 }}>Delete</button>
+          </div>
+        </Card>
+
+        {stats.overdueItems.length > 0 && (
+          <Card>
+            <h3 className="text-sm font-extrabold text-red-700">Missed ({stats.overdueItems.length})</h3>
+            <div className="divide-y divide-[#eef0ec]">
+              {stats.overdueItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
+            </div>
+            <p className="mt-2 text-xs font-bold text-[#475467]">Get back on track:</p>
+            <div className="mt-2 space-y-2">
+              <button type="button" onClick={() => applyRebalance(plan, 'spread')}
+                className="w-full rounded-xl bg-[#16336d] px-3.5 py-2.5 text-left text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                Spread remaining — {plan.topicsPerDay}/day from today
+                {spreadPreview.finishDate ? `, finishes ${dateLabel(spreadPreview.finishDate)}` : ''}
+              </button>
+              <button type="button" onClick={() => applyRebalance(plan, 'catchup')}
+                className="w-full rounded-xl bg-[#eef2fa] px-3.5 py-2.5 text-left text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                Catch up — missed topics on top of next 3 study days
+                {catchupPreview.finishDate ? `, finishes ${dateLabel(catchupPreview.finishDate)}` : ''}
+              </button>
+              <button type="button" onClick={() => applyRebalance(plan, 'keep')}
+                className="w-full rounded-xl bg-[#eef2f7] px-3.5 py-2.5 text-left text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+                Keep dates — missed stays missed
+              </button>
+            </div>
+          </Card>
+        )}
+
+        <Card>
+          <h3 className="text-sm font-extrabold text-[#172235]">Today · {dateLabel(today)}</h3>
+          {stats.todayItems.length === 0
+            ? <p className="mt-2 text-sm text-[#667085]">{stats.status === 'done' ? 'All topics done.' : 'Nothing scheduled today.'}</p>
+            : <div className="divide-y divide-[#eef0ec]">
+              {stats.todayItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
+            </div>}
+        </Card>
+
+        {stats.upcomingByDate.length > 0 && (
+          <section>
+            <button type="button" aria-expanded={showUpcoming} onClick={() => setShowUpcoming((v) => !v)}
+              className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+              <span className="text-sm font-extrabold text-[#475467]">
+                Upcoming ({stats.upcomingByDate.reduce((sum, day) => sum + day.items.length, 0)})
+              </span>
+              <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showUpcoming ? 'rotate-90' : ''}`} />
+            </button>
+            {showUpcoming && (
+              <Card className="mt-3">
+                {stats.upcomingByDate.map((day) => (
+                  <div key={day.date} className="mb-2 last:mb-0">
+                    <p className="text-xs font-extrabold uppercase tracking-wide text-[#667085]">{dateLabel(day.date)}</p>
+                    <div className="divide-y divide-[#eef0ec]">
+                      {day.items.map((item) => itemRow(plan, item.id, item.title, item.done))}
+                    </div>
+                  </div>
+                ))}
+              </Card>
+            )}
+          </section>
+        )}
+
+        {stats.doneItems.length > 0 && (
+          <section>
+            <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
+              className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+              <span className="text-sm font-extrabold text-[#475467]">Done ({stats.doneItems.length})</span>
+              <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showDone ? 'rotate-90' : ''}`} />
+            </button>
+            {showDone && (
+              <Card className="mt-3">
+                <div className="divide-y divide-[#eef0ec]">
+                  {stats.doneItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
+                </div>
+              </Card>
+            )}
+          </section>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3">
+      {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest plans stay on this device. Sign in to sync.</p>}
+      {openPlan ? detail(openPlan) : (
+        <>
+          {activePlans.length === 0 ? (
+            <Card className="text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="plan" /></div>
+              <h2 className="font-semibold text-[#172235]">No study plans yet</h2>
+              <p className="mt-1 text-sm text-[#667085]">Paste your topics, pick topics per day, and see what to study today.</p>
+              <button type="button" onClick={startCreate}
+                className="mt-4 rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white" style={{ minHeight: 0 }}>
+                New plan
+              </button>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">{activePlans.map(planCard)}</div>
+          )}
+          {archivedPlans.length > 0 && (
+            <section>
+              <button type="button" aria-expanded={showArchived} onClick={() => setShowArchived((v) => !v)}
+                className="flex w-full items-center justify-between rounded-xl border border-[#e7e8e3] bg-white px-4 py-3 text-left shadow-sm">
+                <span className="text-sm font-extrabold text-[#475467]">Archived ({archivedPlans.length})</span>
+                <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showArchived ? 'rotate-90' : ''}`} />
+              </button>
+              {showArchived && <div className="mt-3 grid grid-cols-2 gap-2.5">{archivedPlans.map(planCard)}</div>}
+            </section>
+          )}
+        </>
+      )}
+
+      {/* + like the Tasks page, flat — no glow (Jim, 19 Dec 2026). */}
+      {!draft && (
+        <button type="button" aria-label="New study plan" onClick={startCreate}
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          style={{ minHeight: 0, minWidth: 0 }}>
+          <Icon name="plus" className="h-7 w-7" />
+        </button>
+      )}
+
+      {draft && (
+        <BottomSheet label={draft.id ? 'Edit study plan' : 'New study plan'} onClose={() => setDraft(null)}>
+          <div className="max-h-[78vh] space-y-4 overflow-y-auto pb-1">
+            <h2 className="text-base font-bold text-[#172235]">{draft.id ? 'Edit plan' : 'New plan'}</h2>
+            <div>
+              <label htmlFor="plan-name" className="mb-1 block text-xs font-bold text-[#475467]">Plan name</label>
+              <input id="plan-name" data-autofocus value={draft.name} maxLength={80}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                placeholder="DS Final"
+                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            </div>
+            {courses.length > 0 && (
+              <div>
+                <span className="mb-1 block text-xs font-bold text-[#475467]">Course (optional)</span>
+                <div className="flex flex-wrap gap-1.5">
+                  <button type="button" aria-pressed={!draft.courseCode}
+                    onClick={() => setDraft({ ...draft, courseCode: '' })}
+                    className={`rounded-full px-3 py-1.5 text-xs font-bold ${!draft.courseCode ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
+                    style={{ minHeight: 0 }}>None</button>
+                  {courses.map((course) => (
+                    <button key={course.code} type="button" aria-pressed={draft.courseCode === course.code}
+                      onClick={() => setDraft({ ...draft, courseCode: course.code })}
+                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${draft.courseCode === course.code ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
+                      style={{ minHeight: 0 }}>{course.code}</button>
+                  ))}
+                </div>
+                {draftExam && draft.targetDate !== draftExam.date.slice(0, 10) && (
+                  <button type="button"
+                    onClick={() => setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) })}
+                    className="mt-2 rounded-full bg-[#eef2fa] px-3 py-1.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+                    Use exam date {dateLabel(draftExam.date.slice(0, 10))}
+                  </button>
+                )}
+              </div>
+            )}
+            <div>
+              <label htmlFor="plan-target" className="mb-1 block text-xs font-bold text-[#475467]">Target / exam date (optional)</label>
+              <input id="plan-target" type="date" value={draft.targetDate}
+                onChange={(event) => setDraft({ ...draft, targetDate: event.target.value })}
+                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            </div>
+            <div>
+              <label htmlFor="plan-topics" className="mb-1 block text-xs font-bold text-[#475467]">
+                Topics — one per line{draftTopics.length ? ` (${draftTopics.length})` : ''}
+              </label>
+              <textarea id="plan-topics" value={draft.topicsText} rows={6}
+                onChange={(event) => setDraft({ ...draft, topicsText: event.target.value })}
+                placeholder={'Sets & Relations\nFunctions\nRecurrence'}
+                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-bold text-[#344054]">Topics per day</span>
+              <PillStepper label="Topics per day" value={draft.topicsPerDay} min={1} max={50}
+                onChange={(value) => setDraft({ ...draft, topicsPerDay: value })} />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-bold text-[#344054]">Revision days before target</span>
+              <PillStepper label="Revision days before target" value={draft.revisionBufferDays} min={0} max={30}
+                onChange={(value) => setDraft({ ...draft, revisionBufferDays: value })} />
+            </div>
+            <div>
+              <span className="mb-1 block text-xs font-bold text-[#475467]">Rest days</span>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS.map((label, day) => {
+                  const selected = draft.restDays.includes(day);
+                  return (
+                    <button key={label} type="button" aria-pressed={selected}
+                      onClick={() => setDraft({
+                        ...draft,
+                        restDays: selected ? draft.restDays.filter((d) => d !== day) : [...draft.restDays, day],
+                      })}
+                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${selected ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
+                      style={{ minHeight: 0 }}>{label}</button>
+                  );
+                })}
+              </div>
+            </div>
+            {draftCapacity && draftTopics.length > 0 && !draftCapacity.fits && (
+              <div role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
+                {draftCapacity.availableDays !== null && draftCapacity.availableDays > 0 && draftCapacity.neededPerDay
+                  ? <>{draftTopics.length} topics in {draftCapacity.availableDays} study days need {draftCapacity.neededPerDay}/day at this pace.
+                    <button type="button" onClick={() => setDraft({ ...draft, topicsPerDay: draftCapacity.neededPerDay! })}
+                      className="ml-2 rounded-full bg-red-700 px-2.5 py-1 text-xs font-bold text-white" style={{ minHeight: 0 }}>
+                      Use {draftCapacity.neededPerDay}/day
+                    </button></>
+                  : <>No study days left before the target — topics would finish {draftCapacity.finishDate ? dateLabel(draftCapacity.finishDate) : 'late'}.</>}
+                <span className="mt-1 block text-xs font-medium">You can still save; the plan will show Behind.</span>
+              </div>
+            )}
+            {draftCapacity?.fits && draftTopics.length > 0 && draftCapacity.finishDate && (
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                Fits — topics finish {dateLabel(draftCapacity.finishDate)}.
+              </p>
+            )}
+            {formError && <p role="alert" className="text-xs font-semibold text-red-600">{formError}</p>}
+            <div className="flex items-center gap-4 pb-1">
+              <button type="button" onClick={() => setDraft(null)}
+                className="ml-auto text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+              <button type="button" onClick={() => void saveDraft()}
+                className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Save</button>
+            </div>
+          </div>
+        </BottomSheet>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,130 @@
+import { Hono } from 'hono';
+import type { AppContext } from '../types';
+import { validateStudyPlan, type StudyPlan } from '../../shared/studyPlan.ts';
+
+// Study Plans V1: personal plans only, whole-plan upsert so offline
+// replay is idempotent (client-made id, latest snapshot wins).
+export const studyPlanRoutes = new Hono<AppContext>();
+
+const MAX_PLANS_PER_USER = 50;
+
+// Same runtime-ensure pattern as tasks: migration 0022 creates these
+// properly; ensuring here means deploy order never breaks the page.
+let ensured = false;
+async function ensure(c: any): Promise<void> {
+  if (ensured) return;
+  try {
+    for (const sql of [
+      `CREATE TABLE IF NOT EXISTS study_plans (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, target_date TEXT, course_code TEXT, topics_per_day INTEGER NOT NULL DEFAULT 2, rest_days_json TEXT NOT NULL DEFAULT '[]', revision_buffer_days INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+      `CREATE INDEX IF NOT EXISTS idx_study_plans_user ON study_plans(user_id, archived, updated_at)`,
+      `CREATE TABLE IF NOT EXISTS study_plan_items (id TEXT NOT NULL, plan_id TEXT NOT NULL, title TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, scheduled_date TEXT, done INTEGER NOT NULL DEFAULT 0, done_at TEXT, PRIMARY KEY (plan_id, id))`,
+      `CREATE INDEX IF NOT EXISTS idx_study_plan_items_plan ON study_plan_items(plan_id, scheduled_date)`,
+    ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+    ensured = true;
+  } catch (e) { console.error('study plans ensure failed', e); }
+}
+
+type PlanRow = {
+  id: string; name: string; target_date: string | null; course_code: string | null;
+  topics_per_day: number; rest_days_json: string; revision_buffer_days: number;
+  archived: number; created_at: string; updated_at: string;
+};
+type ItemRow = {
+  id: string; plan_id: string; title: string; sort_order: number;
+  scheduled_date: string | null; done: number; done_at: string | null;
+};
+
+function rowToPlan(row: PlanRow, items: ItemRow[]): StudyPlan {
+  let restDays: number[] = [];
+  try { restDays = JSON.parse(row.rest_days_json || '[]'); } catch { restDays = []; }
+  return {
+    id: row.id, name: row.name, targetDate: row.target_date, courseCode: row.course_code,
+    topicsPerDay: row.topics_per_day, restDays: Array.isArray(restDays) ? restDays : [],
+    revisionBufferDays: row.revision_buffer_days, archived: row.archived === 1,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+    items: items.map((item) => ({
+      id: item.id, title: item.title, sortOrder: item.sort_order,
+      scheduledDate: item.scheduled_date, done: item.done === 1, doneAt: item.done_at,
+    })),
+  };
+}
+
+studyPlanRoutes.get('/api/studenthub/study-plans', async (c) => {
+  await ensure(c);
+  const user = c.get('user');
+  const plans = await c.env.gpa_db
+    .prepare('SELECT * FROM study_plans WHERE user_id = ? ORDER BY archived ASC, updated_at DESC')
+    .bind(user.id).all<PlanRow>();
+  const rows = plans.results ?? [];
+  if (!rows.length) return c.json({ plans: [] });
+  const marks = rows.map(() => '?').join(',');
+  const items = await c.env.gpa_db
+    .prepare(`SELECT * FROM study_plan_items WHERE plan_id IN (${marks}) ORDER BY sort_order ASC`)
+    .bind(...rows.map((row) => row.id)).all<ItemRow>();
+  const byPlan = new Map<string, ItemRow[]>();
+  for (const item of items.results ?? []) {
+    const list = byPlan.get(item.plan_id) ?? [];
+    list.push(item);
+    byPlan.set(item.plan_id, list);
+  }
+  return c.json({ plans: rows.map((row) => rowToPlan(row, byPlan.get(row.id) ?? [])) });
+});
+
+studyPlanRoutes.put('/api/studenthub/study-plans/:id', async (c) => {
+  await ensure(c);
+  const user = c.get('user');
+  const body = await c.req.json().catch(() => null);
+  const plan = validateStudyPlan(body);
+  if (!plan || plan.id !== c.req.param('id')) {
+    return c.json({ error: 'That plan is not valid. Check the name, date and topics.' }, 400);
+  }
+  const existing = await c.env.gpa_db
+    .prepare('SELECT user_id, created_at FROM study_plans WHERE id = ?')
+    .bind(plan.id).first<{ user_id: string; created_at: string }>();
+  if (existing && existing.user_id !== user.id) {
+    return c.json({ error: 'That plan belongs to another account.' }, 403);
+  }
+  if (!existing) {
+    const count = await c.env.gpa_db
+      .prepare('SELECT COUNT(*) AS n FROM study_plans WHERE user_id = ?')
+      .bind(user.id).first<{ n: number }>();
+    if ((count?.n ?? 0) >= MAX_PLANS_PER_USER) {
+      return c.json({ error: `You already have ${MAX_PLANS_PER_USER} plans. Delete an old one first.` }, 400);
+    }
+  }
+  const now = new Date().toISOString();
+  const statements = [
+    c.env.gpa_db.prepare(
+      `INSERT INTO study_plans (id, user_id, name, target_date, course_code, topics_per_day, rest_days_json, revision_buffer_days, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name = excluded.name, target_date = excluded.target_date,
+         course_code = excluded.course_code, topics_per_day = excluded.topics_per_day,
+         rest_days_json = excluded.rest_days_json, revision_buffer_days = excluded.revision_buffer_days,
+         archived = excluded.archived, updated_at = excluded.updated_at`,
+    ).bind(
+      plan.id, user.id, plan.name, plan.targetDate, plan.courseCode, plan.topicsPerDay,
+      JSON.stringify(plan.restDays), plan.revisionBufferDays, plan.archived ? 1 : 0,
+      existing?.created_at ?? plan.createdAt, now,
+    ),
+    c.env.gpa_db.prepare('DELETE FROM study_plan_items WHERE plan_id = ?').bind(plan.id),
+    ...plan.items.map((item) => c.env.gpa_db.prepare(
+      `INSERT INTO study_plan_items (id, plan_id, title, sort_order, scheduled_date, done, done_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(item.id, plan.id, item.title, item.sortOrder, item.scheduledDate, item.done ? 1 : 0, item.doneAt)),
+  ];
+  await c.env.gpa_db.batch(statements);
+  return c.json({ ok: true, plan: { ...plan, updatedAt: now } });
+});
+
+studyPlanRoutes.delete('/api/studenthub/study-plans/:id', async (c) => {
+  await ensure(c);
+  const user = c.get('user');
+  const id = c.req.param('id');
+  await c.env.gpa_db.batch([
+    c.env.gpa_db.prepare(
+      'DELETE FROM study_plan_items WHERE plan_id IN (SELECT id FROM study_plans WHERE id = ? AND user_id = ?)',
+    ).bind(id, user.id),
+    c.env.gpa_db.prepare('DELETE FROM study_plans WHERE id = ? AND user_id = ?').bind(id, user.id),
+  ]);
+  return c.json({ ok: true });
+});

@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 19 Dec 2026 — Study Plans V1 (branch `study-plan`, not deployed)
+
+- Problem: no answer to "what do I study today, and am I still on track?" before exams; note plans went stale after one missed day.
+- Fix: Explore card opens `/study-plans` (back to Explore). Grid of plan cards (name, status chip, target/days left, %, today topic), tap for detail (Today tick list, Missed with rebalance, Upcoming/Done collapsed). Create/edit bottom sheet: name, optional course link (chips from timetable, "Use exam date" from datesheet), optional target date, topics pasted one per line (bullets/numbers/duplicates cleaned), topics/day pill stepper (timer handles minutes later), revision buffer days before target, rest-day chips. Capacity warning before save with real numbers (40 topics / 10 study days / 2 per day → needs 4/day, one-tap fix), save-anyway allowed, plan shows Behind. Missed-day rebalance three ways with finish dates: spread remaining, catch up on top of next 3 study days, keep dates. Target move re-spreads undone only, done untouched (confirm first). Dropped course keeps plan with badge. Archive/delete (confirm). + button like Tasks page, flat, no glow. Spaced revision passes and timer are later bucket items.
+- Data: new tables `study_plans` + `study_plan_items` (migration `0022_study_plans.sql`, not applied by Muse; worker also ensures them at runtime like tasks, so deploy order is safe). Whole-plan upsert API (`GET/PUT/DELETE /api/studenthub/study-plans`), client-made ids, ownership checked, caps 50 plans / 500 topics. Local cache is the working copy, guest plans local-only and merge up on sign-in, signed-in changes queue offline and replay (latest snapshot wins, delete cancels upsert), PKT date-only math.
+- Tests: `tests/study-plan.test.ts` date edges/PKT, paste cleaning + 100 topics, rest-day spread, capacity impossible/needed, revision buffer, stats/behind, exam-move respread, rebalance spread/catchup/keep, edit merge, validation, offline queue. Package.json test-line only. Screenshots grid/detail/create light/dark/320 (CSS harness); long names clamp, status chip moved off the name row after 320px squeeze.
+
 ## 19 Dec 2026 — Attendance calculator (branch `attendance`, not deployed)
 
 - Problem: students could not tell how many classes they can miss or must attend to keep required attendance.

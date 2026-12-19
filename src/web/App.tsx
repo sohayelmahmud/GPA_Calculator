@@ -10,6 +10,7 @@ import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
 import TargetGpaPage from '@/components/gpa/TargetGpaPage';
 import AttendancePage from '@/components/attendance/AttendancePage';
+import StudyPlansPage from '@/components/study/StudyPlansPage';
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 
@@ -135,6 +136,14 @@ export default function App() {
         element={
           <GpaPage title="Attendance" backTab="Explore">
             <AttendancePage user={user} />
+          </GpaPage>
+        }
+      />
+      <Route
+        path="/study-plans"
+        element={
+          <GpaPage title="Study Plans" backTab="Explore">
+            <StudyPlansPage user={user} />
           </GpaPage>
         }
       />
