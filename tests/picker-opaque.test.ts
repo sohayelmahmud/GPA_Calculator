@@ -103,5 +103,4 @@ test('picker danger row keeps whole-row red, menu sizes unchanged', () => {
   // Jim's exact row: text-sm, h-4 w-4 icons — no size change in the fix.
   assert.ok(source.includes('text-sm font-semibold text-red-600 active:bg-red-50'));
   assert.ok(source.includes('<Icon name="trash" className="h-4 w-4" />'));
-  assert.ok(source.includes('<Icon name="star" className="h-4 w-4 text-[#f59e0b]" />'));
 });

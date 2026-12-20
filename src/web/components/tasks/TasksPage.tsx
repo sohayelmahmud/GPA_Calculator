@@ -9,7 +9,7 @@ import RightDrawer from '../shared/RightDrawer';
 import ManageTagsPanel from './ManageTagsPanel';
 import TaskForm from './TaskForm';
 import MoveTaskSheet from './MoveTaskSheet';
-import { loadCachedTaskSettings, useTaskSettings } from './taskSettings';
+import { useTaskSettings } from './taskSettings';
 import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
 import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type TaskTarget } from './taskDraft';
@@ -28,17 +28,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   onUpdateTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
   onDeleteTag: (tag: { id?: number; scope: 'personal'; title: string; color: string; baseTitle?: string; target?: TaskTarget | null }) => Promise<void>;
 }) {
-  const [view, setView] = useState<string>(() => loadCachedTaskSettings().defaultList);
+  // Personal is constant (Jim, 21 Dec 2026): always first, always
+  // the list Tasks opens on. No custom default any more.
+  const [view, setView] = useState<string>('personal');
   const viewTouched = useRef(false);
-  const defaultTouched = useRef(false);
-  const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
-  const { settings, updateTaskSettings } = useTaskSettings(canUse, (loaded) => {
-    if (!viewTouched.current) setView(loaded.defaultList);
-    if (!defaultTouched.current) setPinnedDefault(loaded.defaultList);
-  });
+  const { settings, updateTaskSettings } = useTaskSettings(canUse);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homePickerOpen, setHomePickerOpen] = useState(false);
-  const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
+  const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
   const [listForm, setListForm] = useState<'new' | 'edit' | null>(null);
   const [listName, setListName] = useState('');
   const [editListName, setEditListName] = useState<string | null>(null);
@@ -70,6 +67,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   });
   // A reorder/create before the account copy loads must win over
   // that late load, never be reverted (or lose a list) by it.
+  // A custom list that was the default before Personal became
+  // constant, missing from storage (dropped by the old reorder
+  // bug), is recovered as a normal custom tab — never lost, and
+  // never default again.
+  const [recoveredList, setRecoveredList] = useState<string | null>(null);
   const groupsTouched = useRef(false);
   const groupsLoaded = useRef(false);
   const groupsSyncPending = useRef(false);
@@ -84,6 +86,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       if (cancelled) return;
       groupsLoaded.current = true;
       if (!prefs) return;
+      const oldDefault = prefs.taskSettings?.defaultList;
+      if (oldDefault && oldDefault !== 'personal' && oldDefault !== 'deadline') {
+        setRecoveredList(oldDefault);
+      }
       if (groupsSyncPending.current) {
         // User reordered before the account copy arrived: their
         // local order wins and syncs up, account copy never
@@ -122,17 +128,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       const slug = ownTaskKind(t);
       if (!seen.has(slug)) { seen.add(slug); tabs.push({ slug, name: taskGroupName(slug) }); }
     }
-    // Recovered default: the default list cannot be deleted, so a
-    // default slug missing from storage (dropped by the reorder bug
-    // fixed 21 Dec 2026) comes back as a tab instead of silently
-    // reverting to Personal; the next persist re-saves its name.
-    for (const slug of [pinnedDefault, settings.defaultList]) {
-      if (slug && slug !== 'personal' && slug !== 'deadline' && !seen.has(slug)) {
-        seen.add(slug); tabs.push({ slug, name: taskGroupName(slug) });
-      }
+    // Recovered former default (see recoveredList above): comes
+    // back as a custom tab; the next persist re-saves its name.
+    if (recoveredList && !seen.has(recoveredList)) {
+      seen.add(recoveredList); tabs.push({ slug: recoveredList, name: taskGroupName(recoveredList) });
     }
     return tabs;
-  }, [customGroups, tasks, pinnedDefault, settings.defaultList]);
+  }, [customGroups, tasks, recoveredList]);
 
   // Persist custom list names (+ tab order when given) locally and
   // to the account in one patch. Never truncate here: dropping a
@@ -159,8 +161,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
 
   const customNames = groupTabs.slice(1).map((g) => g.name);
   const displayTabs = useMemo(
-    () => displayTaskListTabs(groupTabs, pinnedDefault, tabOrder),
-    [groupTabs, pinnedDefault, tabOrder],
+    () => displayTaskListTabs(groupTabs, tabOrder),
+    [groupTabs, tabOrder],
   );
 
   const openNewList = () => {
@@ -180,32 +182,17 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     }
     viewTouched.current = true; setView(slug); setDraft(null);
   };
-  const makeTabDefault = (slug: string) => {
-    setTabMenu(null);
-    defaultTouched.current = true;
-    updateTaskSettings({ defaultList: slug });
-    setPinnedDefault(slug);
-    viewTouched.current = true;
-    setView(slug);
-    setDraft(null);
-    // New default pinned first; every other list keeps its order.
-    const nextDisplay = displayTaskListTabs(groupTabs, slug, displayTabs.map((t) => t.slug));
-    persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
-    requestAnimationFrame(() => {
-      if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
-    });
-  };
 
   const clearTabHold = () => {
     window.clearTimeout(tabHoldTimer.current);
     tabPressStart.current = null;
   };
 
-  const handleTabPointerDown = (e: React.PointerEvent<HTMLButtonElement>, group: { slug: string; name: string }, isDefault: boolean) => {
+  const handleTabPointerDown = (e: React.PointerEvent<HTMLButtonElement>, group: { slug: string; name: string }, isPersonal: boolean) => {
     tabSuppressClick.current = false;
 
     if (reorderTabsMode) {
-      if (isDefault) return;
+      if (isPersonal) return;
       e.preventDefault();
       e.stopPropagation();
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -249,7 +236,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       const dx = e.clientX - tabDragRef.current.startX;
       setDragTabDx(dx);
 
-      // Reorder movable tabs (locked default stays at index 0).
+      // Reorder custom tabs (Personal stays locked at index 0).
       const fromIdx = displayTabs.findIndex((t) => t.slug === group.slug);
       if (fromIdx <= 0) return;
 
@@ -268,9 +255,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       if (crossed) {
         const nextDisplay = swapTaskListTab(displayTabs, group.slug, swapStep);
         if (!nextDisplay) return;
-        // Persist from the FULL display order: deriving names from
-        // the movable tabs alone dropped the pinned custom default
-        // from storage (Jim, 21 Dec 2026).
+        // Persist from the FULL display order so no list is dropped.
         persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
         tabDragRef.current = { slug: group.slug, startX: e.clientX, lastSwapX: e.clientX };
         setDragTabDx(0);
@@ -385,6 +370,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     const clean = listName.trim().replace(/\s+/g, ' ').slice(0, 24);
     const slug = taskGroupSlug(clean);
     if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
+    if (oldSlug === 'personal') return; // Personal is constant: no rename.
     if (slug !== oldSlug && groupTabs.some((g) => g.slug === slug)) return;
     setListForm(null); setEditListName(null); setListName('');
     persistGroups(
@@ -394,17 +380,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     if (slug !== oldSlug) {
       for (const t of tasks) if (t.scope === 'personal' && ownTaskKind(t) === oldSlug) retagTask(t, slug);
       if (view === oldSlug) setView(slug);
-      // Renaming the default must move the default with it.
-      if (pinnedDefault === oldSlug) setPinnedDefault(slug);
-      if (settings.defaultList === oldSlug) {
-        defaultTouched.current = true;
-        updateTaskSettings({ defaultList: slug });
-      }
     }
   };
   const deleteGroup = async (name: string) => {
     const slug = taskGroupSlug(name);
-    if (slug === 'personal' || slug === pinnedDefault || slug === settings.defaultList) return;
+    if (slug === 'personal') return; // Personal is constant: no delete.
     const held = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === slug);
     const ok = await confirmDialog(
       held.length ? `Delete list "${name}"? Its ${held.length} task${held.length === 1 ? '' : 's'} move to Personal.` : `Delete list "${name}"?`,
@@ -437,19 +417,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
 
   const closeSettings = () => {
     setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
-    const slug = settings.defaultList;
-    defaultTouched.current = true;
-    setPinnedDefault(slug);
-    viewTouched.current = true; setView(slug); setDraft(null);
-    // Pin the chosen default first, keep every other list's order.
-    const nextDisplay = displayTaskListTabs(groupTabs, slug, displayTabs.map((t) => t.slug));
-    persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
-    requestAnimationFrame(() => {
-      if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
-    });
   };
   const reorderManagedLists = (names: string[]) => {
-    persistGroups(names, manageReorderTabOrder(displayTabs, pinnedDefault, names));
+    persistGroups(names, manageReorderTabOrder(displayTabs, names));
   };
   const [move, setMove] = useState<{ task: StudentHubTask; date: string } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
@@ -616,7 +586,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       <div className="mt-4 flex items-center gap-2">
         <div ref={tabRowRef} className={`flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${reorderTabsMode ? '-mb-1 -mt-1 pt-1' : ''}`}>
           {displayTabs.map((group, idx) => {
-            const isDefault = idx === 0;
+            const isPersonal = idx === 0;
             const isLifted = draggingTab === group.slug;
             return (
               <button
@@ -625,7 +595,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 type="button"
                 data-active={view === group.slug || undefined}
                 onContextMenu={(e) => e.preventDefault()}
-                onPointerDown={(e) => handleTabPointerDown(e, group, isDefault)}
+                onPointerDown={(e) => handleTabPointerDown(e, group, isPersonal)}
                 onPointerMove={(e) => handleTabPointerMove(e, group)}
                 onPointerUp={handleTabPointerUpOrCancel}
                 onPointerCancel={handleTabPointerUpOrCancel}
@@ -644,15 +614,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   WebkitTouchCallout: 'none',
                   WebkitUserSelect: 'none',
                   userSelect: 'none',
-                  touchAction: reorderTabsMode && !isDefault ? 'none' : undefined,
+                  touchAction: reorderTabsMode && !isPersonal ? 'none' : undefined,
                   transform: isLifted ? `translate3d(${dragTabDx}px, 0, 0) scale(1.04)` : undefined,
                   zIndex: isLifted ? 20 : undefined,
                 }}
                 className={`shrink-0 select-none whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold transition-shadow ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'
-                  } ${reorderTabsMode && !isDefault
+                  } ${reorderTabsMode && !isPersonal
                     ? 'cursor-grab ring-1 ring-dashed ring-[#98a2b3] active:cursor-grabbing'
                     : ''
-                  } ${reorderTabsMode && !isDefault && !isLifted
+                  } ${reorderTabsMode && !isPersonal && !isLifted
                     ? `tab-jiggle ${idx % 2 ? 'tab-jiggle-alt' : ''}`
                     : ''
                   } ${isLifted ? 'shadow-lg' : ''}`}
@@ -684,21 +654,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               setTabMenu(null);
             }}
           />
+          {/* Personal is constant: its menu shows only Reorder
+              (rename/delete below are custom-list only). */}
           <div
             className="picker-overlay fixed z-[55] w-48 overflow-hidden rounded-2xl border border-[#e7e8e3] py-1.5 shadow-xl"
             style={{ left: tabMenu.x, top: tabMenu.y }}
           >
-            {tabMenu.slug !== pinnedDefault && (
-              <button
-                type="button"
-                onClick={() => makeTabDefault(tabMenu.slug)}
-                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
-                style={{ minHeight: 0 }}
-              >
-                <Icon name="star" className="h-4 w-4 text-[#f59e0b]" />
-                Make it default
-              </button>
-            )}
             {tabMenu.slug !== 'personal' && (
               <button
                 type="button"
@@ -732,7 +693,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 Reorder
               </button>
             )}
-            {tabMenu.slug !== 'personal' && tabMenu.slug !== pinnedDefault && (
+            {tabMenu.slug !== 'personal' && (
               <button
                 type="button"
                 onClick={() => {
@@ -765,9 +726,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               <div className="border-b border-[#e7e8e3] pb-3">
                 <div className="flex items-center gap-2.5 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">Personal</span>
-                  {settings.defaultList === 'personal' && (
-                    <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
-                  )}
+                  <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
                 </div>
                 {customNames.length === 0
                   ? <p className="py-2 text-xs text-[#98a2b3]">No custom lists yet.</p>
@@ -828,23 +787,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 onError={setError}
               />
             )}
-            <button type="button" aria-expanded={settingsPanel === 'default'}
-              onClick={() => setSettingsPanel(settingsPanel === 'default' ? null : 'default')}
-              className="flex w-full items-center justify-between py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
-              Default list
-              <span className="flex items-center gap-1 text-sm font-semibold text-[#667085]">
-                {groupTabs.find((g) => g.slug === settings.defaultList)?.name ?? taskGroupName(settings.defaultList)}
-                <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'default' ? '-rotate-90' : 'rotate-90'}`} />
-              </span>
-            </button>
-            {settingsPanel === 'default' && groupTabs.map((g) => (
-              <button key={g.slug} type="button" aria-pressed={settings.defaultList === g.slug}
-                onClick={() => { defaultTouched.current = true; updateTaskSettings({ defaultList: g.slug }); setSettingsPanel(null); }}
-                className="flex w-full items-center justify-between py-2.5 pl-3 text-left text-sm font-semibold text-[#344054]" style={{ minHeight: 0 }}>
-                {g.name}
-                {settings.defaultList === g.slug && <Icon name="check" className="h-4 w-4 text-[#16336d]" />}
-              </button>
-            ))}
             <div aria-hidden className="h-5" />
             {([
               ['showOverdue', 'Show overdue'],

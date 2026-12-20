@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 21 Dec 2026 — Personal constant: custom default removed (branch `studenthub`, not deployed)
+
+- Jim (video): custom default kept bugging — Personal was not becoming default again for a bit. Decision: Personal always constant, no delete/rename/reorder/make-default for Personal; its long-press menu shows only Reorder (reorders the other lists). Default list option removed from Task settings entirely.
+- Cause: three sources of default truth raced — cached settings, account settings load, and `pinnedDefault` — plus tab order storing Personal movable, so making Personal default again could be reverted by a late load/reorder persist.
+- Fix: custom-default concept removed, not patched. Personal always first and the list Tasks opens on (`displayTaskListTabs` forces Personal first whatever the saved order says; custom lists keep relative order, none dropped). `resolveTaskSettings` forces a stored custom `defaultList` back to `personal` (old stored values still validate, settings not wiped). Menu: Personal shows only Reorder; custom lists Rename/Reorder/Delete (former default now deletable like any custom list). Settings drawer: Default list section gone; Manage lists always labels Personal "Default". Guards: rename/delete/reorder of Personal itself all refused in code. A former default missing from storage is recovered as a normal custom tab from the stored slug — never lost, never default again.
+- Tests: `tests/task-lists.test.ts` rewritten for the constant model (stale custom-default order, Personal swap refused, manage reorder, stored default resolves to Personal, source guards incl. no Default list settings section); deadlines/back-navigation/picker/icons guards updated. Tests 312/312, build pass (pre-existing chunk warning). Shell cache v42 -> v43. Screenshot harness (built CSS): Personal menu Reorder only, custom menu Rename/Reorder/Delete, settings without Default list.
+
 ## 21 Dec 2026 — Serious bug: reordering Personal deleted the custom default list (branch `studenthub`, not deployed)
 
 - Jim: make another list default, then reorder the Personal tab with something — the current default deleted automatically and Personal became default again.

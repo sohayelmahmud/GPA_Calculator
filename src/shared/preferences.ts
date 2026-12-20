@@ -17,7 +17,7 @@ export interface UserPreferences {
   activeSemesterId?: string | null;
   /** Custom own-task group names (Personal is the built-in default). */
   taskGroups?: string[];
-  /** Tasks list tab order (slugs, Personal included; default pinned first). */
+  /** Tasks list tab order (custom slugs; Personal is constant first). */
   taskListOrder?: string[];
   /** Own-task manual order (task ids, first = top). */
   taskOrder?: number[];
@@ -47,7 +47,9 @@ export interface TargetGpaPreference {
 export type TaskSwipeAction = 'none' | 'move' | 'tomorrow' | 'delete';
 
 export interface TaskSettings {
-  /** List slug the Tasks page opens on. */
+  /** Legacy: custom default list, removed 21 Dec 2026 — Personal
+   *  is constant. Kept in the shape so old stored values validate
+   *  and resolve to 'personal' instead of breaking the settings. */
   defaultList?: string;
   showOverdue?: boolean;
   showDone?: boolean;
@@ -115,7 +117,9 @@ export const DEFAULT_TASK_SETTINGS: ResolvedTaskSettings = {
 };
 
 export function resolveTaskSettings(settings?: TaskSettings | null): ResolvedTaskSettings {
-  return { ...DEFAULT_TASK_SETTINGS, ...(settings ?? {}) };
+  // Personal is constant: a stored custom default from before
+  // 21 Dec 2026 resolves back to Personal, never pins another list.
+  return { ...DEFAULT_TASK_SETTINGS, ...(settings ?? {}), defaultList: 'personal' };
 }
 
 const SWIPE_ACTIONS: TaskSwipeAction[] = ['none', 'move', 'tomorrow', 'delete'];

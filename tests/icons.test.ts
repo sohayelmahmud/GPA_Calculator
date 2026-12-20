@@ -26,7 +26,7 @@ test('IconName union and switch cases stay in sync, star included', () => {
   const union = [...shared.matchAll(/^\s*\| '([a-z-]+)'/gm)].map((m) => m[1]);
   const cases = [...shared.matchAll(/case '([a-z-]+)':/g)].map((m) => m[1]);
   assert.deepEqual([...union].sort(), [...cases].sort());
-  assert.ok(union.includes('star'), 'star icon for "Make it default"');
+  assert.ok(union.includes('star'), 'star icon present');
   assert.equal(new Set(union).size, union.length, 'no duplicate icon names');
 });
 
