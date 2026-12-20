@@ -582,6 +582,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   } ${reorderTabsMode && !isDefault
                     ? 'cursor-grab ring-1 ring-dashed ring-[#98a2b3] active:cursor-grabbing'
                     : ''
+                  } ${reorderTabsMode && !isDefault && !isLifted
+                    ? `tab-jiggle ${idx % 2 ? 'tab-jiggle-alt' : ''}`
+                    : ''
                   } ${isLifted ? 'shadow-lg' : ''}`}
               >
                 {group.name}

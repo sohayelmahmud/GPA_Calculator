@@ -183,3 +183,14 @@ test('TasksPage wires the tab layer trap and plain-text Done', () => {
   assert.doesNotMatch(done[0], /bg-\[|rounded-full|shadow|<Icon/);
   assert.match(done[0], /text-\[#16336d\]/);
 });
+
+
+test('reorder tabs jiggle, dragging tab stable, reduced motion off', () => {
+  const page = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+  // Jiggle only on movable tabs that are not being dragged.
+  assert.match(page, /reorderTabsMode && !isDefault && !isLifted[\s\S]*?tab-jiggle/);
+  assert.match(css, /@keyframes tab-jiggle/);
+  assert.match(css, /\.tab-jiggle \{ animation: tab-jiggle/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.tab-jiggle \{ animation: none; \}/);
+});

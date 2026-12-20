@@ -285,6 +285,21 @@ html[data-mode="dark"] .app-bottom-nav .nav-active-line { background-color: #a9c
 
 @keyframes dark-icon-in { from { transform: rotate(-90deg) scale(.6); opacity: 0; } to { transform: rotate(0) scale(1); opacity: 1; } }
 .dark-icon-anim { animation: dark-icon-in .35s ease-out; }
+
+/* Reorder mode: movable list tabs jiggle slightly, iOS-style
+   (Jim, 21 Dec 2026). The tab being dragged gets no jiggle class,
+   so it stays stable under the finger; alternate tabs run half a
+   cycle out of phase so they do not move in lockstep. */
+@keyframes tab-jiggle {
+  0% { transform: rotate(-1.1deg) translateY(0.4px); }
+  50% { transform: rotate(1.1deg) translateY(-0.4px); }
+  100% { transform: rotate(-1.1deg) translateY(0.4px); }
+}
+.tab-jiggle { animation: tab-jiggle 0.28s ease-in-out infinite; transform-origin: center; }
+.tab-jiggle-alt { animation-delay: -0.14s; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-jiggle { animation: none; }
+}
 body, section, button, header, nav { transition: background-color .35s ease, color .35s ease, border-color .35s ease; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-old(root) { z-index: 1; }
