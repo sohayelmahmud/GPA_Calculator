@@ -1,5 +1,16 @@
 # Work log — everything
 
+## 20 Dec 2026 — Plan detail back + layout + shared tag CRUD (branch `studenthub`, not deployed)
+
+- Jim's 7 notes fixed in one patch: (1) plan detail is now a history entry above All plans — phone back goes All plans first, next back leaves Plans; Plans navbar tap inside a plan pops to All plans, other navbar taps collapse past it, Tasks toggle from inside a plan pops two levels; refresh inside a plan restores it. (2) Upcoming/Done/Archived expand inside their own card. (3) + button only on All plans. (4) Plan cards full width, same height. (5) Calendar TASKS/STUDY PLANS title gap fixed (sections all mb-4). (6) Empty Tasks/Study Plans sections hide entirely on Calendar; Home Tasks/Study Plans cards hide when nothing to show (Deadlines card unchanged). (7) Plan settings: Manage plans removed; Manage tags is now the shared ManageTagsPanel with full CRUD — same panel and same personal-tags DB table as Task settings, so edits show in both (Priority fixed rows stay Tasks-only).
+- Shell cache v21 → v22. Tests 293/293, typecheck + build pass. Live phone check still Jim's after beta deploy.
+
+## 20 Dec 2026 — Picker/popup transparency: solid opaque everywhere (branch `studenthub`, not deployed)
+
+- Problem (Jim screenshot): MCP permission simple picker showed the rows underneath through it. Cause: picker containers still carried `bg-white`, and the Glass frosted `[class*="bg-white"]:not([class*="hover:bg-white"])` rule out-specified `.picker-overlay`, painting them rgba(255,255,255,.42). Same defect on Target GPA picker, Tasks tag-colour popups (x2) and Home-count picker; CourseForm course dropdown and Study Plans tag/course panels had no `picker-overlay` at all; BottomSheet/RightDrawer/Tasks panels carried `bg-[#f7f8f5]`, defeated the same way in Glass.
+- Fix: removed frosted bg classes from every picker/popup container, added `picker-overlay` (+ z-[60]) to CourseForm and Study Plans panels and the install toast, and strengthened `.picker-overlay`/`.app-popup`/`.task-popup` CSS to double-class selectors so no Glass frost rule can win in any theme/mode. Option rows solid too (selected/pressed states kept; colour swatches and tag chips untouched). Audit: every anchored absolute dropdown now uses `picker-overlay`; dialogs/sheets/drawers already solid via app-popup/task-popup, now specificity-proof.
+- Guard: `tests/picker-opaque.test.ts` (no overlay container with bg-white/bg-[#f7f8f5], every anchored dropdown uses picker-overlay, double-class CSS present, no translucent picker background). Shell cache v20 → v21. Tests 291/291, build pass. Screenshots MCP picker + overlay picker + sheet, Glass/Classic light/dark 390 + Glass light 320 (built-CSS harness, visually checked — no bleed).
+
 ## 20 Dec 2026 — Pair toggle back stack corrected: two fixed levels (branch `study-plan`, not deployed)
 
 - Jim exact model: prev page -> GPA (level 3) -> Target (level 4); back Target -> GPA -> prev, however many times he toggled. The replace-every-toggle entry below was wrong (back from Target skipped GPA).

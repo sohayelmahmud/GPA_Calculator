@@ -52,15 +52,23 @@ export default function BottomSheet({ label, onClose, children }: {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
+    let raf = 0;
     const update = () => {
-      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setKeyboardInset(inset > 40 ? inset : 0);
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const inset = Math.round(Math.max(0, window.innerHeight - vv.height - vv.offsetTop));
+        setKeyboardInset((prev) => {
+          const next = inset > 40 ? inset : 0;
+          return Math.abs(next - prev) < 2 ? prev : next;
+        });
+      });
     };
     update();
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
     window.addEventListener('resize', update);
     return () => {
+      cancelAnimationFrame(raf);
       vv.removeEventListener('resize', update);
       vv.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
@@ -110,7 +118,7 @@ export default function BottomSheet({ label, onClose, children }: {
       style={{
         paddingBottom: keyboardInset,
         opacity: shown ? 1 : 0,
-        transition: 'opacity 240ms ease, padding-bottom 200ms ease',
+        transition: 'opacity 240ms ease',
       }}
       onClick={requestClose}
     >
@@ -119,13 +127,16 @@ export default function BottomSheet({ label, onClose, children }: {
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="task-popup bottom-sheet w-full max-w-md overflow-y-auto rounded-t-[24px] bg-[#f7f8f5] px-4 pt-2 shadow-xl"
+        className="task-popup bottom-sheet w-full max-w-md overflow-y-auto rounded-t-[24px] px-4 pt-2 shadow-xl"
         style={{
           maxHeight: keyboardInset ? `calc(100dvh - ${keyboardInset + 12}px)` : '92dvh',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transform: settled ? 'none' : shown ? 'translateY(0)' : 'translateY(100%)',
           transition: 'transform 320ms cubic-bezier(0.2, 0, 0, 1)',
-          willChange: 'transform',
+          // will-change: transform would trap fixed popup
+          // dialogs inside the sheet box (Jim, 20 Dec 2026:
+          // calendar stuck at the bottom, truncated).
+          willChange: settled ? 'auto' : 'transform',
         }}
         onClick={(event) => event.stopPropagation()}
       >

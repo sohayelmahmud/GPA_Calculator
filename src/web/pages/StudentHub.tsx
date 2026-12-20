@@ -215,8 +215,12 @@ export default function StudentHub({
   }, [location.key]);
   const selectTab = (tab: StudentHubTab, pairMode?: PairToggleMode) => {
     const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
+    // A plan detail sits one entry above All plans; tapping
+    // Plans again pops back to All plans, and any other navbar
+    // tap collapses past it like a subpage (Jim, 20 Dec 2026).
+    const planDetailOpen = typeof routeState.planDetail === 'string';
     if (tab === activeTab) {
-      if (subpageOpen) navigate(-1);
+      if (subpageOpen || planDetailOpen) navigate(-1);
       return;
     }
     // A navbar tap always switches, Home included — never rely on
@@ -241,7 +245,7 @@ export default function StudentHub({
     // collapses the pair like a subpage: pop to Today first,
     // then push the tapped tab, so back still goes Home.
     const pairUpperOpen = routeState.pairLevel === 1 && !pairMode;
-    if ((subpageOpen || pairUpperOpen) && !pairMode) {
+    if ((subpageOpen || pairUpperOpen || planDetailOpen) && pairMode !== 'push') {
       // Pop the subpage and its parent first, then push the tapped
       // tab above Today (see pendingTabRef in the pop effect).
       const delta = homeTapDelta(idx, bottomIdxRef.current);
@@ -627,6 +631,15 @@ export default function StudentHub({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
+
+  // Re-read tasks/tags when entering Tasks: a tag created in
+  // Plan settings writes the same task_tags table, but this
+  // parent state was fetched once and went stale (Jim found
+  // his Plan-made "Test" tag missing in Tasks, 20 Dec 2026).
+  useEffect(() => {
+    if (activeTab === 'Tasks') void refreshTasks().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;

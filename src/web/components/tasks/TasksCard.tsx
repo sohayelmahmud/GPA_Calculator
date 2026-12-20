@@ -173,7 +173,7 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
         {group('Upcoming', shownUpcoming, 'text-[#667085]')}
       </> : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
     </Card>
-    {settings.showOnHome && (
+    {settings.showOnHome && (own.today.length > 0 || own.upcoming.length > 0) && (
       <Card compact dense className="mt-2">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#172235]">Tasks</h2>
@@ -186,7 +186,7 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
         {own.today.length || own.upcoming.length ? <>
           {group('Today', own.today, 'text-red-700')}
           {group('Upcoming', own.upcoming, 'text-[#667085]')}
-        </> : <p className="mt-2 text-xs text-[#667085]">No tasks today.</p>}
+        </> : null}
       </Card>
     )}
     </>

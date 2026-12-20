@@ -271,7 +271,7 @@ export default function CourseForm({ onSubmit, onCancel, initial, program, userI
           <ul
             ref={listRef}
             role="listbox"
-            className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-y-auto divide-y divide-gray-100"
+            className="picker-overlay absolute z-[60] left-0 right-0 mt-1 border border-gray-200 rounded-lg shadow-lg max-h-56 overflow-y-auto divide-y divide-gray-100"
           >
             {filteredCourses.map((course, idx) => {
               const isActive = idx === activeIndex;
