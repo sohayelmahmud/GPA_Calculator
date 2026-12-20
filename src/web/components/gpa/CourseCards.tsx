@@ -5,6 +5,7 @@ import CourseForm from './CourseForm';
 import DecimalInput from './DecimalInput';
 import { parsePortalMarks, type ParsedPortalMark } from '@shared/portalMarksParser';
 import { confirmDialog } from '../shared/ConfirmDialog';
+import { Icon } from '../shared';
 
 interface DetailedCourseCardProps {
   course: Course;
@@ -372,7 +373,7 @@ export function DetailedCourseCard({
                             deleteMark(mark.id);
                           }}
                         >
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                          <Icon name="close" className="h-[14px] w-[14px]" />
                         </button>
                       </div>
                       {markErrors[mark.id] && (
@@ -432,13 +433,7 @@ export function DetailedCourseCard({
                     setImportWarnings([]);
                   }}
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 3v12" />
-                    <path d="m7 10 5 5 5-5" />
-                    <path d="M5 21h14" />
-                    <path d="M5 21v-4" />
-                    <path d="M19 21v-4" />
-                  </svg>
+                  <Icon name="download-inbox" className="h-4 w-4" strokeWidth={2} />
                 </button>
 
                 <button
@@ -451,13 +446,7 @@ export function DetailedCourseCard({
                     onRequestDeleteCourse();
                   }}
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 6h18" />
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                    <line x1="10" x2="10" y1="11" y2="17" />
-                    <line x1="14" x2="14" y1="11" y2="17" />
-                  </svg>
+                  <Icon name="trash-bin" className="h-4 w-4" strokeWidth={2} />
                 </button>
 
                 <button
@@ -476,15 +465,9 @@ export function DetailedCourseCard({
                   }}
                 >
                   {editing ? (
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M18 6 6 18" />
-                      <path d="m6 6 12 12" />
-                    </svg>
+                    <Icon name="x" className="h-4 w-4" strokeWidth={2} />
                   ) : (
-                    <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-                      <path d="m15 5 4 4" />
-                    </svg>
+                    <Icon name="pencil" className="h-4 w-4" strokeWidth={2} />
                   )}
                 </button>
               </>
@@ -500,17 +483,7 @@ export function DetailedCourseCard({
                 if (!editing) setExpanded((prev) => !prev);
               }}
             >
-              <svg
-                className={`h-4 w-4 transition-transform duration-150 ease-out ${isExpanded ? 'rotate-180' : ''}`}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              <Icon name="chevron-down" className={`h-4 w-4 transition-transform duration-150 ease-out ${isExpanded ? 'rotate-180' : ''}`} strokeWidth={2} />
             </button>
           </div>
         </div>
@@ -561,7 +534,7 @@ export function DetailedCourseCard({
                     setImportWarnings([]);
                   }}
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                  <Icon name="close" className="h-[14px] w-[14px]" />
                 </button>
               </div>
               <textarea

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/grade.test.ts tests/portal.test.ts tests/previous-semester.test.ts tests/scheme.test.ts tests/semester-completion.test.ts tests/guest-sync.test.ts tests/grade-scale.test.ts tests/course-search.test.ts tests/cr.test.ts tests/back-navigation.test.ts tests/offline-queue.test.ts tests/task-tags.test.ts tests/deadlines.test.ts tests/auth.test.ts tests/calendar-week.test.ts tests/cr-authz.test.ts tests/field-validation.test.ts tests/nav-tabs.test.ts tests/saved-papers.test.ts tests/app-info.test.ts tests/mcp.test.ts tests/target-gpa.test.ts tests/attendance.test.ts tests/study-plan.test.ts tests/dark-surfaces.test.ts tests/picker-opaque.test.ts",
+    "test": "node --test tests/grade.test.ts tests/portal.test.ts tests/previous-semester.test.ts tests/scheme.test.ts tests/semester-completion.test.ts tests/guest-sync.test.ts tests/grade-scale.test.ts tests/course-search.test.ts tests/cr.test.ts tests/back-navigation.test.ts tests/offline-queue.test.ts tests/task-tags.test.ts tests/deadlines.test.ts tests/auth.test.ts tests/calendar-week.test.ts tests/cr-authz.test.ts tests/field-validation.test.ts tests/nav-tabs.test.ts tests/saved-papers.test.ts tests/app-info.test.ts tests/mcp.test.ts tests/target-gpa.test.ts tests/attendance.test.ts tests/study-plan.test.ts tests/dark-surfaces.test.ts tests/picker-opaque.test.ts tests/icons.test.ts tests/task-lists.test.ts",
     "deploy": "npm run build && npx wrangler deploy",
     "deploy:test": "npm run build && npx wrangler deploy --env test"
   },

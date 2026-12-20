@@ -12,6 +12,7 @@ import { classifySemesters } from '@shared/semesterCompletion';
 import CourseForm from '@/components/gpa/CourseForm';
 import { DetailedCourseCard } from '@/components/gpa/CourseCards';
 import { GpaSummaryCard, PreviousSemesterCard } from '@/components/gpa/StatCards';
+import { Icon } from '@/components/shared';
 import {
   fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId,
   saveActiveSemesterId, syncActiveSemesterId,
@@ -282,7 +283,7 @@ export default function Dashboard({
               className="absolute top-0 right-0 inline-flex items-center justify-center rounded-full border border-gray-200 bg-white text-[13px] leading-none text-red-600 shadow-sm transition hover:bg-red-50 cursor-pointer"
               title="Delete semester"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              <Icon name="close" className="h-[14px] w-[14px]" />
             </button>
           </div>
         ))}

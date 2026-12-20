@@ -63,3 +63,45 @@ test('picker/popup CSS is double-class solid in every theme/mode', () => {
   // No translucent picker background anywhere.
   assert.doesNotMatch(css, /\.picker-overlay[^{]*\{[^}]*background-color:\s*rgba/);
 });
+
+test('every fixed menu/popup panel uses picker-overlay/app-popup/task-popup', () => {
+  // Recurring cause (tab long-press menu, 21 Dec 2026): a hand-rolled
+  // fixed panel with bg-white — Glass frosts bg-white translucent, so
+  // content showed through. The anchored-dropdown guard above only
+  // covered absolute panels; fixed panels slipped past it.
+  const root = new URL('../src/web', import.meta.url).pathname;
+  const offenders: string[] = [];
+  for (const file of tsxFiles(root)) {
+    const source = readFileSync(file, 'utf8');
+    for (const match of source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+      const classes = match[1] ?? match[2] ?? '';
+      if (/\bfixed\b/.test(classes) && /rounded-2xl/.test(classes) && /shadow-xl/.test(classes)
+        && !/(picker-overlay|app-popup|task-popup)/.test(classes)) {
+        offenders.push(`${file.split('/src/web/')[1]}: ${classes.slice(0, 80)}`);
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('tab long-press menu ignores the opening press release', () => {
+  // Menu opens at 350ms with the finger still down; the release click
+  // lands on its own backdrop. A time-based guard closed the menu on
+  // any hold longer than the guard — the release itself must be eaten.
+  const source = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  assert.ok(source.includes('tabMenuReleasePending'), 'release-pending guard present');
+  assert.ok(source.includes("addEventListener('pointerup'"), 'waits for press release');
+  assert.doesNotMatch(source, /tabMenuOpenedAt|Date\.now\(\) - .*OpenedAt < \d+/);
+});
+
+test('picker danger row keeps whole-row red, menu sizes unchanged', () => {
+  // Tab menu Delete (Jim 0e1e393): text-red-600 row, trash icon inherits.
+  // The picker option-row colour is !important, so without this exception
+  // the whole row went default colour once the panel became picker-overlay.
+  assert.ok(css.includes('html body .picker-overlay > button.text-red-600 { color: #dc2626 !important; }'));
+  const source = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  // Jim's exact row: text-sm, h-4 w-4 icons — no size change in the fix.
+  assert.ok(source.includes('text-sm font-semibold text-red-600 active:bg-red-50'));
+  assert.ok(source.includes('<Icon name="trash" className="h-4 w-4" />'));
+  assert.ok(source.includes('<Icon name="star" className="h-4 w-4 text-[#f59e0b]" />'));
+});

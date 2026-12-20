@@ -1,5 +1,6 @@
 import { planStats, type StudyPlan } from '@shared/studyPlan';
 import { dateLabel, statusChip } from './planHelpers';
+import { Icon } from '../shared';
 
 /** All-plans card: ring beside title/status/date, all of
  *  today's topics full width (split 20 Dec 2026). */
@@ -12,8 +13,6 @@ export default function PlanCard({ plan, today, droppedCodes, onOpen }: {
   const stats = planStats(plan, today);
   const chip = statusChip(plan, today);
   const todayTopics = stats.todayItems.length ? stats.todayItems : stats.overdueItems;
-  const ringR = 26;
-  const ringC = 2 * Math.PI * ringR;
   return (
 
 <button key={plan.id} type="button" onClick={onOpen}
@@ -40,12 +39,7 @@ export default function PlanCard({ plan, today, droppedCodes, onOpen }: {
       )}
     </span>
     <span className="relative h-16 w-16 shrink-0" aria-label={`${stats.percent}% done`}>
-      <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
-        <circle cx="32" cy="32" r={ringR} fill="none" stroke="#e8edf7" strokeWidth="7" />
-        <circle cx="32" cy="32" r={ringR} fill="none" stroke="#059669" strokeWidth="7"
-          strokeLinecap="round" strokeDasharray={ringC}
-          strokeDashoffset={ringC * (1 - stats.percent / 100)} />
-      </svg>
+      <Icon name="progress-ring" percent={stats.percent} className="h-16 w-16 -rotate-90" />
       <span className="absolute inset-0 flex items-center justify-center text-[15px] font-extrabold text-[#16336d]">
         {stats.percent}%
       </span>

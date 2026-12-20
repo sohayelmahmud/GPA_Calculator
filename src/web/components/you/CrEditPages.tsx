@@ -155,9 +155,7 @@ function PencilButton({ label, onClick }: { label: string; onClick: () => void }
       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]"
       style={{ minHeight: 0, minWidth: 0 }}
     >
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
-        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-      </svg>
+      <Icon name="pencil" className="h-4 w-4" strokeWidth={2} />
     </button>
   );
 }
@@ -167,7 +165,7 @@ function AddFab({ label, onClick }: { label: string; onClick: () => void }) {
     <button type="button" aria-label={label} onClick={onClick}
       className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#16336d] text-white shadow-[0_10px_24px_rgba(22,51,109,0.4)] active:scale-95"
       style={{ minHeight: 0, minWidth: 0 }}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="h-7 w-7"><path d="M12 5v14M5 12h14" /></svg>
+      <Icon name="plus" className="h-7 w-7" strokeWidth={2.5} />
     </button>
   );
 }

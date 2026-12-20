@@ -74,9 +74,7 @@ export default function OverlayPicker({ label, value, placeholder, options, onCh
               >
                 {option.label}
                 {option.value === value && (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0">
-                    <path d="M20 6L9 17l-5-5" />
-                  </svg>
+                  <Icon name="check" className="h-4 w-4 shrink-0" strokeWidth={3} />
                 )}
               </button>
             ))}

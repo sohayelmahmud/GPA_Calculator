@@ -285,6 +285,21 @@ html[data-mode="dark"] .app-bottom-nav .nav-active-line { background-color: #a9c
 
 @keyframes dark-icon-in { from { transform: rotate(-90deg) scale(.6); opacity: 0; } to { transform: rotate(0) scale(1); opacity: 1; } }
 .dark-icon-anim { animation: dark-icon-in .35s ease-out; }
+
+/* Reorder mode: movable list tabs jiggle slightly, iOS-style
+   (Jim, 21 Dec 2026). The tab being dragged gets no jiggle class,
+   so it stays stable under the finger; alternate tabs run half a
+   cycle out of phase so they do not move in lockstep. */
+@keyframes tab-jiggle {
+  0% { transform: rotate(-1.1deg) translateY(0.4px); }
+  50% { transform: rotate(1.1deg) translateY(-0.4px); }
+  100% { transform: rotate(-1.1deg) translateY(0.4px); }
+}
+.tab-jiggle { animation: tab-jiggle 0.28s ease-in-out infinite; transform-origin: center; }
+.tab-jiggle-alt { animation-delay: -0.14s; }
+@media (prefers-reduced-motion: reduce) {
+  .tab-jiggle { animation: none; }
+}
 body, section, button, header, nav { transition: background-color .35s ease, color .35s ease, border-color .35s ease; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-old(root) { z-index: 1; }
@@ -382,6 +397,14 @@ html body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { bac
 html[data-mode="dark"] body .picker-overlay > button[aria-selected="true"]:not(.rounded-full),
 html[data-mode="dark"] body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { background-color: #232d40 !important; color: #a9c2f5 !important; }
 html[data-mode="dark"] body .picker-overlay .picker-option.picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
+/* Danger row (tab menu Delete): the option-row colour above is !important,
+   so it painted over text-red-600 — whole row (text + trash icon, which
+   inherits) went default colour in every theme. Restore Jim's red. */
+html body .picker-overlay > button.text-red-600 { color: #dc2626 !important; }
+html body .picker-overlay > button.text-red-600:hover,
+html body .picker-overlay > button.text-red-600:active { background-color: #fef2f2 !important; }
+html[data-mode="dark"] body .picker-overlay > button.text-red-600:hover,
+html[data-mode="dark"] body .picker-overlay > button.text-red-600:active { background-color: #2a1a22 !important; }
 
 /* Themed confirm/alert/prompt dialog (ConfirmDialog.tsx) */
 @keyframes confirm-pop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}

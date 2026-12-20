@@ -17,6 +17,8 @@ export interface UserPreferences {
   activeSemesterId?: string | null;
   /** Custom own-task group names (Personal is the built-in default). */
   taskGroups?: string[];
+  /** Tasks list tab order (slugs, Personal included; default pinned first). */
+  taskListOrder?: string[];
   /** Own-task manual order (task ids, first = top). */
   taskOrder?: number[];
   /** Tasks page settings (drawer). Partial: defaults fill gaps. */
@@ -182,6 +184,19 @@ export function validateTaskGroups(value: unknown): string[] | null {
   return groups;
 }
 
+/** List tab order slugs: <=50, deduped, Personal allowed, no deadline. */
+export function validateTaskListOrder(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 50) return null;
+  const seen = new Set<string>(); const order: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') return null;
+    const slug = item.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(slug) || slug === 'deadline') return null;
+    if (!seen.has(slug)) { seen.add(slug); order.push(slug); }
+  }
+  return order;
+}
+
 export function validateTaskOrder(value: unknown): number[] | null {
   if (!Array.isArray(value) || value.length > 500) return null;
   const seen = new Set<number>(); const order: number[] = [];
@@ -298,6 +313,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!groups) return null;
     prefs.taskGroups = groups;
   }
+  if ('taskListOrder' in input) {
+    const order = validateTaskListOrder(input.taskListOrder);
+    if (!order) return null;
+    prefs.taskListOrder = order;
+  }
   if ('taskOrder' in input) {
     const order = validateTaskOrder(input.taskOrder);
     if (!order) return null;
@@ -349,6 +369,8 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (semesterId !== undefined) prefs.activeSemesterId = semesterId;
   const taskGroups = validateTaskGroups(input.taskGroups);
   if (taskGroups) prefs.taskGroups = taskGroups;
+  const taskListOrder = validateTaskListOrder(input.taskListOrder);
+  if (taskListOrder) prefs.taskListOrder = taskListOrder;
   const taskOrder = validateTaskOrder(input.taskOrder);
   if (taskOrder) prefs.taskOrder = taskOrder;
   const taskSettings = validateTaskSettings(input.taskSettings);
