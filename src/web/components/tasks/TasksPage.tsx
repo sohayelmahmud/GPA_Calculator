@@ -45,7 +45,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [draggingTab, setDraggingTab] = useState<string | null>(null);
   const [dragTabDx, setDragTabDx] = useState(0);
   const tabHoldTimer = useRef<number | undefined>(undefined);
-  const tabMenuOpenedAt = useRef(0);
+  // The menu opens mid-press (350ms hold, finger still down), so the
+  // release click/contextmenu lands on the menu's own backdrop and
+  // would close it at once. Ignore backdrop closes until that press
+  // has fully ended — a time guard fails on a longer hold.
+  const tabMenuReleasePending = useRef(false);
   const tabPressStart = useRef<{ x: number; y: number; slug: string; name: string } | null>(null);
   const tabSuppressClick = useRef(false);
   const tabDragRef = useRef<{ slug: string; startX: number; lastSwapX: number } | null>(null);
@@ -166,7 +170,15 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         x: Math.min(Math.max(rect.left, 12), window.innerWidth - 196),
         y: rect.bottom + 6,
       });
-      tabMenuOpenedAt.current = Date.now();
+      tabMenuReleasePending.current = true;
+      const releaseDone = () => {
+        window.removeEventListener('pointerup', releaseDone);
+        window.removeEventListener('pointercancel', releaseDone);
+        // Click/contextmenu fire right after pointerup; clear after them.
+        window.setTimeout(() => { tabMenuReleasePending.current = false; }, 50);
+      };
+      window.addEventListener('pointerup', releaseDone);
+      window.addEventListener('pointercancel', releaseDone);
       tabPressStart.current = null;
     }, 350);
 
@@ -520,13 +532,17 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           <div
             className="fixed inset-0 z-50"
             onClick={() => {
-              if (Date.now() - tabMenuOpenedAt.current < 400) return;
+              if (tabMenuReleasePending.current) return;
               setTabMenu(null);
             }}
-            onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (tabMenuReleasePending.current) return;
+              setTabMenu(null);
+            }}
           />
           <div
-            className="fixed z-[55] w-48 overflow-hidden rounded-2xl border border-[#e7e8e3] bg-white py-1.5 shadow-xl"
+            className="picker-overlay fixed z-[55] w-48 overflow-hidden rounded-2xl border border-[#e7e8e3] py-1.5 shadow-xl"
             style={{ left: tabMenu.x, top: tabMenu.y }}
           >
             {tabMenu.slug !== pinnedDefault && (

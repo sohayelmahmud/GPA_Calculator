@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 21 Dec 2026 — Tab long-press menu: instant close + translucent background (branch `studenthub`, not deployed)
+
+- Jim's commit `0e1e393` (tab menu: Make it default / Rename / Reorder / Delete) closed immediately and its background was not solid.
+- Cause 1 (close): the menu opens at 350ms with the finger still down, so the release click/contextmenu lands on the menu's own full-screen backdrop. Jim's 400ms time guard only saved a short hold; holding longer than ~750ms total meant the release arrived after the guard expired and closed the menu. Fix: `tabMenuReleasePending` — backdrop ignores click/contextmenu until the opening press has fully ended (window pointerup/cancel + 50ms for the trailing click), however long the hold.
+- Cause 2 (background): the menu panel was hand-rolled `bg-white`, which Glass frosts translucent (`[class*="bg-white"]` rule) — same defect as the MCP picker on 20 Dec. Why it keeps recurring: every new popup starts from a plain div with bg-white instead of the established pattern, and the picker-opaque guard only covered absolute anchored dropdowns, so a fixed panel slipped past. Fix: panel now uses `picker-overlay` (per-theme opaque background, content underneath unreadable, no bg-white class), and the guard now also covers fixed rounded-2xl shadow-xl panels plus asserts the release-pending guard (no time-based close guard).
+- Jim's menu logic/icons untouched. Shell cache v36 → v37. Tests 299/299, build pass. Screenshots: menu over page text, Glass/Classic light/dark 390px (built-CSS harness, visually checked — no bleed).
+
 ## 21 Dec 2026 — All inline SVG icons centralised into Icon (branch `studenthub`, not deployed)
 
 - Jim: refactor every inline `<svg>` into the central `<Icon>` (`src/web/components/shared.tsx`), add missing icons incl. star for "Make it default", consistent style/strokeWidth, list final IconName values.
