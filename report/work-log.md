@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 21 Dec 2026 — Serious bug: reordering Personal deleted the custom default list (branch `studenthub`, not deployed)
+
+- Jim: make another list default, then reorder the Personal tab with something — the current default deleted automatically and Personal became default again.
+- Cause: tab-drag reorder persisted custom names derived from the movable tabs only (`displayTabs.slice(1)`, pinned default excluded). With a custom default pinned first, its name was dropped from `taskGroups` storage on the first swap; the empty default list vanished and Personal fell back to first/default. Personal's own position also could not persist (built-in, absent from `taskGroups`).
+- Fix: pure helpers in `src/shared/taskLists.ts` (`displayTaskListTabs`/`swapTaskListTab`/`customNamesForTabs`/`manageReorderTabOrder`); every reorder path persists from the full display order, default included. New `taskListOrder` preference (slugs incl. Personal, validated in `preferences.ts`) stores tab order; guest local cache + account sync in one patch with `taskGroups`. Manage-lists reorder keeps Personal's slot; make-default (menu + settings close) pins first keeping other order; rename moves default/tab-order slug with the list; delete guards pinned + settings default; `persistGroups` no longer truncates; a reorder before the account copy loads wins and syncs after load instead of being overwritten. A default slug already missing from storage is recovered as a tab (name from slug) and re-saved on next persist, so a list lost to this bug comes back. Manage-lists Personal row shows "Default" only when it is.
+- Tests: `tests/task-lists.test.ts` (Jim's exact scenario, every movable swap both directions for three pinned choices, manage reorder, preference round-trip, source guards). Tests 312/312, build pass (pre-existing chunk warning). Shell cache v41 -> v42. Package.json test-line only.
+
 ## 21 Dec 2026 — Reorder tab chips top outline clipped (branch `studenthub`, not deployed)
 
 - Jim screenshot: in reorder jiggle state the list tab chips' top outline was a bit truncated; rest perfect, touch nothing else.

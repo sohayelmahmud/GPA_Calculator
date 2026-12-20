@@ -16,6 +16,7 @@ import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type T
 import SwipeRow, { SWIPE_META } from './SwipeRow';
 import { ListReorder, ReorderList } from './ReorderList';
 import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
+import { customNamesForTabs, displayTaskListTabs, manageReorderTabOrder, swapTaskListTab } from '@shared/taskLists';
 
 export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
@@ -29,12 +30,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
 }) {
   const [view, setView] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const viewTouched = useRef(false);
+  const defaultTouched = useRef(false);
+  const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const { settings, updateTaskSettings } = useTaskSettings(canUse, (loaded) => {
     if (!viewTouched.current) setView(loaded.defaultList);
+    if (!defaultTouched.current) setPinnedDefault(loaded.defaultList);
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homePickerOpen, setHomePickerOpen] = useState(false);
-  const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
   const [listForm, setListForm] = useState<'new' | 'edit' | null>(null);
   const [listName, setListName] = useState('');
@@ -61,14 +64,43 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
   });
+  const [tabOrder, setTabOrder] = useState<string[]>(() => {
+    try { const v = JSON.parse(localStorage.getItem('studenthub_task_list_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    catch { return []; }
+  });
+  // A reorder/create before the account copy loads must win over
+  // that late load, never be reverted (or lose a list) by it.
+  const groupsTouched = useRef(false);
+  const groupsLoaded = useRef(false);
+  const groupsSyncPending = useRef(false);
+  const customGroupsRef = useRef(customGroups);
+  customGroupsRef.current = customGroups;
+  const tabOrderRef = useRef(tabOrder);
+  tabOrderRef.current = tabOrder;
   useEffect(() => {
     if (!canUse) return;
     let cancelled = false;
     fetchPreferences().then((prefs) => {
-      if (cancelled || !prefs) return;
-      if (prefs.taskGroups) {
+      if (cancelled) return;
+      groupsLoaded.current = true;
+      if (!prefs) return;
+      if (groupsSyncPending.current) {
+        // User reordered before the account copy arrived: their
+        // local order wins and syncs up, account copy never
+        // overwrites it.
+        groupsSyncPending.current = false;
+        void updatePreferences({
+          taskGroups: customGroupsRef.current,
+          taskListOrder: tabOrderRef.current,
+        }).catch(() => { /* local copy kept */ });
+      }
+      if (prefs.taskGroups && !groupsTouched.current) {
         setCustomGroups(prefs.taskGroups);
         try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
+      }
+      if (prefs.taskListOrder && !groupsTouched.current) {
+        setTabOrder(prefs.taskListOrder);
+        try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(prefs.taskListOrder)); } catch { /* cache only */ }
       }
       if (prefs.taskOrder) {
         setTaskOrder(prefs.taskOrder);
@@ -90,8 +122,46 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       const slug = ownTaskKind(t);
       if (!seen.has(slug)) { seen.add(slug); tabs.push({ slug, name: taskGroupName(slug) }); }
     }
+    // Recovered default: the default list cannot be deleted, so a
+    // default slug missing from storage (dropped by the reorder bug
+    // fixed 21 Dec 2026) comes back as a tab instead of silently
+    // reverting to Personal; the next persist re-saves its name.
+    for (const slug of [pinnedDefault, settings.defaultList]) {
+      if (slug && slug !== 'personal' && slug !== 'deadline' && !seen.has(slug)) {
+        seen.add(slug); tabs.push({ slug, name: taskGroupName(slug) });
+      }
+    }
     return tabs;
-  }, [customGroups, tasks]);
+  }, [customGroups, tasks, pinnedDefault, settings.defaultList]);
+
+  // Persist custom list names (+ tab order when given) locally and
+  // to the account in one patch. Never truncate here: dropping a
+  // name deletes that list. (Creation caps new lists separately.)
+  const persistGroups = (next: string[], nextTabOrder?: string[]) => {
+    groupsTouched.current = true;
+    customGroupsRef.current = next;
+    setCustomGroups(next);
+    try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
+    if (nextTabOrder) {
+      tabOrderRef.current = nextTabOrder;
+      setTabOrder(nextTabOrder);
+      try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(nextTabOrder)); } catch { /* cache only */ }
+    }
+    if (canUse && !groupsLoaded.current) {
+      // Account copy not loaded yet: sync after it arrives (above)
+      // instead of overwriting lists this device has not seen.
+      groupsSyncPending.current = true;
+    } else if (canUse) {
+      void updatePreferences(nextTabOrder ? { taskGroups: next, taskListOrder: nextTabOrder } : { taskGroups: next })
+        .catch(() => { /* local copy kept */ });
+    }
+  };
+
+  const customNames = groupTabs.slice(1).map((g) => g.name);
+  const displayTabs = useMemo(
+    () => displayTaskListTabs(groupTabs, pinnedDefault, tabOrder),
+    [groupTabs, pinnedDefault, tabOrder],
+  );
 
   const openNewList = () => {
     setEditListName(null); setListName(''); setListForm('new');
@@ -103,36 +173,24 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
     setListForm(null); setListName('');
     if (!groupTabs.some((g) => g.slug === slug)) {
-      const next = [...customGroups, clean].slice(0, 10);
-      setCustomGroups(next);
-      try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
-      if (canUse) void updatePreferences({ taskGroups: next }).catch(() => { /* local copy kept */ });
+      const next = [...customNames, clean].slice(0, 10);
+      if (next.includes(clean)) {
+        persistGroups(next, [...displayTabs.map((t) => t.slug), slug]);
+      }
     }
     viewTouched.current = true; setView(slug); setDraft(null);
   };
-  const persistGroups = (next: string[]) => {
-    const clean = next.slice(0, 10);
-    setCustomGroups(clean);
-    try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(clean)); } catch { /* cache only */ }
-    if (canUse) void updatePreferences({ taskGroups: clean }).catch(() => { /* local copy kept */ });
-  };
-
-  const customNames = groupTabs.slice(1).map((g) => g.name);
-  const displayTabs = useMemo(() => {
-    const i = groupTabs.findIndex((g) => g.slug === pinnedDefault);
-    return i > 0 ? [groupTabs[i], ...groupTabs.filter((_, j) => j !== i)] : groupTabs;
-  }, [groupTabs, pinnedDefault]);
-
-  const makeTabDefault = (slug: string, name: string) => {
+  const makeTabDefault = (slug: string) => {
     setTabMenu(null);
+    defaultTouched.current = true;
     updateTaskSettings({ defaultList: slug });
     setPinnedDefault(slug);
     viewTouched.current = true;
     setView(slug);
     setDraft(null);
-    if (slug !== 'personal' && customNames[0] !== name) {
-      persistGroups([name, ...customNames.filter((n) => n !== name)]);
-    }
+    // New default pinned first; every other list keeps its order.
+    const nextDisplay = displayTaskListTabs(groupTabs, slug, displayTabs.map((t) => t.slug));
+    persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
     requestAnimationFrame(() => {
       if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
     });
@@ -191,30 +249,29 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       const dx = e.clientX - tabDragRef.current.startX;
       setDragTabDx(dx);
 
-      // Reorder movable tabs (excluding the locked default tab at index 0)
-      const movable = displayTabs.slice(1);
-      const fromIdx = movable.findIndex((t) => t.slug === group.slug);
-      if (fromIdx < 0) return;
+      // Reorder movable tabs (locked default stays at index 0).
+      const fromIdx = displayTabs.findIndex((t) => t.slug === group.slug);
+      if (fromIdx <= 0) return;
 
-      const swapStep = Math.sign(e.clientX - tabDragRef.current.lastSwapX);
+      const swapStep = Math.sign(e.clientX - tabDragRef.current.lastSwapX) as -1 | 0 | 1;
       if (swapStep === 0) return;
 
       const targetIdx = fromIdx + swapStep;
-      if (targetIdx < 0 || targetIdx >= movable.length) return;
+      if (targetIdx <= 0 || targetIdx >= displayTabs.length) return;
 
-      const targetEl = tabBtnRefs.current.get(movable[targetIdx].slug);
+      const targetEl = tabBtnRefs.current.get(displayTabs[targetIdx].slug);
       if (!targetEl) return;
       const targetRect = targetEl.getBoundingClientRect();
       const targetMid = targetRect.left + targetRect.width / 2;
 
       const crossed = swapStep > 0 ? e.clientX > targetMid : e.clientX < targetMid;
       if (crossed) {
-        const nextMovable = [...movable];
-        const [moved] = nextMovable.splice(fromIdx, 1);
-        nextMovable.splice(targetIdx, 0, moved);
-        // Persist in customGroups order (excluding 'personal' which is built-in)
-        const nextNames = nextMovable.filter((t) => t.slug !== 'personal').map((t) => t.name);
-        persistGroups(nextNames);
+        const nextDisplay = swapTaskListTab(displayTabs, group.slug, swapStep);
+        if (!nextDisplay) return;
+        // Persist from the FULL display order: deriving names from
+        // the movable tabs alone dropped the pinned custom default
+        // from storage (Jim, 21 Dec 2026).
+        persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
         tabDragRef.current = { slug: group.slug, startX: e.clientX, lastSwapX: e.clientX };
         setDragTabDx(0);
       }
@@ -330,22 +387,34 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     if (!clean || !slug || slug === 'personal' || slug === 'deadline') return;
     if (slug !== oldSlug && groupTabs.some((g) => g.slug === slug)) return;
     setListForm(null); setEditListName(null); setListName('');
-    persistGroups(customNames.map((n) => (n === name ? clean : n)));
+    persistGroups(
+      customNames.map((n) => (n === name ? clean : n)),
+      displayTabs.map((t) => (t.slug === oldSlug ? slug : t.slug)),
+    );
     if (slug !== oldSlug) {
       for (const t of tasks) if (t.scope === 'personal' && ownTaskKind(t) === oldSlug) retagTask(t, slug);
       if (view === oldSlug) setView(slug);
+      // Renaming the default must move the default with it.
+      if (pinnedDefault === oldSlug) setPinnedDefault(slug);
+      if (settings.defaultList === oldSlug) {
+        defaultTouched.current = true;
+        updateTaskSettings({ defaultList: slug });
+      }
     }
   };
   const deleteGroup = async (name: string) => {
     const slug = taskGroupSlug(name);
-    if (slug === 'personal' || slug === pinnedDefault) return;
+    if (slug === 'personal' || slug === pinnedDefault || slug === settings.defaultList) return;
     const held = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === slug);
     const ok = await confirmDialog(
       held.length ? `Delete list "${name}"? Its ${held.length} task${held.length === 1 ? '' : 's'} move to Personal.` : `Delete list "${name}"?`,
       { danger: true, confirmLabel: 'Delete' });
     if (!ok) return;
     for (const t of held) retagTask(t, 'personal');
-    persistGroups(customNames.filter((n) => n !== name));
+    persistGroups(
+      customNames.filter((n) => n !== name),
+      displayTabs.map((t) => t.slug).filter((x) => x !== slug),
+    );
     if (view === slug) setView('personal');
   };
 
@@ -369,17 +438,18 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const closeSettings = () => {
     setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
     const slug = settings.defaultList;
+    defaultTouched.current = true;
     setPinnedDefault(slug);
     viewTouched.current = true; setView(slug); setDraft(null);
-    if (slug !== 'personal') {
-      const name = customNames.find((n) => taskGroupSlug(n) === slug);
-      if (name && customNames[0] !== name) {
-        persistGroups([name, ...customNames.filter((n) => n !== name)]);
-      }
-    }
+    // Pin the chosen default first, keep every other list's order.
+    const nextDisplay = displayTaskListTabs(groupTabs, slug, displayTabs.map((t) => t.slug));
+    persistGroups(customNamesForTabs(nextDisplay), nextDisplay.map((t) => t.slug));
     requestAnimationFrame(() => {
       if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
     });
+  };
+  const reorderManagedLists = (names: string[]) => {
+    persistGroups(names, manageReorderTabOrder(displayTabs, pinnedDefault, names));
   };
   const [move, setMove] = useState<{ task: StudentHubTask; date: string } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
@@ -621,7 +691,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             {tabMenu.slug !== pinnedDefault && (
               <button
                 type="button"
-                onClick={() => makeTabDefault(tabMenu.slug, tabMenu.name)}
+                onClick={() => makeTabDefault(tabMenu.slug)}
                 className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
                 style={{ minHeight: 0 }}
               >
@@ -695,11 +765,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               <div className="border-b border-[#e7e8e3] pb-3">
                 <div className="flex items-center gap-2.5 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">Personal</span>
-                  <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
+                  {settings.defaultList === 'personal' && (
+                    <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
+                  )}
                 </div>
                 {customNames.length === 0
                   ? <p className="py-2 text-xs text-[#98a2b3]">No custom lists yet.</p>
-                  : <ListReorder names={customNames} onReorder={persistGroups}
+                  : <ListReorder names={customNames} onReorder={reorderManagedLists}
                     render={(name, drag) => (
                       <div className="flex items-center gap-1 py-1">
                         <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">{name}</span>
@@ -767,7 +839,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             </button>
             {settingsPanel === 'default' && groupTabs.map((g) => (
               <button key={g.slug} type="button" aria-pressed={settings.defaultList === g.slug}
-                onClick={() => { updateTaskSettings({ defaultList: g.slug }); setSettingsPanel(null); }}
+                onClick={() => { defaultTouched.current = true; updateTaskSettings({ defaultList: g.slug }); setSettingsPanel(null); }}
                 className="flex w-full items-center justify-between py-2.5 pl-3 text-left text-sm font-semibold text-[#344054]" style={{ minHeight: 0 }}>
                 {g.name}
                 {settings.defaultList === g.slug && <Icon name="check" className="h-4 w-4 text-[#16336d]" />}
