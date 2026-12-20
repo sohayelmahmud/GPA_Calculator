@@ -257,6 +257,8 @@ test('task settings: defaults overdue/done on, home/calendar/swipes off', async 
   assert.equal(resolveTaskSettings({ swipeRight: 'move' }).showOverdue, true);
   const prefs = validatePreferences({ taskSettings: { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow', junk: 1 } });
   assert.deepEqual(prefs?.taskSettings, { defaultList: 'study', showOnHome: true, swipeLeft: 'delete', swipeRight: 'tomorrow' });
+  // Personal is constant (21 Dec 2026): a stored custom default resolves to Personal.
+  assert.equal(resolveTaskSettings(prefs?.taskSettings).defaultList, 'personal');
   assert.equal(validatePreferences({ taskSettings: { swipeLeft: 'fling' } }), null);
   assert.equal(validatePreferences({ taskSettings: { showDone: 'yes' } }), null);
   assert.equal(validatePreferences({ taskSettings: { defaultList: 'deadline' } }), null);

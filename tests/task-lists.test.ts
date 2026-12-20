@@ -8,7 +8,11 @@ import {
   swapTaskListTab,
   type TaskListTab,
 } from '../src/shared/taskLists.ts';
-import { validatePreferences, parseStoredPreferences } from '../src/shared/preferences.ts';
+import {
+  resolveTaskSettings,
+  validatePreferences,
+  parseStoredPreferences,
+} from '../src/shared/preferences.ts';
 
 const tabs: TaskListTab[] = [
   { slug: 'personal', name: 'Personal' },
@@ -17,56 +21,77 @@ const tabs: TaskListTab[] = [
   { slug: 'test-3', name: 'Test 3' },
 ];
 
-test('reordering Personal never deletes the custom default list', () => {
-  // Jim, 21 Dec 2026: Test is default (pinned first), Personal is
-  // movable. Dragging Personal right past Test 2 used to persist
-  // only the movable custom names, dropping Test from storage.
-  const display = displayTaskListTabs(tabs, 'test', []);
-  assert.deepEqual(display.map((t) => t.slug), ['test', 'personal', 'test-2', 'test-3']);
-  const next = swapTaskListTab(display, 'personal', 1);
+// Jim, 21 Dec 2026 (video): custom default kept bugging — Personal
+// would not become default again cleanly. Personal is now constant:
+// always first/default, no delete/rename/reorder/make-default.
+
+test('Personal is always first, whatever the saved order says', () => {
+  assert.deepEqual(displayTaskListTabs(tabs, []).map((t) => t.slug),
+    ['personal', 'test', 'test-2', 'test-3']);
+  // Stale order from the custom-default era: Test was default and
+  // pinned first, Personal sat movable in the middle. Personal
+  // comes back first; custom lists keep their relative order.
+  assert.deepEqual(
+    displayTaskListTabs(tabs, ['test', 'test-2', 'personal', 'test-3']).map((t) => t.slug),
+    ['personal', 'test', 'test-2', 'test-3'],
+  );
+  assert.deepEqual(
+    displayTaskListTabs(tabs, ['test-3', 'personal', 'test']).map((t) => t.slug),
+    ['personal', 'test-3', 'test', 'test-2'],
+  );
+  // Even if Personal is missing from the input tabs it is present.
+  assert.equal(displayTaskListTabs(tabs.slice(1), [])[0].slug, 'personal');
+});
+
+test('Personal never reorders; custom lists swap among themselves', () => {
+  const display = displayTaskListTabs(tabs, []);
+  assert.equal(swapTaskListTab(display, 'personal', 1), null);
+  assert.equal(swapTaskListTab(display, 'personal', -1), null);
+  // First custom list cannot swap into Personal's place.
+  assert.equal(swapTaskListTab(display, 'test', -1), null);
+  const next = swapTaskListTab(display, 'test', 1);
   assert.ok(next);
-  assert.deepEqual(next.map((t) => t.slug), ['test', 'test-2', 'personal', 'test-3']);
-  // Every custom list survives, default included.
-  assert.deepEqual(customNamesForTabs(next), ['Test', 'Test 2', 'Test 3']);
-});
-
-test('tab order persists Personal position, default stays pinned first', () => {
-  const order = ['test', 'test-2', 'personal', 'test-3'];
-  const display = displayTaskListTabs(tabs, 'test', order);
-  assert.deepEqual(display.map((t) => t.slug), order);
-  // Even a stale order naming another list first cannot unpin the default.
-  const stale = displayTaskListTabs(tabs, 'test', ['personal', 'test-3', 'test', 'test-2']);
-  assert.deepEqual(stale.map((t) => t.slug), ['test', 'personal', 'test-3', 'test-2']);
-});
-
-test('every movable swap preserves all lists (both directions)', () => {
-  for (const pinned of ['personal', 'test', 'test-3']) {
-    const display = displayTaskListTabs(tabs, pinned, []);
-    for (const tab of display.slice(1)) {
-      for (const step of [-1, 1] as const) {
-        const next = swapTaskListTab(display, tab.slug, step);
-        if (!next) continue;
-        assert.equal(next[0].slug, pinned);
-        assert.deepEqual([...next.map((t) => t.slug)].sort(), [...tabs.map((t) => t.slug)].sort());
-        assert.deepEqual([...customNamesForTabs(next)].sort(), ['Test', 'Test 2', 'Test 3']);
-      }
+  assert.deepEqual(next.map((t) => t.slug), ['personal', 'test-2', 'test', 'test-3']);
+  assert.deepEqual(customNamesForTabs(next), ['Test 2', 'Test', 'Test 3']);
+  // Every custom swap, both directions, preserves every list.
+  for (const tab of display.slice(1)) {
+    for (const step of [-1, 1] as const) {
+      const swapped = swapTaskListTab(display, tab.slug, step);
+      if (!swapped) continue;
+      assert.equal(swapped[0].slug, 'personal');
+      assert.deepEqual([...swapped.map((t) => t.slug)].sort(),
+        [...tabs.map((t) => t.slug)].sort());
+      assert.deepEqual([...customNamesForTabs(swapped)].sort(),
+        ['Test', 'Test 2', 'Test 3']);
     }
-    // The pinned default itself never moves.
-    assert.equal(swapTaskListTab(display, pinned, 1), null);
   }
 });
 
-test('manage-lists reorder keeps Personal slot and the default', () => {
-  const display = displayTaskListTabs(tabs, 'test', ['test', 'test-2', 'personal', 'test-3']);
-  // Manage lists shows custom names only; user drags Test 3 above Test 2.
-  const order = manageReorderTabOrder(display, 'test', ['Test', 'Test 3', 'Test 2']);
-  assert.deepEqual(order, ['test', 'test-3', 'personal', 'test-2']);
-  // Personal as default: custom order follows manage order exactly.
-  const personalDisplay = displayTaskListTabs(tabs, 'personal', []);
-  assert.deepEqual(
-    manageReorderTabOrder(personalDisplay, 'personal', ['Test 3', 'Test', 'Test 2']),
-    ['personal', 'test-3', 'test', 'test-2'],
-  );
+test('manage-lists reorder: Personal first, no list dropped', () => {
+  const display = displayTaskListTabs(tabs, []);
+  assert.deepEqual(manageReorderTabOrder(display, ['Test 3', 'Test', 'Test 2']),
+    ['personal', 'test-3', 'test', 'test-2']);
+  // Partial managed names can never delete a list.
+  assert.deepEqual(manageReorderTabOrder(display, ['Test 2']),
+    ['personal', 'test-2', 'test', 'test-3']);
+  // A stray Personal in managed names is ignored, not duplicated.
+  assert.deepEqual(manageReorderTabOrder(display, ['Personal', 'Test 2', 'Test', 'Test 3']),
+    ['personal', 'test-2', 'test', 'test-3']);
+});
+
+test('stored custom default resolves back to Personal, data kept', () => {
+  // Old stored settings still validate (no settings wipe)...
+  const prefs = validatePreferences({
+    taskSettings: { defaultList: 'test', showOnHome: true },
+    taskGroups: ['Test', 'Test 2'],
+    taskListOrder: ['test', 'personal', 'test-2'],
+  });
+  assert.equal(prefs?.taskSettings?.defaultList, 'test');
+  assert.deepEqual(prefs?.taskGroups, ['Test', 'Test 2']);
+  // ...but resolving always gives Personal as the default.
+  assert.equal(resolveTaskSettings(prefs?.taskSettings).defaultList, 'personal');
+  assert.equal(resolveTaskSettings({ defaultList: 'study' }).defaultList, 'personal');
+  assert.equal(resolveTaskSettings(null).defaultList, 'personal');
 });
 
 test('taskListOrder preference validates and round-trips', () => {
@@ -82,16 +107,25 @@ test('taskListOrder preference validates and round-trips', () => {
   );
 });
 
-test('TasksPage reorder paths persist through the shared helpers', () => {
+test('TasksPage: Personal constant, no custom-default surface left', () => {
   const page = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
-  // Tab drag uses the swap helper and persists custom names derived
-  // from the FULL display order (default included), never movable-only.
+  // Opens on Personal; no pinned/custom default state or actions.
+  assert.match(page, /useState<string>\('personal'\)/);
+  assert.doesNotMatch(page, /pinnedDefault|makeTabDefault|Make it default|defaultTouched/);
+  assert.doesNotMatch(page, /settings\.defaultList|settingsPanel === 'default'|Default list/);
+  // Personal menu shows only Reorder: rename/delete are custom-only.
+  assert.match(page, /Personal is constant: its menu shows only Reorder/);
+  assert.match(page, /\{tabMenu\.slug !== 'personal' && \(/);
+  // Guards: no rename/delete of Personal itself.
+  assert.match(page, /oldSlug === 'personal'\) return; \/\/ Personal is constant: no rename/);
+  assert.match(page, /slug === 'personal'\) return; \/\/ Personal is constant: no delete/);
+  // Reorder paths persist from the full display order.
   assert.match(page, /swapTaskListTab\(displayTabs, group\.slug, swapStep\)/);
   assert.match(page, /persistGroups\(customNamesForTabs\(nextDisplay\), nextDisplay\.map\(\(t\) => t\.slug\)\)/);
-  assert.doesNotMatch(page, /nextMovable\.filter/);
-  // Manage-lists reorder goes through the order-preserving helper.
   assert.match(page, /onReorder=\{reorderManagedLists\}/);
-  // A default list missing from storage (already lost to this bug)
-  // is recovered as a tab instead of silently reverting to Personal.
-  assert.match(page, /recovered default/i);
+  // A former default missing from storage is recovered as a
+  // custom tab, never lost and never default again.
+  assert.match(page, /recoveredList/);
+  // Manage lists always labels Personal as Default.
+  assert.match(page, />Default<\/span>/);
 });
