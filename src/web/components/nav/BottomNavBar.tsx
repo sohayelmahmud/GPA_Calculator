@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Icon } from '../shared';
+import { Icon, type IconName } from '../shared';
 import { circularSpread } from '@/lib/theme';
 import type { StudentHubTab } from '@/types/studentHub';
 import { normalizeNavTabs, type NavDefaults } from '@shared/navTabs';
@@ -153,7 +153,7 @@ export default function BottomNavBar({
                   selected ? 'font-extrabold text-[#16336d]' : 'font-medium text-[#667085] hover:text-[#344054]'
                 }`}
               >
-                <Icon name={meta.icon} className="h-[19px] w-[19px]" strokeWidth={selected ? 2.4 : 1.9} />
+                <Icon name={meta.icon as IconName} className="h-[19px] w-[19px]" strokeWidth={meta.icon === 'check' ? (selected ? 3.2 : 3) : selected ? 2.4 : 1.9} />
                 <span className="whitespace-nowrap">{meta.label}</span>
               </button>
             );
@@ -169,7 +169,7 @@ export default function BottomNavBar({
           {/* Curved round title removed (Jim, 20 Dec 2026: looks
               odd) — icon centred, destination kept in aria-label
               + title above. */}
-          <Icon name={secondary.icon} className="h-[23px] w-[23px]" strokeWidth={2} />
+          <Icon name={secondary.icon as IconName} className="h-[23px] w-[23px]" strokeWidth={secondary.icon === 'check' ? 3 : 2} />
         </button>
       </nav>
     </>

@@ -600,7 +600,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         <button type="button" aria-label="Add task" onClick={startAdd}
           className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white shadow-[0_10px_24px_rgba(228,67,50,0.4)] active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" className="h-7 w-7"><path d="M12 5v14M5 12h14" /></svg>
+          <Icon name="plus" className="h-7 w-7" strokeWidth={2.5} />
         </button>
       )}
     </div>

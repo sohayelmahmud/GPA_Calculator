@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import type { PreviousSemester } from '@shared/types';
 import { validatePreviousSemester } from '@shared/previousSemester';
+import { Icon } from '../shared';
 
 export function PreviousSemesterCard({
   previousSemesters,
@@ -60,7 +61,7 @@ export function PreviousSemesterCard({
                     )
                   }
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#dc2626" strokeWidth="3" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
+                  <Icon name="close" className="h-[14px] w-[14px]" />
                 </button>
               </div>
             </div>

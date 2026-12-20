@@ -1,13 +1,77 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name: string; className?: string; strokeWidth?: number }) {
+export type IconName =
+  | 'sun'
+  | 'home'
+  | 'calendar'
+  | 'compass'
+  | 'user'
+  | 'share'
+  | 'mail'
+  | 'users'
+  | 'exam'
+  | 'timetable'
+  | 'makeup'
+  | 'book'
+  | 'sliders'
+  | 'settings'
+  | 'bell'
+  | 'pin'
+  | 'arrow'
+  | 'back'
+  | 'chevron'
+  | 'close'
+  | 'download'
+  | 'star'
+  | 'moon'
+  | 'bookmark'
+  | 'clock'
+  | 'grip'
+  | 'pencil'
+  | 'trash'
+  | 'more'
+  | 'check'
+  | 'flag'
+  | 'contact'
+  | 'terms'
+  | 'privacy'
+  | 'info'
+  | 'key'
+  | 'target'
+  | 'plus'
+  | 'minus'
+  | 'attendance'
+  | 'note'
+  | 'plan'
+  | 'sparkles'
+  | 'x'
+  | 'chevron-down'
+  | 'chevron-left'
+  | 'caret-down'
+  | 'calendar-day'
+  | 'eye'
+  | 'eye-off'
+  | 'eye-alt'
+  | 'eye-off-alt'
+  | 'details'
+  | 'tag'
+  | 'keyboard'
+  | 'clock-outline'
+  | 'upload'
+  | 'crown'
+  | 'google'
+  | 'progress-ring'
+  | 'download-inbox'
+  | 'trash-bin';
+
+export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: { name: IconName; className?: string; strokeWidth?: number; percent?: number }) {
   const common = {
     className,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth,
+    strokeWidth: strokeWidth ?? 1.8,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,
@@ -51,11 +115,11 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
     case 'arrow':
       return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
     case 'back':
-      return <svg {...common} strokeWidth={3} className={`${className} text-green-600`}><path d="M19 12H5m6-7-7 7 7 7" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 3} className={`${className} text-green-600`}><path d="M19 12H5m6-7-7 7 7 7" /></svg>;
     case 'chevron':
       return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'close':
-      return <svg {...common} strokeWidth={3} className={`${className} text-red-600`}><path d="m6 6 12 12M18 6 6 18" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 3} className={`${className} text-red-600`}><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case 'download':
       return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
     case 'star':
@@ -63,19 +127,19 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
     case 'moon':
       return <svg {...common}><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5Z" /></svg>;
     case 'bookmark':
-      return <svg {...common} strokeWidth={2.8} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.8} fill={className.includes('fill-current') ? 'currentColor' : 'none'}><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></svg>;
     case 'clock':
       return <svg {...common}><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></svg>;
     case 'grip':
-      return <svg {...common} strokeWidth={2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.4}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
     case 'pencil':
       return <svg {...common}><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /><path d="m15 5 4 4" /></svg>;
     case 'trash':
       return <svg {...common}><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>;
     case 'more':
-      return <svg {...common} strokeWidth={2.6}><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M12 5h.01M12 12h.01M12 19h.01" /></svg>;
     case 'check':
-      return <svg {...common} strokeWidth={Math.max(3, strokeWidth + 0.8)}><path d="M20 6 9 17l-5-5" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 3}><path d="M20 6 9 17l-5-5" /></svg>;
     case 'flag':
       return <svg {...common}><path d="M5 21V4" /><path d="M5 4h12l-2.5 4L17 12H5" /></svg>;
     case 'contact':
@@ -95,9 +159,9 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
         </svg>
       );
     case 'plus':
-      return <svg {...common} strokeWidth={2.6}><path d="M12 5v14M5 12h14" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M12 5v14M5 12h14" /></svg>;
     case 'minus':
-      return <svg {...common} strokeWidth={2.6}><path d="M5 12h14" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 2.6}><path d="M5 12h14" /></svg>;
     case 'attendance':
       return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /><path d="m9 16 2 2 4-4" /></svg>;
     case 'note':
@@ -115,6 +179,59 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth = 1.8 }: { name:
       );
     case 'sparkles':
       return <svg {...common}><path d="M12 3l1.7 4.6L18 9.3l-4.3 1.7L12 15.6l-1.7-4.6L6 9.3l4.3-1.7Z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z" /></svg>;
+    case 'x':
+      return <svg {...common}><path d="m6 6 12 12M18 6 6 18" /></svg>;
+    case 'chevron-down':
+      return <svg {...common}><path d="m6 9 6 6 6-6" /></svg>;
+    case 'chevron-left':
+      return <svg {...common}><path d="M15 5l-7 7 7 7" /></svg>;
+    case 'caret-down':
+      return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden={true}><path d="M12 16.5 4.5 8h15L12 16.5Z" /></svg>;
+    case 'calendar-day':
+      return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2.5" /><path d="M3 10h18M8 3v4M16 3v4" /></svg>;
+    case 'eye':
+      return <svg {...common}><path d="M2.5 12s3.2-7 9.5-7 9.5 7 9.5 7-3.2 7-9.5 7-9.5-7-9.5-7Z" /><circle cx="12" cy="12" r="2.5" /></svg>;
+    case 'eye-off':
+      return <svg {...common}><path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.7 10.7 0 0 1 12 5c4.5 0 8.3 2.9 9.5 7a10.5 10.5 0 0 1-3 4.5M6.2 6.2A10.5 10.5 0 0 0 2.5 12c.5 1.7 1.6 3.2 3.2 4.5A10 10 0 0 0 12 19c.8 0 1.5-.1 2.2-.3" /></svg>;
+    case 'eye-alt':
+      return <svg {...common}><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z" /><path d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>;
+    case 'eye-off-alt':
+      return <svg {...common}><path d="M13.875 18.825A10.05 10.05 0 0 1 12 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 0 1 1.563-3.029m5.858.908a3 3 0 1 1 4.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0 1 12 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 0 1-4.132 5.411m0 0L21 21" /></svg>;
+    case 'details':
+      return <svg {...common}><path d="M4 6h16M4 12h16M4 18h10" /></svg>;
+    case 'tag':
+      return <svg {...common}><path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" /><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" /></svg>;
+    case 'keyboard':
+      return <svg {...common}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" /></svg>;
+    case 'clock-outline':
+      return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;
+    case 'upload':
+      return <svg {...common}><path d="M12 16V4m0 0-4 4m4-4 4 4" /><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>;
+    case 'crown':
+      return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden={true}><path d="M3 18h18l-1.2-9.2-4.8 3.6L12 5l-3 7.4-4.8-3.6L3 18zm0 2h18v1.5H3V20z" /></svg>;
+    case 'google':
+      return (
+        <svg className={className} viewBox="0 0 48 48" aria-hidden={true}>
+          <path fill="#4285F4" d="M48 24.5c0-1.6-.1-3.1-.4-4.5H24v9h13.5c-.6 3-2.3 5.5-4.8 7.2l7.7 6C44.9 37.8 48 31.7 48 24.5Z" />
+          <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.1 1.4-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.9l-8 6.2C6.5 42.6 14.6 48 24 48Z" />
+          <path fill="#FBBC05" d="M10.5 28.6A14.4 14.4 0 0 1 9.8 24c0-1.6.3-3.1.8-4.6l-8-6.2A23.9 23.9 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.2Z" />
+          <path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.6l6.9-6.9C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.2l8 6.2c1.9-5.7 7.2-9.9 13.4-9.9Z" />
+        </svg>
+      );
+    case 'progress-ring': {
+      const r = 26;
+      const c = 2 * Math.PI * r;
+      return (
+        <svg viewBox="0 0 64 64" className={className} aria-hidden={true}>
+          <circle cx="32" cy="32" r={r} fill="none" stroke="#e8edf7" strokeWidth="7" />
+          <circle cx="32" cy="32" r={r} fill="none" stroke="#059669" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - percent / 100)} />
+        </svg>
+      );
+    }
+    case 'download-inbox':
+      return <svg {...common}><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /><path d="M5 21v-4" /><path d="M19 21v-4" /></svg>;
+    case 'trash-bin':
+      return <svg {...common}><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><path d="M10 11v6M14 11v6" /></svg>;
     default:
       return null;
   }

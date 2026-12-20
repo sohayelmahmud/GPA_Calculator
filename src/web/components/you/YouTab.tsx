@@ -8,7 +8,7 @@ import {
   type StudentHubSchedule,
   type StudentHubTab,
 } from '@/types/studentHub';
-import { Card, Icon, titleCaseName } from '../shared';
+import { Card, Icon, titleCaseName, type IconName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import { settingsFromSearch } from '@shared/backNavigation';
 import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
@@ -383,9 +383,7 @@ export default function YouTab({
         <header className="mb-5 flex items-center gap-3">
           <button type="button" onClick={closeCrPage} aria-label="Back"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] transition hover:bg-[#dce4f2]">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
+            <Icon name="chevron-left" className="h-5 w-5 text-[#16a34a]" strokeWidth={3} />
           </button>
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.03em] text-[#172235]">Become the CR</h1>
@@ -403,9 +401,7 @@ export default function YouTab({
               "Edit your section's exams",
             ].map((item) => (
               <li key={item} className="flex items-center gap-2 text-sm text-[#1d2939]">
-                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="#16a34a" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M4 12.5l5 5L20 6.5" />
-                </svg>
+                <Icon name="check" className="h-4 w-4 shrink-0 text-[#16a34a]" strokeWidth={3} />
                 {item}
               </li>
             ))}
@@ -437,9 +433,7 @@ export default function YouTab({
                     setCrShots((prev) => prev.filter((_, j) => j !== i));
                   }}
                   className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="#dc2626" strokeWidth="3.5" strokeLinecap="round">
-                    <path d="M5 5l14 14M19 5L5 19" />
-                  </svg>
+                  <Icon name="x" className="h-3.5 w-3.5 text-[#dc2626]" strokeWidth={3.5} />
                 </button>
               </span>
             ))}
@@ -447,10 +441,7 @@ export default function YouTab({
         )}
         {crShots.length < 3 && (
           <label className="mt-2 flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed border-[#c7d2e8] bg-[#f7f9fd] px-4 py-6 text-center transition hover:bg-[#eef2fa]">
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="#16336d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
-              <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />
-            </svg>
+            <Icon name="upload" className="h-7 w-7 text-[#16336d]" strokeWidth={2} />
             <span className="mt-2 text-sm font-semibold text-[#16336d]">
               Attach a screenshot{crShots.length ? ` (${crShots.length}/3)` : ''}
             </span>
@@ -493,19 +484,7 @@ export default function YouTab({
             title="Settings"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition hover:bg-[#dce4f2]"
           >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.85}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-[22px] w-[22px]"
-            >
-              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
+            <Icon name="settings" className="h-[22px] w-[22px]" strokeWidth={1.85} />
           </button>
         </div>
       </header>
@@ -522,9 +501,7 @@ export default function YouTab({
               </h2>
               {user && isOwner && (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#16336d] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#f5c542]">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3">
-                    <path d="M3 18h18l-1.2-9.2-4.8 3.6L12 5l-3 7.4-4.8-3.6L3 18zm0 2h18v1.5H3V20z" />
-                  </svg>
+                  <Icon name="crown" className="h-3 w-3" />
                   Owner
                 </span>
               )}
@@ -634,10 +611,10 @@ export default function YouTab({
             </p>
           </div>
           {([
-            { page: 'deadlines' as const, title: 'Section deadlines', subtitle: 'Quizzes, assignments and labs', icon: 'flag', tone: 'cr-row-tile' },
-            { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup', tone: 'cr-row-tile' },
-            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam', tone: 'cr-row-tile' },
-            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable', tone: 'cr-row-tile' },
+            { page: 'deadlines' as const, title: 'Section deadlines', subtitle: 'Quizzes, assignments and labs', icon: 'flag' as IconName, tone: 'cr-row-tile' },
+            { page: 'makeup' as const, title: 'Makeup classes', subtitle: 'One-time classes for a specific date', icon: 'makeup' as IconName, tone: 'cr-row-tile' },
+            { page: 'exams' as const, title: 'Edit section exams', subtitle: 'Datesheet, times and rooms', icon: 'exam' as IconName, tone: 'cr-row-tile' },
+            { page: 'timetable' as const, title: 'Edit section timetable', subtitle: 'Classes, rooms and teachers', icon: 'timetable' as IconName, tone: 'cr-row-tile' },
           ]).map((row) => (
             <button
               key={row.page}

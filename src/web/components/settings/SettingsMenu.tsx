@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type { AppData, AuthUser, GradeScaleEntry } from '@shared/types';
-import { BackButton, Card, Icon } from '../shared';
+import { BackButton, Card, Icon, type IconName } from '../shared';
 import { alertDialog } from '../shared/ConfirmDialog';
 import AccountSecurityView from './AccountSecurityView';
 import ContactView from './ContactView';
@@ -17,7 +17,7 @@ import { loadMode, loadTheme, spreadMode, spreadTheme, THEME_CHANGE_EVENT, type 
 export type SettingsPage = 'menu' | 'gradeScale' | 'accountSecurity' | 'contact' | 'terms' | 'privacy' | 'about' | 'whatsNew' | 'aiAccess';
 
 type SettingsRowProps = {
-  icon: string;
+  icon: IconName;
   title: string;
   detail: string;
   onClick: () => void;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { AuthUser } from '@shared/types';
 import TurnstileWidget from '@/components/shared/TurnstileWidget';
-import { BackButton, Card } from '../shared';
+import { BackButton, Card, Icon } from '../shared';
 import { emailError as validateEmail, firstErrorField, otpError, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
 
@@ -73,14 +73,9 @@ function PasswordField({
           className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-md text-[#667085] hover:text-[#16336d]"
         >
           {visible ? (
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 002.8 2.8M9.9 5.2A10.7 10.7 0 0112 5c4.5 0 8.3 2.9 9.5 7a10.5 10.5 0 01-3 4.5M6.2 6.2A10.5 10.5 0 002.5 12c.5 1.7 1.6 3.2 3.2 4.5A10 10 0 0012 19c.8 0 1.5-.1 2.2-.3" />
-            </svg>
+            <Icon name="eye-off" className="h-4 w-4" />
           ) : (
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M2.5 12s3.2-7 9.5-7 9.5 7 9.5 7-3.2 7-9.5 7-9.5-7-9.5-7Z" />
-              <circle cx="12" cy="12" r="2.5" />
-            </svg>
+            <Icon name="eye" className="h-4 w-4" />
           )}
         </button>
       </span>

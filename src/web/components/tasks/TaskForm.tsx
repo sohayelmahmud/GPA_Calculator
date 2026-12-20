@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import MiniCalendar from '../shared/MiniCalendar';
+import { Icon } from '../shared';
 import { isColorlessTag } from './TasksCard';
 import { dateStr, pad, type Draft, type TaskTagSel } from './taskDraft';
 
@@ -230,7 +231,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
           className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
           style={{ minHeight: 0, minWidth: 0 }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+          <Icon name="details" className="h-6 w-6" strokeWidth={2} />
         </button>
         <button
           type="button"
@@ -239,7 +240,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
           className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
           style={{ minHeight: 0, minWidth: 0 }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+          <Icon name="clock-outline" className="h-6 w-6" strokeWidth={2} />
         </button>
         <button
           type="button"
@@ -248,7 +249,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
           className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
           style={{ minHeight: 0, minWidth: 0 }}
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><path d="M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z" /><circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none" /></svg>
+          <Icon name="tag" className="h-6 w-6" strokeWidth={2} />
         </button>
         <span className="ml-auto flex items-center gap-4">
           {editing && (
@@ -292,7 +293,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                   className="flex items-center gap-2 text-sm font-bold text-[#16336d]"
                   style={{ minHeight: 0 }}
                 >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-4 w-4"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                  <Icon name="clock-outline" className="h-4 w-4" strokeWidth={2} />
                   Set time
                 </button>
               )}
@@ -396,8 +397,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                   style={{ minHeight: 0 }}
                 >
                   {timeMode === 'dial'
-                    ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" /></svg>
-                    : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-6 w-6"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>}
+                    ? <Icon name="keyboard" className="h-6 w-6" strokeWidth={2} />
+                    : <Icon name="clock-outline" className="h-6 w-6" strokeWidth={2} />}
                 </button>
                 <div className="flex items-center gap-5">
                   <button type="button" onClick={cancelTime} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>

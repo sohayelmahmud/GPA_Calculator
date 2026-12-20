@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import SheetDialog from './SheetDialog';
-import { Icon } from '../shared';
+import { Icon, type IconName } from '../shared';
 import type { StudentHubTab } from '@/types/studentHub';
 import {
   normalizeNavTabs, resolveNavDefaults,
@@ -11,7 +11,7 @@ import {
 // uncheck. Home first + Explore last pinned, middle three drag to
 // rearrange, pair slots pick their default page.
 const rows: Array<{
-  name: MainNavTab; label: string; icon: string; detail: string;
+  name: MainNavTab; label: string; icon: IconName; detail: string;
   pair?: { key: keyof NavDefaults; options: Array<{ value: string; label: string }> };
 }> = [
   { name: 'Today', label: 'Home', icon: 'home', detail: 'First, fixed',
