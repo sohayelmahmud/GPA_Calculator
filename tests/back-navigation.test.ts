@@ -193,4 +193,7 @@ test('reorder tabs jiggle, dragging tab stable, reduced motion off', () => {
   assert.match(css, /@keyframes tab-jiggle/);
   assert.match(css, /\.tab-jiggle \{ animation: tab-jiggle/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.tab-jiggle \{ animation: none; \}/);
+  // Reorder row gets top padding (margin-compensated) so the jiggling
+  // chips' top ring is not clipped by the overflow-x scroll container.
+  assert.match(page, /reorderTabsMode \? '-mb-1 -mt-1 pt-1' : ''/);
 });

@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 21 Dec 2026 — Reorder tab chips top outline clipped (branch `studenthub`, not deployed)
+
+- Jim screenshot: in reorder jiggle state the list tab chips' top outline was a bit truncated; rest perfect, touch nothing else.
+- Cause: the tab row is `overflow-x-auto` (which clips vertically too) with only `pb-1` bottom padding, so the dashed ring + jiggle rotation at the chips' top edge clipped against the container top.
+- Fix (CSS only, reorder mode only): tab row gets `pt-1` top room with `-mt-1 -mb-1` margin compensation, so chip position and surrounding layout are unchanged and non-reorder rendering is untouched. Guard assertion added to the jiggle test. Shell cache v40 -> v41.
+- Same commit (Jim): Tasks + button glow removed — now exactly the Plan page + style (flat red squircle, no shadow, default plus stroke).
+
 ## 21 Dec 2026 — Tab menu / reorder back navigation + plain Done (branch `studenthub`, not deployed)
 
 - Jim: with the tab menu open only outside touch closed it — phone back went Home. Back should close only the menu; in reorder mode back should act as Done; next back normal (Home). Done button plain text, no outline/icon.
