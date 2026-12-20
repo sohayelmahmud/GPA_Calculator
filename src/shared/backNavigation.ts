@@ -87,3 +87,28 @@ export function isBottomSheetTrapEntry(state: unknown, trapId: string): boolean 
     return Boolean(state && typeof state === 'object'
         && (state as Record<string, unknown>).bottomSheetTrap === trapId);
 }
+
+// Tasks tab long-press menu / tab reorder mode are one back layer
+// above the Tasks page (Jim, 21 Dec 2026): phone back with the menu
+// open closes only the menu; back in reorder mode acts as Done;
+// the next back then leaves Tasks as usual (Home). Menu -> Reorder
+// keeps the same trap entry (back exits reorder, it does not return
+// to the menu), and closing either layer any other way (outside
+// tap, Done, a menu action) pops the trap so repeated open/close
+// never stacks dead entries.
+export type TabLayer = 'menu' | 'reorder' | null;
+
+export function tabLayerTrapAction(prev: TabLayer, next: TabLayer): 'push' | 'keep' | 'pop' | 'none' {
+  if (!prev && next) return 'push';
+  if (prev && !next) return 'pop';
+  if (prev && next) return 'keep';
+  return 'none';
+}
+
+// What phone back does while a tab layer is open. 'none' means no
+// layer is open and back keeps its normal page behaviour.
+export function tabLayerBackAction(layer: TabLayer): 'close-menu' | 'exit-reorder' | 'none' {
+  if (layer === 'menu') return 'close-menu';
+  if (layer === 'reorder') return 'exit-reorder';
+  return 'none';
+}

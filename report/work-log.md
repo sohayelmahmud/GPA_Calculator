@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 21 Dec 2026 — Tab menu / reorder back navigation + plain Done (branch `studenthub`, not deployed)
+
+- Jim: with the tab menu open only outside touch closed it — phone back went Home. Back should close only the menu; in reorder mode back should act as Done; next back normal (Home). Done button plain text, no outline/icon.
+- Fix: menu and reorder are one back layer above Tasks — a single trap history entry (same pattern as BottomSheet/RightDrawer, router state kept via `historyStateWith`). Phone back pops the trap and closes only the menu / exits reorder (drag state cleared); menu -> Reorder keeps the same entry, so back exits reorder instead of returning to the menu. Closing any other way (outside tap, Done, Make it default, Delete) pops the trap, so repeated open/close stacks no dead entries. Rename opens the settings drawer above the trap; when the drawer closes and lands back on the trap with no layer open, the trap pops itself and stays on Tasks. Navbar tap out of reorder replaces/pops the trap entry itself, so unmount cleanup skips (marker no longer current).
+- Pure layer rules in `src/shared/backNavigation.ts` (`tabLayerTrapAction`/`tabLayerBackAction`); history-stack simulation tests: menu back -> Tasks, next back -> Home; reorder back = Done, next back -> Home; 5x open/outside-close/Done/back with stack depth constant. Source guard: trap wiring present, Done has no pill background/outline/icon.
+- Done button: navy plain text, check icon and pill removed. Shell cache v38 -> v39. Tests 305/305, build pass. Screenshot harness (built CSS): menu + reorder with plain Done, visually checked.
+
 ## 21 Dec 2026 — Tab menu Delete red restored (branch `studenthub`, not deployed)
 
 - Jim: after the picker-overlay fix the tab menu looked a bit smaller and Delete was no longer whole red — default colour.

@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode, isBottomSheetTrapEntry } from '../src/shared/backNavigation.ts';
+import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode, isBottomSheetTrapEntry, tabLayerTrapAction, tabLayerBackAction, type TabLayer } from '../src/shared/backNavigation.ts';
 
 test('subpage back goes to parent', () => {
   assert.equal(backAction({ tab: 'You', subpage: 'cr-exams' }), 'parent');
@@ -93,4 +94,92 @@ test('bottom-sheet trap entry recognised only by its own id', () => {
   // Router state survives, so popping the trap lands back on the
   // same CR page, not Profile/Home.
   assert.deepEqual(trap.usr, page.usr);
+});
+
+
+// Simulate the Tasks tab menu / reorder back layer over a history
+// stack [Today, Tasks] with at most one trap entry above Tasks,
+// mirroring TasksPage: opening pushes the trap, closing without
+// back pops it, phone back pops it and closes only the layer.
+function simulateTabLayer() {
+  const stack = ['Today', 'Tasks'];
+  let layer: TabLayer = null;
+  const setLayer = (next: TabLayer) => {
+    const action = tabLayerTrapAction(layer, next);
+    if (action === 'push') stack.push('trap');
+    if (action === 'pop') { assert.equal(stack.pop(), 'trap'); }
+    layer = next;
+  };
+  const back = () => {
+    const action = tabLayerBackAction(layer);
+    if (action === 'none') return stack.pop(); // normal page back
+    assert.equal(stack.pop(), 'trap'); // browser pops the trap
+    layer = null; // handler closes menu / exits reorder, stays
+    return 'Tasks';
+  };
+  return { stack, setLayer, back, layer: () => layer };
+}
+
+test('tab menu: back closes menu only, next back goes Home', () => {
+  const sim = simulateTabLayer();
+  sim.setLayer('menu');
+  assert.deepEqual(sim.stack, ['Today', 'Tasks', 'trap']);
+  assert.equal(sim.back(), 'Tasks');
+  assert.equal(sim.layer(), null);
+  assert.deepEqual(sim.stack, ['Today', 'Tasks']);
+  assert.equal(sim.back(), 'Tasks'); // popped Tasks entry -> Home
+  assert.deepEqual(sim.stack, ['Today']);
+});
+
+test('reorder: back acts as Done, next back goes Home', () => {
+  const sim = simulateTabLayer();
+  sim.setLayer('menu');
+  sim.setLayer('reorder'); // menu -> reorder keeps the same trap
+  assert.deepEqual(sim.stack, ['Today', 'Tasks', 'trap']);
+  assert.equal(sim.back(), 'Tasks');
+  assert.equal(sim.layer(), null);
+  assert.deepEqual(sim.stack, ['Today', 'Tasks']);
+  assert.equal(sim.back(), 'Tasks');
+  assert.deepEqual(sim.stack, ['Today']);
+});
+
+test('tab layer repeated open/close never stacks dead entries', () => {
+  const sim = simulateTabLayer();
+  for (let i = 0; i < 5; i++) {
+    sim.setLayer('menu');
+    sim.setLayer(null); // outside tap / menu action
+    assert.deepEqual(sim.stack, ['Today', 'Tasks']);
+    sim.setLayer('menu');
+    sim.setLayer('reorder');
+    sim.setLayer(null); // Done button
+    assert.deepEqual(sim.stack, ['Today', 'Tasks']);
+    sim.setLayer('menu');
+    assert.equal(sim.back(), 'Tasks'); // phone back
+    assert.deepEqual(sim.stack, ['Today', 'Tasks']);
+  }
+});
+
+test('tab layer trap actions', () => {
+  assert.equal(tabLayerTrapAction(null, 'menu'), 'push');
+  assert.equal(tabLayerTrapAction('menu', 'reorder'), 'keep');
+  assert.equal(tabLayerTrapAction('menu', null), 'pop');
+  assert.equal(tabLayerTrapAction('reorder', null), 'pop');
+  assert.equal(tabLayerTrapAction(null, null), 'none');
+  assert.equal(tabLayerBackAction('menu'), 'close-menu');
+  assert.equal(tabLayerBackAction('reorder'), 'exit-reorder');
+  assert.equal(tabLayerBackAction(null), 'none');
+});
+
+
+test('TasksPage wires the tab layer trap and plain-text Done', () => {
+  const src = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  // Trap entry + popstate handler present (same pattern as sheets).
+  assert.match(src, /bottomSheetTrap: trapId/);
+  assert.match(src, /addEventListener\('popstate', onPop\)/);
+  assert.match(src, /tabLayerBackAction\(tabLayerRef\.current\)/);
+  // Done is plain text: no pill background/outline, no icon.
+  const done = src.match(/aria-label="Done reordering lists"[\s\S]*?<\/button>/);
+  assert.ok(done, 'Done button found');
+  assert.doesNotMatch(done[0], /bg-\[|rounded-full|shadow|<Icon/);
+  assert.match(done[0], /text-\[#16336d\]/);
 });

@@ -15,6 +15,7 @@ import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
 import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type TaskTarget } from './taskDraft';
 import SwipeRow, { SWIPE_META } from './SwipeRow';
 import { ListReorder, ReorderList } from './ReorderList';
+import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
 
 export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
@@ -240,6 +241,76 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     return () => { window.clearTimeout(tabHoldTimer.current); };
   }, []);
 
+  // Back layer for the tab menu / reorder mode (Jim, 21 Dec 2026):
+  // one trap entry above Tasks, same pattern as BottomSheet.
+  // Phone back pops it and closes only the menu, or exits reorder
+  // like Done; the next back leaves Tasks as usual. Menu -> Reorder
+  // keeps the same entry. Closing any other way (outside tap, Done,
+  // a menu action) pops the trap in the effect below, so repeated
+  // open/close never stacks dead entries.
+  const tabLayer: TabLayer = tabMenu ? 'menu' : reorderTabsMode ? 'reorder' : null;
+  const tabLayerRef = useRef<TabLayer>(null);
+  tabLayerRef.current = tabLayer;
+  const tabLayerTrapId = useRef(`tab-layer-${Math.random().toString(36).slice(2)}`);
+  const tabLayerTrapActive = useRef(false);
+
+  useEffect(() => {
+    const trapId = tabLayerTrapId.current;
+    const onPop = () => {
+      if (!tabLayerTrapActive.current) return;
+      if (isBottomSheetTrapEntry(window.history.state, trapId)) {
+        // Landed back on the trap from above it (e.g. Rename opened
+        // the settings drawer over the menu, drawer now closed).
+        // No layer is open any more, so pop the trap too and stay
+        // on Tasks instead of leaving a dead entry.
+        if (!tabLayerRef.current) {
+          tabLayerTrapActive.current = false;
+          window.history.back();
+        }
+        return;
+      }
+      // Popped off the trap: phone back closes only the layer.
+      tabLayerTrapActive.current = false;
+      const action = tabLayerBackAction(tabLayerRef.current);
+      if (action === 'close-menu') setTabMenu(null);
+      if (action === 'exit-reorder') {
+        setReorderTabsMode(false);
+        setDraggingTab(null);
+        setDragTabDx(0);
+        tabDragRef.current = null;
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // Unmount (navbar tap out of reorder replaces/pops the trap
+      // entry itself, so it is no longer current and this skips).
+      if (tabLayerTrapActive.current && isBottomSheetTrapEntry(window.history.state, trapId)) {
+        tabLayerTrapActive.current = false;
+        window.history.back();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const trapId = tabLayerTrapId.current;
+    if (tabLayer && !tabLayerTrapActive.current) {
+      window.history.pushState(
+        historyStateWith(window.history.state, { bottomSheetTrap: trapId }),
+        '',
+      );
+      tabLayerTrapActive.current = true;
+    } else if (!tabLayer && tabLayerTrapActive.current
+      && isBottomSheetTrapEntry(window.history.state, trapId)) {
+      // Closed without back (outside tap / Done / menu action):
+      // pop the trap so the next back is not wasted on it. If a
+      // drawer opened above it (Rename), the trap is not current;
+      // the pop handler above cleans it up when the drawer closes.
+      tabLayerTrapActive.current = false;
+      window.history.back();
+    }
+  }, [tabLayer]);
+
   const retagTask = (task: StudentHubTask, kind: string) => {
     const due = new Date(task.dueAt);
     const draft: Draft = {
@@ -459,10 +530,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             type="button"
             aria-label="Done reordering lists"
             onClick={() => { setReorderTabsMode(false); setDraggingTab(null); setDragTabDx(0); }}
-            className="flex h-9 items-center gap-1 rounded-full bg-[#16336d] px-3.5 text-sm font-bold text-white shadow-sm"
+            className="flex h-9 items-center px-1 text-sm font-bold text-[#16336d]"
             style={{ minHeight: 0, minWidth: 0 }}
           >
-            <Icon name="check" className="h-4 w-4" />
             Done
           </button>
         ) : (
