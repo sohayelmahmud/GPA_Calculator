@@ -382,6 +382,14 @@ html body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { bac
 html[data-mode="dark"] body .picker-overlay > button[aria-selected="true"]:not(.rounded-full),
 html[data-mode="dark"] body .picker-overlay > button[aria-pressed="true"]:not(.rounded-full) { background-color: #232d40 !important; color: #a9c2f5 !important; }
 html[data-mode="dark"] body .picker-overlay .picker-option.picker-option[aria-selected="true"] { background-color: #16336d !important; color: #ffffff !important; }
+/* Danger row (tab menu Delete): the option-row colour above is !important,
+   so it painted over text-red-600 — whole row (text + trash icon, which
+   inherits) went default colour in every theme. Restore Jim's red. */
+html body .picker-overlay > button.text-red-600 { color: #dc2626 !important; }
+html body .picker-overlay > button.text-red-600:hover,
+html body .picker-overlay > button.text-red-600:active { background-color: #fef2f2 !important; }
+html[data-mode="dark"] body .picker-overlay > button.text-red-600:hover,
+html[data-mode="dark"] body .picker-overlay > button.text-red-600:active { background-color: #2a1a22 !important; }
 
 /* Themed confirm/alert/prompt dialog (ConfirmDialog.tsx) */
 @keyframes confirm-pop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}

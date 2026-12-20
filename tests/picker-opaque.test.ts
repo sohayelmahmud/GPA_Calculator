@@ -93,3 +93,15 @@ test('tab long-press menu ignores the opening press release', () => {
   assert.ok(source.includes("addEventListener('pointerup'"), 'waits for press release');
   assert.doesNotMatch(source, /tabMenuOpenedAt|Date\.now\(\) - .*OpenedAt < \d+/);
 });
+
+test('picker danger row keeps whole-row red, menu sizes unchanged', () => {
+  // Tab menu Delete (Jim 0e1e393): text-red-600 row, trash icon inherits.
+  // The picker option-row colour is !important, so without this exception
+  // the whole row went default colour once the panel became picker-overlay.
+  assert.ok(css.includes('html body .picker-overlay > button.text-red-600 { color: #dc2626 !important; }'));
+  const source = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  // Jim's exact row: text-sm, h-4 w-4 icons — no size change in the fix.
+  assert.ok(source.includes('text-sm font-semibold text-red-600 active:bg-red-50'));
+  assert.ok(source.includes('<Icon name="trash" className="h-4 w-4" />'));
+  assert.ok(source.includes('<Icon name="star" className="h-4 w-4 text-[#f59e0b]" />'));
+});

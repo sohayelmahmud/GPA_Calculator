@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 21 Dec 2026 — Tab menu Delete red restored (branch `studenthub`, not deployed)
+
+- Jim: after the picker-overlay fix the tab menu looked a bit smaller and Delete was no longer whole red — default colour.
+- Cause: `.picker-overlay > button` option-row colour is `!important` (#172235 light / #e6ebf2 dark), so it painted over the row's `text-red-600`; the trash icon inherits button colour, so text + icon both went default in every theme. Icon/text sizes were never changed (Jim's `h-4 w-4` icons, `text-sm` rows, diff vs `0e1e393` confirms) — smaller look was the lost red weight.
+- Fix: danger-row exception in index.css — `.picker-overlay > button.text-red-600` stays #dc2626 in all themes/modes, hover/active red-50 (dark: #2a1a22). Other menu rows unchanged. Guard test asserts the exception + Jim's exact row/icon classes. Shell cache v37 → v38. Tests 300/300, build pass. Compare harness (Jim original vs broken vs fixed, built CSS) saved; PNG render blocked in this environment (Chrome WebGL policy), live check Jim's after beta deploy.
+
 ## 21 Dec 2026 — Tab long-press menu: instant close + translucent background (branch `studenthub`, not deployed)
 
 - Jim's commit `0e1e393` (tab menu: Make it default / Rename / Reorder / Delete) closed immediately and its background was not solid.
