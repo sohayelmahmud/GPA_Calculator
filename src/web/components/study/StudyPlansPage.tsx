@@ -2,16 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import {
-  capacityCheck, cleanTopics, mergeEditedTopics, pktToday, planStats,
-  rebalancePlan, spreadPlanItems, type RebalanceMode, type StudyPlan, type StudyPlanTag,
+  cleanTopics, mergeEditedTopics, pktToday, planStats,
+  rebalancePlan, spreadPlanItems, type RebalanceMode, type StudyPlan,
 } from '@shared/studyPlan';
 import { Card, Icon } from '@/components/shared';
-import BottomSheet from '@/components/shared/BottomSheet';
-import MiniCalendar from '@/components/shared/MiniCalendar';
 import RightDrawer from '@/components/shared/RightDrawer';
 import { usePlanSettings } from './planSettings';
+import { EMPTY_DRAFT, makeId, type PlanDraft, type PlanTag } from './planHelpers';
+import PlanForm from './PlanForm';
+import PlanCard from './PlanCard';
+import PlanDetail from './PlanDetail';
 import { confirmDialog } from '@/components/shared/ConfirmDialog';
-import PillStepper from '@/components/attendance/PillStepper';
 import ManageTagsPanel, { type ManageableTag } from '@/components/tasks/ManageTagsPanel';
 import {
   cacheStudentHubSchedule, fetchStudentHubExams, fetchStudentHubSchedule, fetchStudentHubTasks, loadCachedTasks,
@@ -23,54 +24,6 @@ import {
   clearGuestPlans, fetchPlans, hasPendingPlanSync, loadCachedPlans,
   persistPlan, replayPlanQueue, saveCachedPlans,
 } from '@/lib/studyPlans';
-
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-// Personal tags are the Tasks tags (same DB table); id rides
-// along so Plan settings can edit/delete them too.
-type PlanTag = StudyPlanTag & { id?: number };
-
-function makeId(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `plan-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function dateLabel(dateOnly: string): string {
-  const [y, m, d] = dateOnly.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
-    weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC',
-  });
-}
-
-function statusChip(plan: StudyPlan, today: string): { label: string; className: string } {
-  const stats = planStats(plan, today);
-  if (plan.archived) return { label: 'Archived', className: 'bg-[#eef2f7] text-[#475467]' };
-  switch (stats.status) {
-    case 'done': return { label: 'Done', className: 'bg-emerald-100 text-emerald-700' };
-    case 'behind': return { label: 'Behind', className: 'bg-red-100 text-red-700' };
-    case 'empty': return { label: 'No topics', className: 'bg-[#eef2f7] text-[#475467]' };
-    case 'no-target': return { label: 'Open-ended', className: 'bg-[#eef2fa] text-[#16336d]' };
-    default: return { label: 'On track', className: 'bg-emerald-100 text-emerald-700' };
-  }
-}
-
-interface Draft {
-  id: string | null;
-  name: string;
-  tags: StudyPlanTag[];
-  targetDate: string;
-  courseCode: string;
-  topicsPerDay: number;
-  restDays: number[];
-  revisionBufferDays: number;
-  topicsText: string;
-}
-
-const EMPTY_DRAFT: Draft = {
-  id: null, name: '', tags: [], targetDate: '', courseCode: '',
-  topicsPerDay: 2, restDays: [], revisionBufferDays: 0, topicsText: '',
-};
 
 export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const userId = user?.id ?? null;
@@ -89,7 +42,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     navigate('/', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
   };
   const closePlanDetail = () => navigate(-1);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [formError, setFormError] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [showUpcoming, setShowUpcoming] = useState(false);
@@ -97,7 +50,6 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
   const [taskTags, setTaskTags] = useState<PlanTag[]>([]);
   const [tagError, setTagError] = useState('');
-  const [openPanel, setOpenPanel] = useState<'tag' | 'course' | 'date' | null>(null);
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
@@ -253,10 +205,10 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     if (openPlanId === plan.id) closePlanDetail();
   };
 
-  const startCreate = () => { setOpenPanel(null); setFormError(''); setDraft({ ...EMPTY_DRAFT }); };
+  const startCreate = () => { setFormError(''); setPlanDraft({ ...EMPTY_DRAFT }); };
   const startEdit = (plan: StudyPlan) => {
-    setOpenPanel(null); setFormError('');
-    setDraft({
+    setFormError('');
+    setPlanDraft({
       id: plan.id, name: plan.name, tags: plan.tags ?? [], targetDate: plan.targetDate ?? '',
       courseCode: plan.courseCode ?? '', topicsPerDay: plan.topicsPerDay,
       restDays: plan.restDays, revisionBufferDays: plan.revisionBufferDays,
@@ -265,17 +217,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   };
 
   const draftTopics = draft ? cleanTopics(draft.topicsText) : [];
-  const draftCapacity = draft
-    ? capacityCheck(draftTopics.length, today, {
-      targetDate: draft.targetDate || null, topicsPerDay: draft.topicsPerDay,
-      restDays: draft.restDays, revisionBufferDays: draft.revisionBufferDays,
-    })
-    : null;
-  const draftExam = draft?.courseCode
-    ? exams.find((exam) => exam.courseCode.toUpperCase() === draft.courseCode.toUpperCase())
-    : undefined;
 
-  const saveDraft = async () => {
+  const savePlanDraft = async () => {
     if (!draft) return;
     if (!draft.name.trim()) { setFormError('Give the plan a name.'); return; }
     if (draftTopics.length === 0) { setFormError('Add at least one topic, one per line.'); return; }
@@ -308,7 +251,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       existing ? plans.map((item) => (item.id === plan.id ? plan : item)) : [plan, ...plans],
       { kind: 'upsert', plan },
     );
-    setDraft(null);
+    setPlanDraft(null);
     // New plan opens its detail, replacing the form's trap
     // entry so back goes straight to All plans. Editing from
     // the list stays on the list; editing inside the plan
@@ -321,209 +264,6 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     && (planSettings.showDone || planStats(plan, today).status !== 'done'));
   const archivedPlans = planSettings.showDone ? plans.filter((plan) => plan.archived) : [];
   const openPlan = openPlanId ? plans.find((plan) => plan.id === openPlanId) : undefined;
-
-  const planCard = (plan: StudyPlan) => {
-    const stats = planStats(plan, today);
-    const chip = statusChip(plan, today);
-    const todayTopics = stats.todayItems.length ? stats.todayItems : stats.overdueItems;
-    // Round progress ring beside only the first three lines
-    // (title / status / date) on the right; Today's topic and
-    // the topic count below take the full width (Jim,
-    // 20 Dec 2026).
-    const ringR = 26;
-    const ringC = 2 * Math.PI * ringR;
-    return (
-      <button key={plan.id} type="button" onClick={() => { setShowUpcoming(false); setShowDone(false); openPlanDetail(plan.id); }}
-        className="flex min-h-[150px] flex-col rounded-2xl bg-white p-3.5 text-left shadow-sm">
-        <span className="flex items-start gap-3">
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="line-clamp-2 text-[15px] font-semibold leading-snug text-[#172235]">{plan.name}</span>
-            {/* Status chip and tags on the same line (Jim,
-                20 Dec 2026). */}
-            <span className="mt-1.5 flex flex-wrap items-center gap-1">
-              <span className={`w-fit rounded-full px-2 py-0.5 text-[11px] font-extrabold ${chip.className}`}>{chip.label}</span>
-              {(plan.tags ?? []).map((tag) => (
-                <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
-              ))}
-            </span>
-            <span className="mt-1 text-xs text-[#667085]">
-              {plan.targetDate
-                ? `${dateLabel(plan.targetDate)}${stats.daysLeft !== null ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft}d ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft}d left`}` : ''}`
-                : 'No target date'}
-              {plan.courseCode ? ` · ${plan.courseCode}` : ''}
-            </span>
-            {plan.courseCode && droppedCodes.includes(plan.courseCode) && (
-              <span className="mt-1 w-fit rounded bg-[#eef2f7] px-1.5 py-0.5 text-[11px] font-bold text-[#475467]">Course dropped</span>
-            )}
-          </span>
-          <span className="relative h-16 w-16 shrink-0" aria-label={`${stats.percent}% done`}>
-            <svg viewBox="0 0 64 64" className="h-16 w-16 -rotate-90">
-              <circle cx="32" cy="32" r={ringR} fill="none" stroke="#e8edf7" strokeWidth="7" />
-              <circle cx="32" cy="32" r={ringR} fill="none" stroke="#059669" strokeWidth="7"
-                strokeLinecap="round" strokeDasharray={ringC}
-                strokeDashoffset={ringC * (1 - stats.percent / 100)} />
-            </svg>
-            <span className="absolute inset-0 flex items-center justify-center text-[15px] font-extrabold text-[#16336d]">
-              {stats.percent}%
-            </span>
-          </span>
-        </span>
-        {/* All of today's topics, full width (Jim, 20 Dec 2026). */}
-        <span className="mt-2 w-full text-[13px] font-semibold text-[#344054]">
-          {todayTopics.length
-            ? todayTopics.map((item, i) => (
-              <span key={item.id} className="block">{i === 0 ? 'Today: ' : ''}{item.title}</span>
-            ))
-            : stats.status === 'done' ? 'All topics done' : 'Nothing due today'}
-        </span>
-        <span className="mt-auto w-full pt-2 text-xs text-[#667085]">{stats.doneCount}/{stats.total} topics</span>
-      </button>
-    );
-  };
-  const itemRow = (plan: StudyPlan, itemId: string, title: string, done: boolean) => (
-    <div key={itemId} className="flex items-center gap-3 py-2">
-      <button type="button" aria-label={done ? `Mark ${title} not done` : `Mark ${title} done`}
-        aria-pressed={done} onClick={() => toggleItem(plan, itemId)}
-        style={{ minWidth: 0, minHeight: 0 }}
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 transition active:scale-95 ${done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#94a3b8] bg-white text-transparent'}`}>
-        <Icon name="check" className="h-4 w-4" />
-      </button>
-      <span className={`min-w-0 break-words text-sm font-medium ${done ? 'text-[#667085] line-through' : 'text-[#172235]'}`}>{title}</span>
-    </div>
-  );
-
-  const detail = (plan: StudyPlan) => {
-    const stats = planStats(plan, today);
-    const chip = statusChip(plan, today);
-    const spreadPreview = rebalancePlan(plan, 'spread', today);
-    const catchupPreview = rebalancePlan(plan, 'catchup', today);
-    return (
-      <div className="space-y-3">
-        <button type="button" onClick={closePlanDetail}
-          className="flex items-center gap-1 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-          <Icon name="chevron" className="h-4 w-4 rotate-180" /> All plans
-        </button>
-        <Card>
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h2 className="break-words text-lg font-semibold text-[#172235]">{plan.name}</h2>
-              <p className="mt-0.5 text-xs text-[#667085]">
-                {plan.targetDate ? `Target ${dateLabel(plan.targetDate)}` : 'No target date'}
-                {stats.daysLeft !== null && plan.targetDate
-                  ? ` · ${stats.daysLeft < 0 ? `${-stats.daysLeft} days ago` : stats.daysLeft === 0 ? 'today' : `${stats.daysLeft} days left`}` : ''}
-                {plan.courseCode ? ` · ${plan.courseCode}` : ''}
-                {` · ${plan.topicsPerDay}/day`}
-              </p>
-              {(plan.tags?.length ?? 0) > 0 && (
-                <span className="mt-1.5 flex flex-wrap gap-1">
-                  {plan.tags.map((tag) => (
-                    <span key={tag.title} className="rounded-full px-2 py-0.5 text-[11px] font-bold text-white" style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color }}>{tag.title}</span>
-                  ))}
-                </span>
-              )}
-              {plan.courseCode && droppedCodes.includes(plan.courseCode) && (
-                <span className="mt-1 inline-block rounded bg-[#eef2f7] px-1.5 py-0.5 text-[11px] font-bold text-[#475467]">Course dropped — plan kept</span>
-              )}
-            </div>
-            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold ${chip.className}`}>{chip.label}</span>
-          </div>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#e8edf7]">
-            <div className="h-full rounded-full bg-emerald-600" style={{ width: `${stats.percent}%` }} />
-          </div>
-          <p className="mt-1.5 text-xs font-semibold text-[#667085]">
-            {stats.percent}% done · {stats.doneCount}/{stats.total} topics
-            {stats.finishDate ? ` · finishes ${dateLabel(stats.finishDate)}` : ''}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => startEdit(plan)}
-              className="rounded-full bg-[#eef2fa] px-3.5 py-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Edit</button>
-            <button type="button" onClick={() => updatePlan({ ...plan, archived: !plan.archived })}
-              className="rounded-full bg-[#eef2f7] px-3.5 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
-              {plan.archived ? 'Unarchive' : 'Archive'}
-            </button>
-            <button type="button" onClick={() => void deletePlan(plan)}
-              className="rounded-full bg-red-50 px-3.5 py-2 text-sm font-bold text-red-700" style={{ minHeight: 0 }}>Delete</button>
-          </div>
-        </Card>
-
-        {stats.overdueItems.length > 0 && (
-          <Card>
-            <h3 className="text-sm font-extrabold text-red-700">Missed ({stats.overdueItems.length})</h3>
-            <div className="divide-y divide-[#eef0ec]">
-              {stats.overdueItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
-            </div>
-            <p className="mt-2 text-xs font-bold text-[#475467]">Get back on track:</p>
-            <div className="mt-2 space-y-2">
-              <button type="button" onClick={() => applyRebalance(plan, 'spread')}
-                className="w-full rounded-xl bg-[#16336d] px-3.5 py-2.5 text-left text-sm font-bold text-white" style={{ minHeight: 0 }}>
-                Spread remaining — {plan.topicsPerDay}/day from today
-                {spreadPreview.finishDate ? `, finishes ${dateLabel(spreadPreview.finishDate)}` : ''}
-              </button>
-              <button type="button" onClick={() => applyRebalance(plan, 'catchup')}
-                className="w-full rounded-xl bg-[#eef2fa] px-3.5 py-2.5 text-left text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-                Catch up — missed topics on top of next 3 study days
-                {catchupPreview.finishDate ? `, finishes ${dateLabel(catchupPreview.finishDate)}` : ''}
-              </button>
-              <button type="button" onClick={() => applyRebalance(plan, 'keep')}
-                className="w-full rounded-xl bg-[#eef2f7] px-3.5 py-2.5 text-left text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
-                Keep dates — missed stays missed
-              </button>
-            </div>
-          </Card>
-        )}
-
-        <Card>
-          <h3 className="text-sm font-extrabold text-[#172235]">Today · {dateLabel(today)}</h3>
-          {stats.todayItems.length === 0
-            ? <p className="mt-2 text-sm text-[#667085]">{stats.status === 'done' ? 'All topics done.' : 'Nothing scheduled today.'}</p>
-            : <div className="divide-y divide-[#eef0ec]">
-              {stats.todayItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
-            </div>}
-        </Card>
-
-        {stats.upcomingByDate.length > 0 && (
-          <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
-            <button type="button" aria-expanded={showUpcoming} onClick={() => setShowUpcoming((v) => !v)}
-              className="flex w-full items-center justify-between px-4 py-3 text-left">
-              <span className="text-sm font-extrabold text-[#475467]">
-                Upcoming ({stats.upcomingByDate.reduce((sum, day) => sum + day.items.length, 0)})
-              </span>
-              <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showUpcoming ? 'rotate-90' : ''}`} />
-            </button>
-            {showUpcoming && (
-              <div className="px-4 pb-3">
-                {stats.upcomingByDate.map((day) => (
-                  <div key={day.date} className="mb-2 last:mb-0">
-                    <p className="text-xs font-extrabold uppercase tracking-wide text-[#667085]">{dateLabel(day.date)}</p>
-                    <div className="divide-y divide-[#eef0ec]">
-                      {day.items.map((item) => itemRow(plan, item.id, item.title, item.done))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-        )}
-
-        {planSettings.showDone && stats.doneItems.length > 0 && (
-          <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
-            <button type="button" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}
-              className="flex w-full items-center justify-between px-4 py-3 text-left">
-              <span className="text-sm font-extrabold text-[#475467]">Done ({stats.doneItems.length})</span>
-              <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showDone ? 'rotate-90' : ''}`} />
-            </button>
-            {showDone && (
-              <div className="px-4 pb-3">
-                <div className="divide-y divide-[#eef0ec]">
-                  {stats.doneItems.map((item) => itemRow(plan, item.id, item.title, item.done))}
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-      </div>
-    );
-  };
 
   return (
     <div className="space-y-3 pb-24">
@@ -583,7 +323,17 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         </RightDrawer>
       )}
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest plans stay on this device. Sign in to sync.</p>}
-      {openPlan ? detail(openPlan) : (
+      {openPlan ? (
+        <PlanDetail plan={openPlan} today={today} droppedCodes={droppedCodes}
+          showDoneSection={planSettings.showDone}
+          showUpcoming={showUpcoming} setShowUpcoming={setShowUpcoming}
+          showDone={showDone} setShowDone={setShowDone}
+          onClose={closePlanDetail} onEdit={() => startEdit(openPlan)}
+          onToggleArchive={() => updatePlan({ ...openPlan, archived: !openPlan.archived })}
+          onDelete={() => void deletePlan(openPlan)}
+          onToggleItem={(itemId) => toggleItem(openPlan, itemId)}
+          onRebalance={(mode) => applyRebalance(openPlan, mode)} />
+      ) : (
         <>
           {activePlans.length === 0 ? (
             <Card className="text-center">
@@ -596,7 +346,10 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
               </button>
             </Card>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5">{activePlans.map(planCard)}</div>
+            <div className="grid grid-cols-1 gap-2.5">{activePlans.map((plan) => (
+              <PlanCard key={plan.id} plan={plan} today={today} droppedCodes={droppedCodes}
+                onOpen={() => { setShowUpcoming(false); setShowDone(false); openPlanDetail(plan.id); }} />
+            ))}</div>
           )}
           {archivedPlans.length > 0 && (
             <section className="rounded-xl border border-[#e7e8e3] bg-white shadow-sm">
@@ -605,7 +358,10 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                 <span className="text-sm font-extrabold text-[#475467]">Archived ({archivedPlans.length})</span>
                 <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showArchived ? 'rotate-90' : ''}`} />
               </button>
-              {showArchived && <div className="grid grid-cols-1 gap-2.5 px-3 pb-3">{archivedPlans.map(planCard)}</div>}
+              {showArchived && <div className="grid grid-cols-1 gap-2.5 px-3 pb-3">{archivedPlans.map((plan) => (
+                <PlanCard key={plan.id} plan={plan} today={today} droppedCodes={droppedCodes}
+                  onOpen={() => { setShowUpcoming(false); setShowDone(false); openPlanDetail(plan.id); }} />
+              ))}</div>}
             </section>
           )}
         </>
@@ -622,172 +378,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       )}
 
       {draft && (
-        <BottomSheet label={draft.id ? 'Edit study plan' : 'New study plan'} onClose={() => setDraft(null)}>
-          <div className="space-y-4 pb-1">
-            <h2 className="text-base font-bold text-[#172235]">{draft.id ? 'Edit plan' : 'New plan'}</h2>
-            <div>
-              <label htmlFor="plan-name" className="mb-1 block text-xs font-bold text-[#475467]">Plan name</label>
-              <input id="plan-name" data-autofocus value={draft.name} maxLength={80}
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-                placeholder="DS Final"
-                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-            </div>
-            <div className="relative">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {draft.tags.map((tag) => (
-                  <button key={tag.title} type="button" aria-label={`Remove tag ${tag.title}`}
-                    onClick={() => setDraft({ ...draft, tags: draft.tags.filter((t) => t.title !== tag.title) })}
-                    className="rounded-full px-2.5 py-1 text-[11px] font-bold text-white"
-                    style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color, minHeight: 0 }}>{tag.title} ×</button>
-                ))}
-                {draft.courseCode && (
-                  <button type="button" aria-label="Remove course"
-                    onClick={() => setDraft({ ...draft, courseCode: '' })}
-                    className="rounded-full bg-[#16336d] px-2.5 py-1 text-[11px] font-bold text-white" style={{ minHeight: 0 }}>{draft.courseCode} ×</button>
-                )}
-                <button type="button" aria-expanded={openPanel === 'tag'}
-                  onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
-                  className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ tag</button>
-                <button type="button" aria-expanded={openPanel === 'course'}
-                  onClick={() => setOpenPanel(openPanel === 'course' ? null : 'course')}
-                  className="rounded-full border border-dashed border-[#98a2b3] px-2.5 py-1 text-[11px] font-bold text-[#475467]" style={{ minHeight: 0 }}>+ course</button>
-              </div>
-              {openPanel === 'tag' && (
-                <>
-                {/* Own backdrop: outside tap closes only the
-                    picker, never the whole form (Jim, 20 Dec
-                    2026). Same layering as the Tasks pickers. */}
-                <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto max-h-56 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Plan settings.</span>}
-                    {taskTags.map((tag) => {
-                      const selected = draft.tags.some((t) => t.title.toLowerCase() === tag.title.toLowerCase());
-                      return (
-                        <button key={tag.title} type="button" aria-pressed={selected}
-                          onClick={() => setDraft({ ...draft, tags: selected ? draft.tags.filter((t) => t.title !== tag.title) : [...draft.tags, tag].slice(0, 6) })}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold text-white ${selected ? 'ring-2 ring-[#16336d] ring-offset-1' : 'opacity-75'}`}
-                          style={{ backgroundColor: tag.color === 'none' ? '#64748b' : tag.color, minHeight: 0 }}>{selected ? '✓ ' : ''}{tag.title}</button>
-                      );
-                    })}
-                  </div>
-                </div>
-                </>
-              )}
-              {openPanel === 'course' && (
-                <>
-                {/* Own backdrop: outside tap closes only the
-                    picker, never the whole form (Jim, 20 Dec
-                    2026). Same layering as the Tasks pickers. */}
-                <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto max-h-56 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-2 shadow-xl">
-                  {courses.length === 0 && <p className="px-2 py-2 text-xs text-[#667085]">No current courses.</p>}
-                  {courses.map((course) => (
-                    <button key={course.code} type="button"
-                      onClick={() => { setDraft({ ...draft, courseCode: draft.courseCode === course.code ? '' : course.code }); setOpenPanel(null); }}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold ${draft.courseCode === course.code ? 'bg-[#16336d] text-white' : 'text-[#172235]'}`} style={{ minHeight: 0 }}>
-                      <span>{course.code} · {course.name}</span>{draft.courseCode === course.code && <Icon name="check" className="h-4 w-4" />}
-                    </button>
-                  ))}
-                </div>
-                </>
-              )}
-              {draftExam && draft.targetDate !== draftExam.date.slice(0, 10) && (
-                <button type="button"
-                  onClick={() => setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) })}
-                  className="mt-2 rounded-full bg-[#eef2fa] px-3 py-1.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-                  Use exam date {dateLabel(draftExam.date.slice(0, 10))}
-                </button>
-              )}
-            </div>
-            <div className="relative">
-              <span className="mb-1 block text-xs font-bold text-[#475467]">Target / exam date (optional)</span>
-              {/* Our own calendar popup, same as the Task form —
-                  not the phone's native picker (Jim, 20 Dec 2026). */}
-              <button type="button"
-                onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
-                className="w-[58%] min-w-[170px] rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-left text-sm text-[#1d2939]" style={{ minHeight: 0 }}>
-                {draft.targetDate ? dateLabel(draft.targetDate) : 'No target date'}
-              </button>
-              {openPanel === 'date' && (
-                <>
-                  <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
-                  <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
-                    <MiniCalendar value={draft.targetDate}
-                      onPick={(d) => { setDraft({ ...draft, targetDate: d }); setOpenPanel(null); }} />
-                    <div className="mt-2 flex items-center justify-between">
-                      <button type="button" onClick={() => { setDraft({ ...draft, targetDate: '' }); setOpenPanel(null); }}
-                        className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>No date</button>
-                      <button type="button" onClick={() => setOpenPanel(null)}
-                        className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Done</button>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-            <div>
-              <label htmlFor="plan-topics" className="mb-1 block text-xs font-bold text-[#475467]">
-                Topics — one per line{draftTopics.length ? ` (${draftTopics.length})` : ''}
-              </label>
-              <textarea id="plan-topics" value={draft.topicsText} rows={6}
-                onChange={(event) => setDraft({ ...draft, topicsText: event.target.value })}
-                placeholder={'Sets & Relations\nFunctions\nRecurrence'}
-                className="w-full rounded-xl border border-[#e1e4df] bg-white px-3 py-2.5 text-sm text-[#1d2939]" />
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-bold text-[#344054]">Topics per day</span>
-              <PillStepper label="Topics per day" value={draft.topicsPerDay} min={1} max={50}
-                onChange={(value) => setDraft({ ...draft, topicsPerDay: value })} />
-            </div>
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-bold text-[#344054]">Revision days before target</span>
-              <PillStepper label="Revision days before target" value={draft.revisionBufferDays} min={0} max={30}
-                onChange={(value) => setDraft({ ...draft, revisionBufferDays: value })} />
-            </div>
-            <div>
-              <span className="mb-1 block text-xs font-bold text-[#475467]">Rest days</span>
-              <div className="flex flex-wrap gap-1.5">
-                {WEEKDAYS.map((label, day) => {
-                  const selected = draft.restDays.includes(day);
-                  return (
-                    <button key={label} type="button" aria-pressed={selected}
-                      onClick={() => setDraft({
-                        ...draft,
-                        restDays: selected ? draft.restDays.filter((d) => d !== day) : [...draft.restDays, day],
-                      })}
-                      className={`rounded-full px-3 py-1.5 text-xs font-bold ${selected ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
-                      style={{ minHeight: 0 }}>{label}</button>
-                  );
-                })}
-              </div>
-            </div>
-            {draftCapacity && draftTopics.length > 0 && !draftCapacity.fits && (
-              <div role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
-                {draftCapacity.availableDays !== null && draftCapacity.availableDays > 0 && draftCapacity.neededPerDay
-                  ? <>{draftTopics.length} topics in {draftCapacity.availableDays} study days need {draftCapacity.neededPerDay}/day at this pace.
-                    <button type="button" onClick={() => setDraft({ ...draft, topicsPerDay: draftCapacity.neededPerDay! })}
-                      className="ml-2 rounded-full bg-red-700 px-2.5 py-1 text-xs font-bold text-white" style={{ minHeight: 0 }}>
-                      Use {draftCapacity.neededPerDay}/day
-                    </button></>
-                  : <>No study days left before the target — topics would finish {draftCapacity.finishDate ? dateLabel(draftCapacity.finishDate) : 'late'}.</>}
-                <span className="mt-1 block text-xs font-medium">You can still save; the plan will show Behind.</span>
-              </div>
-            )}
-            {draftCapacity?.fits && draftTopics.length > 0 && draftCapacity.finishDate && (
-              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
-                Fits — topics finish {dateLabel(draftCapacity.finishDate)}.
-              </p>
-            )}
-            {formError && <p role="alert" className="text-xs font-semibold text-red-600">{formError}</p>}
-            <div className="flex items-center gap-4 pb-1">
-              <button type="button" onClick={() => setDraft(null)}
-                className="ml-auto text-sm font-semibold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-              <button type="button" onClick={() => void saveDraft()}
-                className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Save</button>
-            </div>
-          </div>
-        </BottomSheet>
+        <PlanForm draft={draft} setDraft={setPlanDraft} courses={courses} taskTags={taskTags}
+          exams={exams} today={today} formError={formError}
+          onSave={() => void savePlanDraft()} onCancel={() => setPlanDraft(null)} />
       )}
     </div>
   );
