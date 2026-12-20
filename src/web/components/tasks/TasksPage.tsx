@@ -29,23 +29,29 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [view, setView] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const viewTouched = useRef(false);
   const { settings, updateTaskSettings } = useTaskSettings(canUse, (loaded) => {
-    // Account default list applies on load, unless the user has
-    // already tapped a list tab this visit.
     if (!viewTouched.current) setView(loaded.defaultList);
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homePickerOpen, setHomePickerOpen] = useState(false);
-  // Default list sits leftmost in the tab row. Set instantly when
-  // settings close (Jim, 16 Dec 2026); starts from the cached
-  // default so the row opens that way too.
   const [pinnedDefault, setPinnedDefault] = useState<string>(() => loadCachedTaskSettings().defaultList);
   const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'default' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
-  // Add/rename list opens inline inside settings, same constant
-  // design as Add Tag (Jim, 16 Dec 2026) — no centre popup.
-  // One form at a time: New and Edit never stay open together.
   const [listForm, setListForm] = useState<'new' | 'edit' | null>(null);
   const [listName, setListName] = useState('');
   const [editListName, setEditListName] = useState<string | null>(null);
+
+  // Tab long-press menu & horizontal reorder states
+  const [tabMenu, setTabMenu] = useState<{ slug: string; name: string; x: number; y: number } | null>(null);
+  const [reorderTabsMode, setReorderTabsMode] = useState(false);
+  const [draggingTab, setDraggingTab] = useState<string | null>(null);
+  const [dragTabDx, setDragTabDx] = useState(0);
+  const tabHoldTimer = useRef<number | undefined>(undefined);
+  const tabMenuOpenedAt = useRef(0);
+  const tabPressStart = useRef<{ x: number; y: number; slug: string; name: string } | null>(null);
+  const tabSuppressClick = useRef(false);
+  const tabDragRef = useRef<{ slug: string; startX: number; lastSwapX: number } | null>(null);
+  const tabBtnRefs = useRef(new Map<string, HTMLButtonElement>());
+
+
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
     try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
@@ -66,9 +72,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     }).catch(() => { /* local groups/order stay */ });
     return () => { cancelled = true; };
   }, [canUse]);
-  // Personal is the only built-in group. Custom groups come from
-  // preferences; any group already holding tasks (e.g. existing
-  // Study tasks) shows too, so nothing becomes unreachable.
+
   const groupTabs = useMemo(() => {
     const tabs = [{ slug: 'personal', name: 'Personal' }];
     const seen = new Set(['personal']);
@@ -83,6 +87,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     }
     return tabs;
   }, [customGroups, tasks]);
+
   const openNewList = () => {
     setEditListName(null); setListName(''); setListForm('new');
     setSettingsPanel('lists'); setSettingsOpen(true);
@@ -106,14 +111,123 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(clean)); } catch { /* cache only */ }
     if (canUse) void updatePreferences({ taskGroups: clean }).catch(() => { /* local copy kept */ });
   };
-  // Custom lists as shown (preferences + any list already holding
-  // tasks, e.g. legacy Study). Managing one materializes the
-  // whole set into preferences so order/names stick.
+
   const customNames = groupTabs.slice(1).map((g) => g.name);
   const displayTabs = useMemo(() => {
     const i = groupTabs.findIndex((g) => g.slug === pinnedDefault);
     return i > 0 ? [groupTabs[i], ...groupTabs.filter((_, j) => j !== i)] : groupTabs;
   }, [groupTabs, pinnedDefault]);
+
+  const makeTabDefault = (slug: string, name: string) => {
+    setTabMenu(null);
+    updateTaskSettings({ defaultList: slug });
+    setPinnedDefault(slug);
+    viewTouched.current = true;
+    setView(slug);
+    setDraft(null);
+    if (slug !== 'personal' && customNames[0] !== name) {
+      persistGroups([name, ...customNames.filter((n) => n !== name)]);
+    }
+    requestAnimationFrame(() => {
+      if (tabRowRef.current) tabRowRef.current.scrollLeft = 0;
+    });
+  };
+
+  const clearTabHold = () => {
+    window.clearTimeout(tabHoldTimer.current);
+    tabPressStart.current = null;
+  };
+
+  const handleTabPointerDown = (e: React.PointerEvent<HTMLButtonElement>, group: { slug: string; name: string }, isDefault: boolean) => {
+    tabSuppressClick.current = false;
+
+    if (reorderTabsMode) {
+      if (isDefault) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      tabDragRef.current = { slug: group.slug, startX: e.clientX, lastSwapX: e.clientX };
+      setDraggingTab(group.slug);
+      setDragTabDx(0);
+      try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    tabPressStart.current = { x: e.clientX, y: e.clientY, slug: group.slug, name: group.name };
+    window.clearTimeout(tabHoldTimer.current);
+    tabHoldTimer.current = window.setTimeout(() => {
+      if (!tabPressStart.current) return;
+      tabSuppressClick.current = true;
+      try { navigator.vibrate?.(12); } catch { /* unsupported */ }
+      setTabMenu({
+        slug: group.slug,
+        name: group.name,
+        x: Math.min(Math.max(rect.left, 12), window.innerWidth - 196),
+        y: rect.bottom + 6,
+      });
+      tabMenuOpenedAt.current = Date.now();
+      tabPressStart.current = null;
+    }, 350);
+
+  };
+
+  const handleTabPointerMove = (e: React.PointerEvent<HTMLButtonElement>, group: { slug: string; name: string }) => {
+    if (reorderTabsMode && tabDragRef.current?.slug === group.slug) {
+      e.preventDefault();
+      const dx = e.clientX - tabDragRef.current.startX;
+      setDragTabDx(dx);
+
+      // Reorder movable tabs (excluding the locked default tab at index 0)
+      const movable = displayTabs.slice(1);
+      const fromIdx = movable.findIndex((t) => t.slug === group.slug);
+      if (fromIdx < 0) return;
+
+      const swapStep = Math.sign(e.clientX - tabDragRef.current.lastSwapX);
+      if (swapStep === 0) return;
+
+      const targetIdx = fromIdx + swapStep;
+      if (targetIdx < 0 || targetIdx >= movable.length) return;
+
+      const targetEl = tabBtnRefs.current.get(movable[targetIdx].slug);
+      if (!targetEl) return;
+      const targetRect = targetEl.getBoundingClientRect();
+      const targetMid = targetRect.left + targetRect.width / 2;
+
+      const crossed = swapStep > 0 ? e.clientX > targetMid : e.clientX < targetMid;
+      if (crossed) {
+        const nextMovable = [...movable];
+        const [moved] = nextMovable.splice(fromIdx, 1);
+        nextMovable.splice(targetIdx, 0, moved);
+        // Persist in customGroups order (excluding 'personal' which is built-in)
+        const nextNames = nextMovable.filter((t) => t.slug !== 'personal').map((t) => t.name);
+        persistGroups(nextNames);
+        tabDragRef.current = { slug: group.slug, startX: e.clientX, lastSwapX: e.clientX };
+        setDragTabDx(0);
+      }
+      return;
+    }
+
+    if (tabPressStart.current) {
+      if (Math.hypot(e.clientX - tabPressStart.current.x, e.clientY - tabPressStart.current.y) > 10) {
+        clearTabHold();
+      }
+    }
+  };
+
+  const handleTabPointerUpOrCancel = () => {
+    clearTabHold();
+    if (tabDragRef.current) {
+      tabDragRef.current = null;
+      setDraggingTab(null);
+      setDragTabDx(0);
+    }
+  };
+
+  useEffect(() => {
+    return () => { window.clearTimeout(tabHoldTimer.current); };
+  }, []);
+
   const retagTask = (task: StudentHubTask, kind: string) => {
     const due = new Date(task.dueAt);
     const draft: Draft = {
@@ -141,6 +255,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   };
   const deleteGroup = async (name: string) => {
     const slug = taskGroupSlug(name);
+    if (slug === 'personal' || slug === pinnedDefault) return;
     const held = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === slug);
     const ok = await confirmDialog(
       held.length ? `Delete list "${name}"? Its ${held.length} task${held.length === 1 ? '' : 's'} move to Personal.` : `Delete list "${name}"?`,
@@ -150,6 +265,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     persistGroups(customNames.filter((n) => n !== name));
     if (view === slug) setView('personal');
   };
+
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [error, setError] = useState('');
@@ -161,15 +277,14 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     catch { return []; }
   });
   const tabRowRef = useRef<HTMLDivElement>(null);
-  // Keep the active list tab visible in the scrolling row (e.g.
-  // a list just created from the manage sheet sits at the end).
   useEffect(() => {
-    tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
-  }, [view, groupTabs.length]);
+    if (!reorderTabsMode) {
+      tabRowRef.current?.querySelector('[data-active]')?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }, [view, groupTabs.length, reorderTabsMode]);
+
   const closeSettings = () => {
     setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
-    // Default list moves to the leftmost tab instantly on closing
-    // settings, and becomes the current view (Jim, 16 Dec 2026).
     const slug = settings.defaultList;
     setPinnedDefault(slug);
     viewTouched.current = true; setView(slug); setDraft(null);
@@ -186,8 +301,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [move, setMove] = useState<{ task: StudentHubTask; date: string } | null>(null);
   const [overdueOpen, setOverdueOpen] = useState(false);
   const [doneOpen, setDoneOpen] = useState(false);
-  // Own tasks only. Section deadlines live on Calendar/Home and are
-  // managed from the CR profile card, never here.
   const visible = tasks.filter((t) => t.scope === 'personal' && ownTaskKind(t) === view);
   const groups = ownTaskGroups(visible, new Date(), taskOrder);
   const canAdd = canUse;
@@ -200,8 +313,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   ];
   const editableTags: TaskTagSel[] = custom;
   const startAdd = () => {
-    // + always opens a completely blank new form, never the last
-    // edited/closed draft.
     setEditing(null); setDraft(emptyDraft(view));
     setFormKey((k) => k + 1);
     setFormOpen(true); setError('');
@@ -247,16 +358,13 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     };
     void onSave({ ...draft, dueAt }, task);
   };
-  // Tomorrow was commented out when Move replaced it, then
-  // brought back as a configurable swipe action (Jim, 16 Dec
-  // 2026) — commenting instead of deleting paid off.
   const rescheduleTomorrow = (task: StudentHubTask) => {
     const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
     moveTask(task, dateStr(tomorrow));
   };
   const swipeHandler = (action: TaskSwipeAction, task: StudentHubTask) => {
     if (action === 'delete') return () => void deleteWithConfirm(task);
-    if (task.done) return undefined; // done: delete only
+    if (task.done) return undefined;
     if (action === 'move') return () => openMove(task);
     if (action === 'tomorrow') return () => rescheduleTomorrow(task);
     return undefined;
@@ -271,8 +379,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     return true;
   };
   const persistOrder = (ids: number[]) => {
-    // Merge this list's new order into the saved order, keeping
-    // other lists' positions; unknown ids append in list order.
     const idSet = new Set(ids);
     const next: number[] = [];
     let k = 0;
@@ -305,7 +411,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const heading = (label: string, tone = 'text-[#667085]') => (
     <p className={`text-[11px] font-extrabold uppercase tracking-wide ${tone}`}>{label}</p>
   );
-  // Overdue / Done: each its own thin collapsed card, expanding in place.
   const collapsed = (label: string, items: StudentHubTask[], open: boolean, setOpen: (v: boolean) => void) => items.length > 0 && (
     <Card compact dense className="mt-3">
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
@@ -330,36 +435,164 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       </div>
     ));
   };
+
   return (
     <div className="pb-24">
       <div className="flex items-start justify-between">
         <div>
           <h1 className="text-2xl font-bold text-[#172235]">Tasks</h1>
         </div>
-        {/* Task settings: three horizontal lines, top-right, same
-            design/colour as the old tag button (Jim, 16 Dec 2026).
-            Manage lists + tags live inside the drawer now, so the
-            tag icon and the lists three-dot button are gone. */}
-        <button type="button" aria-label="Task settings" onClick={() => { setSettingsPanel(null); setSettingsOpen(true); }}
-          className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
-          <Icon name="grip" className="h-5 w-5" />
-        </button>
-      </div>
-      <div className="mt-4 flex items-center gap-2">
-        {/* One scrolling row: list tabs, then + List always last. */}
-        <div ref={tabRowRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {displayTabs.map((group) => (
-            <button key={group.slug} type="button" data-active={view === group.slug || undefined} onClick={() => { viewTouched.current = true; setView(group.slug); setDraft(null); }}
-              className={`shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'}`} style={{ minHeight: 0 }}>
-              {group.name}
-            </button>
-          ))}
-          <button type="button" onClick={openNewList}
-            className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
-            + List
+        {reorderTabsMode ? (
+          <button
+            type="button"
+            aria-label="Done reordering lists"
+            onClick={() => { setReorderTabsMode(false); setDraggingTab(null); setDragTabDx(0); }}
+            className="flex h-9 items-center gap-1 rounded-full bg-[#16336d] px-3.5 text-sm font-bold text-white shadow-sm"
+            style={{ minHeight: 0, minWidth: 0 }}
+          >
+            <Icon name="check" className="h-4 w-4" />
+            Done
           </button>
+        ) : (
+          <button type="button" aria-label="Task settings" onClick={() => { setSettingsPanel(null); setSettingsOpen(true); }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d]" style={{ minHeight: 0, minWidth: 0 }}>
+            <Icon name="grip" className="h-5 w-5" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-4 flex items-center gap-2">
+        <div ref={tabRowRef} className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {displayTabs.map((group, idx) => {
+            const isDefault = idx === 0;
+            const isLifted = draggingTab === group.slug;
+            return (
+              <button
+                key={group.slug}
+                ref={(el) => { if (el) tabBtnRefs.current.set(group.slug, el); else tabBtnRefs.current.delete(group.slug); }}
+                type="button"
+                data-active={view === group.slug || undefined}
+                onContextMenu={(e) => e.preventDefault()}
+                onPointerDown={(e) => handleTabPointerDown(e, group, isDefault)}
+                onPointerMove={(e) => handleTabPointerMove(e, group)}
+                onPointerUp={handleTabPointerUpOrCancel}
+                onPointerCancel={handleTabPointerUpOrCancel}
+                onClick={(e) => {
+                  if (tabSuppressClick.current || reorderTabsMode) {
+                    e.preventDefault();
+                    tabSuppressClick.current = false;
+                    return;
+                  }
+                  viewTouched.current = true;
+                  setView(group.slug);
+                  setDraft(null);
+                }}
+                style={{
+                  minHeight: 0,
+                  WebkitTouchCallout: 'none',
+                  WebkitUserSelect: 'none',
+                  userSelect: 'none',
+                  touchAction: reorderTabsMode && !isDefault ? 'none' : undefined,
+                  transform: isLifted ? `translate3d(${dragTabDx}px, 0, 0) scale(1.04)` : undefined,
+                  zIndex: isLifted ? 20 : undefined,
+                }}
+                className={`shrink-0 select-none whitespace-nowrap rounded-full px-4 py-2 text-sm font-bold transition-shadow ${view === group.slug ? 'bg-[#16336d] text-white' : 'bg-white text-[#344054]'
+                  } ${reorderTabsMode && !isDefault
+                    ? 'cursor-grab ring-1 ring-dashed ring-[#98a2b3] active:cursor-grabbing'
+                    : ''
+                  } ${isLifted ? 'shadow-lg' : ''}`}
+              >
+                {group.name}
+              </button>
+            );
+          })}
+          {!reorderTabsMode && (
+            <button type="button" onClick={openNewList}
+              className="shrink-0 whitespace-nowrap rounded-full border border-dashed border-[#98a2b3] px-4 py-2 text-sm font-bold text-[#475467]" style={{ minHeight: 0 }}>
+              + List
+            </button>
+          )}
         </div>
       </div>
+
+      {tabMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => {
+              if (Date.now() - tabMenuOpenedAt.current < 400) return;
+              setTabMenu(null);
+            }}
+            onContextMenu={(e) => { e.preventDefault(); setTabMenu(null); }}
+          />
+          <div
+            className="fixed z-[55] w-48 overflow-hidden rounded-2xl border border-[#e7e8e3] bg-white py-1.5 shadow-xl"
+            style={{ left: tabMenu.x, top: tabMenu.y }}
+          >
+            {tabMenu.slug !== pinnedDefault && (
+              <button
+                type="button"
+                onClick={() => makeTabDefault(tabMenu.slug, tabMenu.name)}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+                style={{ minHeight: 0 }}
+              >
+                <Icon name="star" className="h-4 w-4 text-[#f59e0b]" />
+                Make it default
+              </button>
+            )}
+            {tabMenu.slug !== 'personal' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const name = tabMenu.name;
+                  setTabMenu(null);
+                  setEditListName(name);
+                  setListName(name);
+                  setListForm('edit');
+                  setSettingsPanel('lists');
+                  setSettingsOpen(true);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+                style={{ minHeight: 0 }}
+              >
+                <Icon name="rename" className="h-4 w-4 text-[#16336d]" />
+                Rename
+              </button>
+            )}
+            {displayTabs.length > 2 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTabMenu(null);
+                  setReorderTabsMode(true);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+                style={{ minHeight: 0 }}
+              >
+                <Icon name="reorder" className="h-4 w-4 text-[#475467]" />
+                Reorder
+              </button>
+            )}
+            {tabMenu.slug !== 'personal' && tabMenu.slug !== pinnedDefault && (
+              <button
+                type="button"
+                onClick={() => {
+                  const name = tabMenu.name;
+                  setTabMenu(null);
+                  void deleteGroup(name);
+                }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600 active:bg-red-50"
+                style={{ minHeight: 0 }}
+              >
+                <Icon name="trash" className="h-4 w-4" />
+                Delete
+              </button>
+            )}
+          </div>
+        </>
+      )}
+
+
       {settingsOpen && (
         <RightDrawer label="Task settings" onClose={closeSettings}>
           <h2 className="text-base font-bold text-[#172235]">Task settings</h2>
@@ -371,10 +604,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
             </button>
             {settingsPanel === 'lists' && (
               <div className="border-b border-[#e7e8e3] pb-3">
-                {/* Same constant style as Tags (Jim, 16 Dec 2026):
-                    entries start straight under the headline, no
-                    entry separators, add button full-width at the
-                    bottom like + New. */}
                 <div className="flex items-center gap-2.5 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">Personal</span>
                   <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
@@ -470,10 +699,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 </button>
               </div>
             ))}
-            {/* Show on Home: expandable, On/Off visible collapsed.
-                Expanded: Home toggle + Upcoming simple picker
-                (up/down chevron, dropdown under it). Today tasks
-                always show when Home is on — note only, no row. */}
             <button type="button" aria-expanded={settingsPanel === 'home'}
               onClick={() => { setSettingsPanel(settingsPanel === 'home' ? null : 'home'); setHomePickerOpen(false); }}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
@@ -564,7 +789,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           <TaskForm draft={draft} setDraft={setDraft} editing={editing} courses={courses}
             tagGroups={tagGroups} toggleTag={toggleTag} saving={saving} error={error}
             onSubmit={() => void submit()}
-            onCancel={() => { setDraft(null); setEditing(null); setFormOpen(false); }}
             onDelete={() => { if (editing) void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); }); }} />
         </BottomSheet>
       )}

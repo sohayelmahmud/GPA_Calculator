@@ -1,20 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
-import MiniCalendar from '../shared/MiniCalendar';
 import { Icon } from '../shared';
+import MiniCalendar from '../shared/MiniCalendar';
 import { isColorlessTag } from './TasksCard';
 import { dateStr, pad, type Draft, type TaskTagSel } from './taskDraft';
 
 export type TagGroup = { name: string; options: TaskTagSel[] };
 
-/** New/edit task form (split from TasksPage, 20 Dec 2026):
- *  title first, details/clock/tag icons, everything else a
- *  centred dialog. Tapping blank space inside the form keeps
- *  focus/keyboard open. Opening a dialog closes the keyboard;
- *  closing it returns focus to title or details, wherever
- *  it was. Date picker opens Calendar -> Set time -> Clock ->
- *  back to Calendar (with time chip) -> Done. */
-export default function TaskForm({ draft, setDraft, editing, courses, tagGroups, toggleTag, saving, error, onSubmit, onCancel: _onCancel, onDelete }: {
+export default function TaskForm({ draft, setDraft, editing, courses, tagGroups, toggleTag, saving, error, onSubmit, onDelete }: {
   draft: Draft;
   setDraft: (d: Draft) => void;
   editing: StudentHubTask | null;
@@ -24,7 +17,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
   saving: boolean;
   error: string;
   onSubmit: () => void;
-  onCancel: () => void;
   onDelete: () => void;
 }) {
   const [openPanel, setOpenPanel] = useState<'tag' | 'date' | 'time' | null>(null);
@@ -33,7 +25,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
   const [timeSet, setTimeSet] = useState(Boolean(editing));
   const [timeMode, setTimeMode] = useState<'dial' | 'keys'>('dial');
 
-  // Snapshot states so Cancel reverts changes cleanly
   const [dateBefore, setDateBefore] = useState<string | null>(null);
   const [dateSetBefore, setDateSetBefore] = useState<boolean>(false);
   const [timeBefore, setTimeBefore] = useState<string | null>(null);
@@ -46,7 +37,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
   const panelRef = useRef<HTMLDivElement>(null);
   const panelWasOpen = useRef(false);
 
-  // Autofocus title on mount
   useEffect(() => {
     const id = window.setTimeout(() => {
       titleRef.current?.focus({ preventScroll: true });
@@ -54,7 +44,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
     return () => window.clearTimeout(id);
   }, []);
 
-  // Blur keyboard when a dialog opens; restore focus when it closes
   useEffect(() => {
     if (openPanel) {
       panelWasOpen.current = true;
@@ -92,7 +81,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
     if (openPanel) return;
     const target = e.target as HTMLElement;
     if (target.closest('button, input, textarea, select, a, [role="button"]')) return;
-    // Prevent losing focus/keyboard when tapping blank area in form
     e.preventDefault();
     (lastFocusRef.current === 'details' ? detailsRef : titleRef).current?.focus({ preventScroll: true });
   };
