@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 22 Dec 2026 — More features nested list rows + exam card colour audit (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim (video): "See again" — the nested features view is a list panel, not a grid: tapping "More features" replaces the menu with a back-arrow + "More features" header, then feature rows (icon + label) with the star at the right of each row; starring there pins it into the main menu above More features. Also asked: did any CSS components change? The exam card colour changed.
+- Fix: nested 3-column grid + "New Features" row replaced by the video pattern — main row is now "… More features"; tapping it swaps the panel to the nested list (back header returns to main menu, feature rows reuse the starred-row shape, star right, gold when starred). Phone back is layered: nested list -> main menu -> closed. Starred rows still sit above More features in the middle section; Dark/Notifications top, Settings last, flat sections, no cards.
+- Exam card audit vs `studenthub` and `main` (both `4c30ff9`): this branch changed no exam CSS (`ExamCard.tsx` untouched; branch `index.css` diff was only the 2-line gold-star rule). Jim was still right that the colour changed — cause was older: the 20 Dec dark-box fix (`d761694`) added `:not([class*="hover:bg-white"])` guards to the Glass frost rules, and that extra attribute selector raised their specificity above the exam-surface rules, so the frost (plain white/navy) painted over the amber in Glass and dark. Restored by strengthening the exam selectors only (`body` + double class, all four theme/mode rules); every colour value byte-identical to studenthub (Classic cream `#fdf8ee`, Glass `rgba(253,246,224,.74)`, dark `#2a2114`, Glass-dark `rgba(42,31,15,.86)`). Guard in `tests/dark-surfaces.test.ts` pins selectors + values. Calendar exam entry shares `exam-surface`, restored with it.
+- Tests: nav-tabs guards updated (More features, no nested grid/featureTile, back header, layered back ref, section order). Shell cache v46 -> v47. Screenshots 390px built-CSS harness: main menu + nested list, Glass light/dark, exam card below showing unchanged amber.
+
 ## 22 Dec 2026 — Grid menu section order + New Features nested grid (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: Dark mode then Notifications top section; new features middle section as a nested grid (Attendance / Resources / Focus Timer), starring there pins it into the main menu above New Features in the middle; Settings last section. Flat sections divided by space, no cards.

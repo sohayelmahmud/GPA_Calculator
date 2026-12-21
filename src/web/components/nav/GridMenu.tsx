@@ -13,9 +13,11 @@ import {
 // Home. GPA took Explore's navbar slot, so the extra features
 // live here. Flat panel, sections divided by space, no cards
 // (his reference). Order: top Dark mode + Notifications; middle
-// starred features above a "New Features" row opening a nested
-// grid (Attendance / Resources / Focus Timer — starring there
-// pins the feature into the middle, above New Features);
+// starred features above a "More features" row opening a nested
+// list panel (his video: back arrow + "More features" header,
+// then Attendance / Resources / Focus Timer as rows with the
+// star at the right — starring there pins the feature into the
+// main menu middle, above More features);
 // Settings last section. Favourites remember on the account
 // (guest: this device only).
 const FEATURE_META: Record<GridFeature, { label: string; icon: IconName }> = {
@@ -36,6 +38,8 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   const trapActive = useRef(false);
   const favouritesRef = useRef(favourites);
   favouritesRef.current = favourites;
+  const featuresOpenRef = useRef(featuresOpen);
+  featuresOpenRef.current = featuresOpen;
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
@@ -71,6 +75,16 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
     trapActive.current = true;
     const onPop = () => {
       if (isBottomSheetTrapEntry(window.history.state, trapId.current)) return;
+      // Layered back (video pattern): nested More features list
+      // returns to the main menu first; next back closes it.
+      if (featuresOpenRef.current) {
+        setFeaturesOpen(false);
+        window.history.pushState(
+          historyStateWith(window.history.state, { bottomSheetTrap: trapId.current }), '',
+        );
+        trapActive.current = true;
+        return;
+      }
       trapActive.current = false;
       setOpen(false);
       setFeaturesOpen(false);
@@ -130,32 +144,6 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
     );
   };
 
-  const featureTile = (feature: GridFeature) => {
-    const meta = FEATURE_META[feature];
-    const starred = favourites.includes(feature);
-    return (
-      <div key={feature} className="relative">
-        <button
-          type="button"
-          className="picker-option flex w-full flex-col items-center gap-1.5 rounded-xl px-1 pb-2.5 pt-4 text-center text-[12px] font-medium leading-tight"
-          onClick={() => openFeature(feature)}
-        >
-          <Icon name={meta.icon} className="h-[24px] w-[24px] shrink-0" />
-          <span>{meta.label}</span>
-        </button>
-        <button
-          type="button"
-          aria-label={starred ? `Unstar ${meta.label}` : `Star ${meta.label}`}
-          aria-pressed={starred}
-          className={`picker-option absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-full ${starred ? 'grid-star-on' : 'text-[#98a2b3]'}`}
-          onClick={() => star(feature)}
-        >
-          <Icon name="star" className={`h-4 w-4 ${starred ? 'fill-current' : ''}`} />
-        </button>
-      </div>
-    );
-  };
-
   return (
     <div className="relative">
       <button
@@ -175,6 +163,23 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
             role="menu" aria-label="More features"
             className="picker-overlay absolute left-0 top-11 z-50 w-[248px] overflow-hidden rounded-2xl border border-[#e7e8e3] py-2 shadow-[0_16px_40px_rgba(31,41,55,0.22)]"
           >
+            {featuresOpen ? (
+              <>
+                {/* Nested More features list (Jim's video): back
+                    arrow + title header, feature rows, star right. */}
+                <button
+                  type="button" className={row} aria-label="Back to menu"
+                  onClick={() => setFeaturesOpen(false)}
+                >
+                  <Icon name="chevron-left" className="h-5 w-5 shrink-0" />
+                  <span className="text-[13px] font-semibold">More features</span>
+                </button>
+                <div className="mt-1">
+                  {sections.features.map(featureRow)}
+                </div>
+              </>
+            ) : (
+              <>
             {/* Top section: Dark mode, Notifications */}
             <div>
               <button
@@ -193,26 +198,17 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 <span>Notifications</span>
               </button>
             </div>
-            {/* Middle section: starred features above New Features;
-                New Features opens the nested grid of every feature. */}
+            {/* Middle section: starred features above More
+                features; More features opens the nested list. */}
             <div className="mt-3">
               {sections.favourites.map(featureRow)}
               <button
-                type="button" className={row} aria-expanded={featuresOpen}
-                onClick={() => setFeaturesOpen((v) => !v)}
+                type="button" className={row} aria-haspopup="menu"
+                onClick={() => setFeaturesOpen(true)}
               >
-                <Icon name="grid" className="h-[22px] w-[22px] shrink-0" />
-                <span className="flex-1">New Features</span>
-                <Icon
-                  name="chevron-down"
-                  className={`h-5 w-5 shrink-0 transition-transform duration-200 ${featuresOpen ? 'rotate-180' : ''}`}
-                />
+                <Icon name="more" className="h-[22px] w-[22px] shrink-0 rotate-90" />
+                <span className="flex-1">More features</span>
               </button>
-              {featuresOpen && (
-                <div className="grid grid-cols-3 gap-1 px-2 pb-1 pt-1">
-                  {sections.features.map(featureTile)}
-                </div>
-              )}
             </div>
             {/* Last section: Settings */}
             <div className="mt-3">
@@ -227,6 +223,8 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 <span>Settings</span>
               </button>
             </div>
+              </>
+            )}
           </div>
         </>
       )}

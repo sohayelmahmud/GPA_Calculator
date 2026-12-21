@@ -428,11 +428,11 @@ test('old Explore saved lists migrate to GPA slot, middle order kept', () => {
   );
 });
 
-test('grid menu: starred pin above New Features, nested grid lists all, star toggles, preference validates', () => {
+test('grid menu: starred pin above More features, nested list lists all, star toggles, preference validates', () => {
   assert.deepEqual(gridMenuSections([]),
     { favourites: [], features: ['attendance', 'resources', 'timer'] });
-  // Starred sit in the middle above New Features; the nested
-  // grid still lists every feature so stars toggle there too.
+  // Starred sit in the middle above More features; the nested
+  // list still lists every feature so stars toggle there too.
   assert.deepEqual(gridMenuSections(['timer', 'attendance']),
     { favourites: ['attendance', 'timer'], features: ['attendance', 'resources', 'timer'] });
   assert.deepEqual(gridMenuSections(['attendance', 'resources', 'timer']),
@@ -463,12 +463,18 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   assert.match(menu, /name="star"/);
   assert.match(menu, /Dark mode|Light mode/);
   assert.match(menu, /Notifications/);
-  assert.match(menu, /New Features/);
-  assert.match(menu, /grid grid-cols-3/);
+  assert.match(menu, />More features</);
+  assert.doesNotMatch(menu, /New Features|grid-cols-3|featureTile/);
+  // Nested list (Jim's video): back header, rows, star right.
+  assert.match(menu, /aria-label="Back to menu"/);
+  assert.match(menu, /sections\.features\.map\(featureRow\)/);
+  assert.match(menu, /featuresOpenRef/);
   assert.match(menu, /Settings/);
   // Section order (Jim, 22 Dec): Dark, Notifications top; starred
-  // rows then New Features middle; Settings last section.
-  const order = ["'Dark mode'", '>Notifications<', 'sections.favourites.map', '>New Features<', 'sections.features.map(featureTile)', '>Settings<']
+  // rows then More features middle; Settings last section. (The
+  // nested list markup sits before the main sections in source,
+  // so order is checked on the main-menu markers only.)
+  const order = ["'Dark mode'", '>Notifications<', 'sections.favourites.map', 'setFeaturesOpen(true)', '>Settings<']
     .map((marker) => menu.indexOf(marker));
   assert.ok(order.every((i) => i >= 0), 'all grid menu sections present');
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'grid menu section order');

@@ -3,8 +3,9 @@
 // icon top-left of Home. Flat panel, sections divided by space,
 // no cards (his Telegram-style reference). Order (Jim, 22 Dec):
 // top Dark mode + Notifications; middle starred features above a
-// "New Features" row that opens a nested grid of every feature
-// (starring there pins it into the middle, above New Features);
+// "More features" row that opens a nested list panel of every
+// feature, star at the right of each row (starring there pins
+// it into the middle, above More features);
 // Settings last section.
 export const GRID_FEATURES = ['attendance', 'resources', 'timer'] as const;
 export type GridFeature = (typeof GRID_FEATURES)[number];
@@ -32,7 +33,7 @@ export function toggleGridFavourite(
 
 /**
  * Middle section: starred features (menu order) sit above the
- * New Features row; the nested grid always lists every feature,
+ * More features row; the nested list always lists every feature,
  * starred or not, so a star can be added or removed there.
  */
 export function gridMenuSections(favourites: readonly GridFeature[]): {
