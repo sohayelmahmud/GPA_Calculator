@@ -10,7 +10,6 @@ import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { NavDefaults } from '@shared/navTabs';
 import type { PairToggleMode } from '@shared/secondaryNav';
-import ExploreTab from '@/components/explore/ExploreTab';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
 import StudyPlansPage from '@/components/study/StudyPlansPage';
@@ -151,7 +150,12 @@ export default function StudentHub({
   );
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
   const [navDefaults, setNavDefaults] = useState<NavDefaults>(loadNavDefaults);
-  useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
+  useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
+  // GPA is the pinned last navbar slot but a route page: a stale
+  // 'Gpa' tab state (refresh/deep link) lands on /gpa, not blank.
+  useEffect(() => {
+    if (activeTab === 'Gpa') navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
+  }, [activeTab, navigate]);
 
   // Phone back-button rules: Home (Today) is the bottom of the
   // history stack, at most one navbar page sits above it, subpages
@@ -1242,7 +1246,7 @@ export default function StudentHub({
         } else {
           // Local cache belongs to another account on this device and
           // this account has none saved: start from the default set.
-          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Explore'], ownerId);
+          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa'], ownerId);
           setNavigationTabs(defaults);
           setPendingNavTabsSync(ownerId, true);
           await syncNavTabs(defaults, ownerId);
@@ -1578,7 +1582,6 @@ export default function StudentHub({
         />
       )}
       {activeTab === 'Plans' && <StudyPlansPage user={user} />}
-      {activeTab === 'Explore' && <ExploreTab />}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab

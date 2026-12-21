@@ -1,5 +1,13 @@
 # Work log — everything
 
+## 22 Dec 2026 — GPA 5th navbar slot, Explore removed, Home grid menu (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim: give the 5th nav slot to GPA instead of Explore; extra features behind a grid menu (his reference: flat panel, sections divided by space, no cards; star favourites pinned). Toggle stays 2 pages only (GPA ⇄ Target, never Attendance). Home header: grid top-left, greeting + date top-centre, profile top-right (dark toggle + bell inside grid; 4 top buttons too many). GPA card removed from Home and Profile.
+- Navbar: fixed five Home/Calendar/Tasks/Papers/GPA, Home + GPA pinned, middle three rearrange (customizer row GPA last fixed). GPA slot is the pair slot: on Target GPA the slot shows Target, circle offers GPA; pair history levels unchanged (back Target -> GPA -> previous). Navbar glass/blur/colours/slider values untouched (diff: only history-state tab name). Old saved tab lists with `Explore` validate and migrate to `Gpa`, middle order kept; stale `Explore` last-tab/history falls back Home, stale `Gpa` tab state redirects to `/gpa`. Target header back = GPA, Attendance header back = Home.
+- Grid menu (`GridMenu.tsx`, shared logic `src/shared/gridMenu.ts`): Favourites section (starred, gold filled star) then Attendance/Resources/Focus Timer, space, then Dark/Light mode, Notifications, Settings. Flat `picker-overlay` panel (solid every theme/mode), phone back closes menu first (trap entry), outside tap closes. Resources/Timer/Bell coming-soon toasts; Attendance route; Settings opens You settings subpage. Favourites persist as `gridFavourites` preference key (validated, guest local, account sync with pending flag like other prefs). New `grid` icon in shared.tsx; all icons shared.
+- Explore page component deleted; GPA cards removed from TodayTab + YouTab.
+- Tests: nav-tabs updated + migration/grid-menu/favourites/wiring guards, back-navigation tab list. Tests 316/316, build pass (pre-existing chunk warning). Shell cache v44 -> v45. Screenshots 390px built-CSS harness Glass light/dark (grid left, greeting centre, profile right, flat menu, GPA slot selected, target toggle circle).
+
 ## 22 Dec 2026 — Tag colour picker clipped outside settings drawer (branch `studenthub`, not deployed)
 
 - Jim screenshot: in Task settings -> Manage tags -> New, the colour circles were clipped at the drawer's left edge with huge overlap over the Tag name input. Placement per Jim: picker just left side of the colour circle button, contained.

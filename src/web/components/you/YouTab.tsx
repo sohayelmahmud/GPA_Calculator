@@ -707,20 +707,6 @@ export default function YouTab({
           </span>
         </button>
 
-        <Link
-          to="/gpa"
-          className="col-span-2 flex items-center gap-3 rounded-xl bg-[#16336d] p-3.5 text-left shadow-[0_10px_24px_rgba(22,51,109,0.18)] transition hover:bg-[#102958] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/15 text-white">
-            <Icon name="sliders" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-bold text-white">GPA calculator</span>
-            <span className="mt-0.5 block text-xs text-white/70">Marks, grades and CGPA</span>
-          </span>
-          <span aria-hidden="true" className="shrink-0 text-lg text-white/80">›</span>
-        </Link>
-
         <button
           type="button"
           onClick={() => setTabCustomizerOpen(true)}

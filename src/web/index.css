@@ -401,6 +401,8 @@ html[data-mode="dark"] body .picker-overlay .picker-option.picker-option[aria-se
    so it painted over text-red-600 — whole row (text + trash icon, which
    inherits) went default colour in every theme. Restore Jim's red. */
 html body .picker-overlay > button.text-red-600 { color: #dc2626 !important; }
+/* Grid menu starred favourite: gold star, picker-option colour is !important. */
+html body .picker-overlay .grid-star-on, html[data-mode="dark"] body .picker-overlay .picker-option.grid-star-on { color: #c48b45 !important; }
 html body .picker-overlay > button.text-red-600:hover,
 html body .picker-overlay > button.text-red-600:active { background-color: #fef2f2 !important; }
 html[data-mode="dark"] body .picker-overlay > button.text-red-600:hover,

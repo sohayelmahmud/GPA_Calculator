@@ -5,25 +5,26 @@ import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
 import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
+import { gridMenuSections, toggleGridFavourite, validateGridFavourites } from '../src/shared/gridMenu.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
-test('validateNavTabs: fixed five, Home first Explore last, middle rearranges', () => {
+test('validateNavTabs: fixed five, Home first GPA last, middle rearranges', () => {
   assert.deepEqual(
     validateNavTabs(['You', 'Papers', 'Today', 'Tasks']),
-    ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'],
+    ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'],
   );
   assert.deepEqual(validateNavTabs(['Today', 'You']),
-    ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore']);
+    ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa']);
   assert.deepEqual(normalizeNavTabs(['Tasks', 'Timetable']),
-    ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore']);
+    ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa']);
 });
 
 test('validateNavTabs: rejects unknown, over max, non-array, empty', () => {
   assert.equal(validateNavTabs(['Today', 'Nope', 'You']), null);
   assert.equal(validateNavTabs([]), null);
   assert.equal(
-    validateNavTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Explore', 'You', 'Tasks']),
+    validateNavTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa', 'You', 'Tasks']),
     null,
   );
   assert.equal(validateNavTabs('Today'), null);
@@ -44,8 +45,7 @@ test('navDefaults: validate + slot/secondary mapping', () => {
   // GPA -> Target GPA -> GPA only.
   assert.equal(secondaryForDestination('target').destination, 'gpa');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
-  assert.equal(secondaryForDestination('explore').destination, 'settings');
-  assert.equal(secondaryForDestination('explore').label, 'Settings');
+  assert.equal(secondaryForDestination('settings').destination, 'home');
 });
 
 test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 2026)', () => {
@@ -68,13 +68,15 @@ test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 20
   // Away from the pair the slot falls back to the saved default.
   assert.equal(slotDestination('Tasks', defaults, 'calendar'), 'tasks');
   assert.equal(
-    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'explore'),
+    slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'gpa'),
     'plans',
   );
-  // GPA/Target have no main slot: Explore stays Explore (reachable),
-  // the circle swaps GPA <-> Target.
-  assert.equal(slotDestination('Explore', defaults, 'gpa'), 'explore');
-  assert.equal(slotDestination('Explore', defaults, 'target'), 'explore');
+  // GPA is the pinned last slot (Jim, 22 Dec 2026): slot shows
+  // the current pair page, circle swaps GPA <-> Target only.
+  assert.equal(slotDestination('Gpa', defaults, 'gpa'), 'gpa');
+  assert.equal(slotDestination('Gpa', defaults, 'target'), 'target');
+  assert.equal(slotDestination('Gpa', defaults, 'home'), 'gpa');
+  assert.equal(destinationForTab('Gpa'), 'gpa');
   assert.equal(secondaryForDestination('gpa').destination, 'target');
   assert.equal(secondaryForDestination('target').destination, 'gpa');
 });
@@ -128,10 +130,10 @@ test('nav-tabs: GET null before save, PUT then GET round-trips per user', async 
 
   res = await put(app, e, ['Today', 'Papers', 'Tasks', 'You']);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'] });
 
   res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Explore'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'] });
 
   // Another account on the same DB has its own (empty) preference.
   res = await appFor({ id: 'u2' }).request('/api/user/nav-tabs', {}, e);
@@ -160,7 +162,7 @@ test('nav-tabs: guest gets 401 through requireAuth', async () => {
 test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid known', () => {
   assert.deepEqual(
     validatePreferences({ theme: 'glass', mode: 'dark', navTabs: ['Today', 'Tasks', 'You'], junk: 1 }),
-    { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'], theme: 'glass', mode: 'dark' },
+    { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'], theme: 'glass', mode: 'dark' },
   );
   assert.equal(validatePreferences({ theme: 'neon' }), null);
   assert.equal(validatePreferences({ mode: 'auto' }), null);
@@ -201,7 +203,7 @@ test('preferences: PUT merges keys without wiping others, per user', async () =>
   assert.equal(res.status, 200);
   res = await app.request('/api/user/preferences', {}, e);
   assert.deepEqual(await res.json(), {
-    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'Timetable', 'Tasks', 'Explore'] },
+    preferences: { theme: 'primary', mode: 'dark', navTabs: ['Today', 'Papers', 'Timetable', 'Tasks', 'Gpa'] },
   });
   res = await putPrefs({ mode: 'light' });
   assert.deepEqual((await res.json()).preferences.mode, 'light');
@@ -218,10 +220,10 @@ test('preferences: legacy user_nav_tabs migrates into prefs on first read', asyn
   const e = { gpa_db: db };
   const app = appFor({ id: 'u1' });
   let res = await app.request('/api/user/nav-tabs', {}, e);
-  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
-  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] });
+  assert.deepEqual(await res.json(), { tabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'] });
+  assert.deepEqual(JSON.parse(db.prefs.get('u1')), { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'] });
   res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Explore'] } });
+  assert.deepEqual(await res.json(), { preferences: { navTabs: ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'] } });
 });
 
 test('preferences: onboardingSeen + activeSemesterId merge without wiping, per user', async () => {
@@ -255,13 +257,11 @@ test('toggle circle page change reuses dark circular spread, reduced-motion fall
   assert.match(nav, /onClick=\{goSecondary\}/);
 });
 
-test('target icon: exact target-dart SVG, used by Explore card and GPA toggle', () => {
+test('target icon: exact target-dart SVG, used by GPA toggle', () => {
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
-  const explore = readFileSync(new URL('../src/web/components/explore/ExploreTab.tsx', import.meta.url), 'utf8');
   assert.match(shared, /case 'target':[\s\S]*viewBox=\"0 0 16 16\" fill=\"currentColor\"/);
   assert.match(shared, /fillRule=\"evenodd\" clipRule=\"evenodd\" d=\"M13\.293 0c\.39 0 \.707\.317\.707\.707V2h1\.293/);
   assert.match(shared, /2\.5 2\.5 0 1 1-2\.63-2\.686/);
-  assert.match(explore, /<Icon name="target" \/>/);
   assert.equal(secondaryForDestination('gpa').icon, 'target');
 });
 
@@ -287,7 +287,7 @@ test('plans is a major tab: pair toggle swaps Tasks/Plans tabs, no route', () =>
   assert.equal(destinationForTab('Plans'), 'plans');
   assert.deepEqual(secondaryForDestination('tasks').action, { kind: 'tab', tab: 'Plans' });
   assert.deepEqual(secondaryForDestination('plans').action, { kind: 'tab', tab: 'Tasks' });
-  assert.equal(secondaryForDestination('explore').icon, 'settings');
+  assert.equal(secondaryForDestination('gpa').icon, 'target');
 });
 
 test('planSettings: defaults mirror tasks, validation drops junk, rejects bad', () => {
@@ -312,7 +312,7 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(nav, /className="nav-slider pointer-events-none absolute bottom-1\.5 left-1\.5 top-1\.5 rounded-full"/);
   assert.match(nav, /width: 'calc\(\(100% - 12px\) \/ 5\)'/);
   assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
-  // No slot selected (GPA/Target/Settings): fade out, keep last place.
+  // No slot selected (Attendance/Settings): fade out, keep last place.
   assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
   assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\)/);
   // Buttons stay above the capsule; original container values intact.
@@ -336,7 +336,7 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   assert.equal(pairToggleMode('plans', 'tasks', 1), 'pop');
   assert.equal(pairToggleMode('plans', 'tasks', null), 'replace');
   assert.equal(pairToggleMode('attendance', 'gpa'), 'normal');
-  assert.equal(pairToggleMode('explore', 'settings'), 'normal');
+  assert.equal(pairToggleMode('settings', 'home'), 'normal');
   assert.equal(pairLevelFor('target'), 1);
   assert.equal(pairLevelFor('gpa'), 0);
   assert.equal(pairLevelFor('plans'), 1);
@@ -369,14 +369,14 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   // GPA pair: toggle five times, stack never grows past 4.
   const gpa = simulate([
     { page: 'home', pairLevel: null },
-    { page: 'explore', pairLevel: null },
+    { page: 'calendar', pairLevel: null },
     { page: 'gpa', pairLevel: 0 },
   ]);
   for (const to of ['target', 'gpa', 'target', 'gpa', 'target']) gpa.toggle(to);
   assert.equal(gpa.page, 'target');
   assert.equal(gpa.depth, 4);
   gpa.back(); assert.equal(gpa.page, 'gpa');
-  gpa.back(); assert.equal(gpa.page, 'explore');
+  gpa.back(); assert.equal(gpa.page, 'calendar');
 
   // Tasks pair: same, back Plans -> Tasks -> Home.
   const tasks = simulate([
@@ -408,11 +408,58 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \? -2 : -1\);/);
   assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
   assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
-  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Explore', pairLevel: 0 \} \}\);/);
+  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Gpa', pairLevel: 0 \} \}\);/);
   assert.match(nav, /go\(secondary\.destination, true\)/);
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
   assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
   assert.match(hub, /pairLevel: tab === 'Plans' && pairMode === 'push' \? 1/);
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
+});
+
+test('old Explore saved lists migrate to GPA slot, middle order kept', () => {
+  assert.deepEqual(
+    validateNavTabs(['Today', 'Papers', 'Tasks', 'Timetable', 'Explore']),
+    ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'],
+  );
+  assert.deepEqual(
+    parseStoredPreferences('{"navTabs":["Today","Tasks","Timetable","Papers","Explore"]}').navTabs,
+    ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'],
+  );
+});
+
+test('grid menu: favourites pin top, star toggles, preference validates', () => {
+  assert.deepEqual(gridMenuSections([]),
+    { favourites: [], features: ['attendance', 'resources', 'timer'] });
+  assert.deepEqual(gridMenuSections(['timer', 'attendance']),
+    { favourites: ['attendance', 'timer'], features: ['resources'] });
+  assert.deepEqual(toggleGridFavourite([], 'timer'), ['timer']);
+  assert.deepEqual(toggleGridFavourite(['timer'], 'attendance'), ['attendance', 'timer']);
+  assert.deepEqual(toggleGridFavourite(['attendance', 'timer'], 'timer'), ['attendance']);
+  assert.deepEqual(validateGridFavourites(['timer', 'timer', 'attendance']), ['attendance', 'timer']);
+  assert.equal(validateGridFavourites(['gpa']), null);
+  assert.equal(validateGridFavourites('timer'), null);
+  assert.deepEqual(validatePreferences({ gridFavourites: ['timer'] })?.gridFavourites, ['timer']);
+  assert.equal(validatePreferences({ gridFavourites: ['nope'] }), null);
+  assert.deepEqual(parseStoredPreferences('{"gridFavourites":["resources"]}').gridFavourites, ['resources']);
+});
+
+test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () => {
+  const today = readFileSync(new URL('../src/web/components/schedule/TodayTab.tsx', import.meta.url), 'utf8');
+  const you = readFileSync(new URL('../src/web/components/you/YouTab.tsx', import.meta.url), 'utf8');
+  const menu = readFileSync(new URL('../src/web/components/nav/GridMenu.tsx', import.meta.url), 'utf8');
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.match(today, /grid-cols-\[36px_1fr_36px\]/);
+  assert.match(today, /<GridMenu userId=\{userId\} \/>/);
+  assert.doesNotMatch(today, /GPA Calculator|to="\/gpa"/);
+  assert.doesNotMatch(you, /GPA calculator|to="\/gpa"/);
+  assert.doesNotMatch(hub, /ExploreTab/);
+  assert.match(menu, /picker-overlay absolute left-0 top-11/);
+  assert.match(menu, /Favourites/);
+  assert.match(menu, /name="star"/);
+  assert.match(menu, /Dark mode|Light mode/);
+  assert.match(menu, /Notifications/);
+  assert.match(menu, /Settings/);
+  assert.match(menu, /bottomSheetTrap/);
+  assert.doesNotMatch(menu, /Card/);
 });

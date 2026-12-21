@@ -3,6 +3,7 @@
 // (user_preferences.prefs_json) so new customizations add a key,
 // not a new table. Shared by web + worker so both validate alike.
 import { validateNavDefaults, validateNavTabs, type MainNavTab, type NavDefaults } from './navTabs.ts';
+import { validateGridFavourites, type GridFeature } from './gridMenu.ts';
 
 export type AppThemePref = 'glass' | 'primary'; // primary = Classic
 export type AppModePref = 'light' | 'dark';
@@ -29,6 +30,8 @@ export interface UserPreferences {
   targetGpa?: TargetGpaPreference;
   /** Attendance inputs; calculated values are never stored. */
   attendance?: AttendancePreference;
+  /** Starred Home grid-menu features, pinned to the menu top. */
+  gridFavourites?: GridFeature[];
 }
 
 export interface AttendancePreference {
@@ -347,6 +350,11 @@ export function validatePreferences(value: unknown): UserPreferences | null {
     if (!attendance) return null;
     prefs.attendance = attendance;
   }
+  if ('gridFavourites' in input) {
+    const gridFavourites = validateGridFavourites(input.gridFavourites);
+    if (!gridFavourites) return null;
+    prefs.gridFavourites = gridFavourites;
+  }
   return prefs;
 }
 
@@ -385,5 +393,7 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (targetGpa) prefs.targetGpa = targetGpa;
   const attendance = validateAttendance(input.attendance);
   if (attendance) prefs.attendance = attendance;
+  const gridFavourites = validateGridFavourites(input.gridFavourites);
+  if (gridFavourites) prefs.gridFavourites = gridFavourites;
   return prefs;
 }
