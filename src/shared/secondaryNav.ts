@@ -53,8 +53,9 @@ const SLOT_PAIRS: Record<string, [NavDestination, NavDestination]> = {
  * is currently on, and the toggle circle shows the other page —
  * tapping the circle swaps both (Jim, 20 Dec 2026). Away from the
  * pair, the slot falls back to the student's default choice.
- * GPA is the pinned last slot (Jim, 22 Dec 2026): on Target GPA
- * the slot shows Target and the circle offers GPA, and back.
+ * GPA/Target is a pair like the rest (Jim, 22 Dec 2026): the
+ * default can be Target, and on either page the slot shows it
+ * while the circle offers the other.
  */
 export function slotDestination(
   tab: string,
@@ -69,7 +70,7 @@ export function slotDestination(
     case 'Tasks': return d.tasks;
     case 'Papers': return d.papers;
     case 'Timetable': return 'calendar';
-    case 'Gpa': return 'gpa';
+    case 'Gpa': return d.gpa;
     default: return 'you';
   }
 }
@@ -175,7 +176,7 @@ export function toggleSpreadDirection(
     home: d.home, timer: d.home,
     tasks: d.tasks, plans: d.tasks,
     papers: d.papers, notes: d.papers,
-    gpa: 'gpa', target: 'gpa',
+    gpa: d.gpa, target: d.gpa,
   };
   const def = pairDefault[current];
   if (!def || pairDefault[destination] !== def) return 'out';
