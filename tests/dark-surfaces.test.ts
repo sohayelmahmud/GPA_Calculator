@@ -24,3 +24,19 @@ test('settings row renamed Grading & Attendance with one-line detail', () => {
   assert.match(settings, /detail="Grade scale · attendance required"/);
   assert.match(gradeView, /Grading &amp; Attendance/);
 });
+
+test('exam card surface values unchanged (Jim, 22 Dec: colour changed?)', () => {
+  // Audit vs studenthub/main: this branch changed no exam CSS —
+  // index.css diff was only the grid-menu gold-star rule. Cause
+  // was older: the 20 Dec dark-box fix added
+  // :not([class*="hover:bg-white"]) guards to the Glass frost
+  // rules, raising their specificity above the exam rules, so
+  // the frost painted over the amber. Selectors strengthened
+  // (body + double class), values byte-identical to studenthub.
+  // Pin both so neither drifts again on Jim's phone.
+  assert.match(css, /html body \.exam-surface\.exam-surface \{ background-color: #fdf8ee !important; border-color: #ecd9b8 !important; \}/);
+  assert.match(css, /html\[data-theme="glass"\] body \.exam-surface\.exam-surface \{ background-color: rgba\(253,246,224,\.74\) !important; border-color: rgba\(220,190,130,\.45\) !important;/);
+  assert.match(css, /html\[data-mode="dark"\] body \.exam-surface\.exam-surface \{ background-color: #2a2114 !important; border-color: rgba\(227,185,111,\.35\) !important; \}/);
+  assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] body \.exam-surface\.exam-surface \{ background-color: rgba\(42,31,15,\.86\) !important; border-color: rgba\(227,185,111,\.38\) !important;/);
+  assert.match(css, /\.exam-divider \{ border-color: #f0e3c8 !important; \}/);
+});

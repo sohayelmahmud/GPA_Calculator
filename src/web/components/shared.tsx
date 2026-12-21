@@ -65,7 +65,8 @@ export type IconName =
   | 'download-inbox'
   | 'trash-bin'
   | 'reorder'
-  | 'rename';
+  | 'rename'
+  | 'grid';
 
 export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: { name: IconName; className?: string; strokeWidth?: number; percent?: number }) {
   const common = {
@@ -86,6 +87,8 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
       return <svg {...common}><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></svg>;
     case 'calendar':
       return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>;
+    case 'grid':
+      return <svg {...common}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>;
     case 'compass':
       return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="m15.5 8.5-2.2 4.8-4.8 2.2 2.2-4.8 4.8-2.2Z" /></svg>;
     case 'user':

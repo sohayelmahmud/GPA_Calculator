@@ -10,7 +10,7 @@ test('subpage back goes to parent', () => {
 });
 
 test('navbar page back goes home', () => {
-  for (const tab of ['Timetable', 'Tasks', 'Papers', 'Explore', 'You']) {
+  for (const tab of ['Timetable', 'Tasks', 'Papers', 'Gpa', 'You']) {
     assert.equal(backAction({ tab }), 'home');
   }
 });

@@ -13,6 +13,7 @@ import {
   slotDestination,
   pairLevelFor,
   pairToggleMode,
+  toggleSpreadDirection,
   type PairToggleMode,
   type NavDestination,
 } from '@shared/secondaryNav';
@@ -69,13 +70,13 @@ export default function BottomNavBar({
   const routeState = location.state && typeof location.state === 'object'
     ? location.state as Record<string, unknown>
     : {};
-  // Target reached directly (Explore card, deep link) has no
+  // Target reached directly (deep link) has no
   // GPA entry below it: seed one under it before paint, so the
   // pair always sits GPA (level 3) under Target (level 4).
   useLayoutEffect(() => {
     if (location.pathname === '/target-gpa' && routeState.pairLevel !== 1) {
-      navigate('/gpa', { replace: true, state: { activeTab: 'Explore', pairLevel: 0 } });
-      navigate('/target-gpa', { state: { activeTab: 'Explore', pairLevel: 1 } });
+      navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
+      navigate('/target-gpa', { state: { activeTab: 'Gpa', pairLevel: 1 } });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
@@ -96,7 +97,7 @@ export default function BottomNavBar({
       if (location.pathname !== action.path) {
         navigate(action.path, {
           replace: pairMode === 'replace',
-          state: { activeTab: 'Explore', pairLevel: pairLevelFor(destination) },
+          state: { activeTab: 'Gpa', pairLevel: pairLevelFor(destination) },
         });
       }
       return;
@@ -105,7 +106,9 @@ export default function BottomNavBar({
   };
 
   // Toggle circle page change spreads circularly from the button,
-  // same transition as the dark toggle (Jim, 20 Dec 2026).
+  // same transition as the dark toggle (Jim, 20 Dec 2026):
+  // default -> toggle page spreads out, toggle -> default page
+  // shrinks in reverse to the button (Jim, 22 Dec 2026).
   // Coming-soon toasts stay instant; flushSync makes the new page
   // render inside the view transition snapshot.
   const goSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -114,6 +117,7 @@ export default function BottomNavBar({
     circularSpread(
       () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+      toggleSpreadDirection(current, secondary.destination, navDefaults),
     );
   };
 

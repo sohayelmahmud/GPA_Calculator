@@ -1,11 +1,11 @@
 // Navbar customization, shared by web + worker. Jim, 20 Dec 2026:
-// five fixed slots Home / Calendar / Tasks / Papers / Explore.
-// Home first and Explore last are pinned; the middle three only
+// five fixed slots Home / Calendar / Tasks / Papers / GPA.
+// Home first and GPA last are pinned; the middle three only
 // rearrange (nothing can be unchecked). Each pair slot has a
 // default page; the round toggle button shows the opposite.
-export const NAV_TABS = ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore', 'You'] as const;
+export const NAV_TABS = ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa', 'You'] as const;
 export type NavTab = (typeof NAV_TABS)[number];
-export const MAIN_NAV_TABS = ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore'] as const;
+export const MAIN_NAV_TABS = ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa'] as const;
 export type MainNavTab = (typeof MAIN_NAV_TABS)[number];
 export const MIDDLE_NAV_TABS = ['Timetable', 'Tasks', 'Papers'] as const;
 export const MAX_NAV_TABS = 6;
@@ -18,17 +18,20 @@ export interface NavDefaults {
 export const DEFAULT_NAV_DEFAULTS: NavDefaults = { home: 'home', tasks: 'tasks', papers: 'papers' };
 
 export function isNavTab(value: unknown): value is NavTab {
-  return typeof value === 'string' && (NAV_TABS as readonly string[]).includes(value);
+  // 'Explore' is the pre-22-Dec name of the pinned last slot; old
+  // saved lists still validate and migrate to GPA below.
+  return typeof value === 'string'
+    && ((NAV_TABS as readonly string[]).includes(value) || value === 'Explore');
 }
 
-/** Fixed five: Home first, Explore last, middle three in chosen order. */
+/** Fixed five: Home first, GPA last, middle three in chosen order. */
 export function normalizeNavTabs(tabs: readonly string[]): MainNavTab[] {
   const middle = [...new Set(tabs)].filter(
     (tab): tab is (typeof MIDDLE_NAV_TABS)[number] =>
       (MIDDLE_NAV_TABS as readonly string[]).includes(tab),
   );
   for (const tab of MIDDLE_NAV_TABS) if (!middle.includes(tab)) middle.push(tab);
-  return ['Today', ...middle, 'Explore'];
+  return ['Today', ...middle, 'Gpa'];
 }
 
 /**

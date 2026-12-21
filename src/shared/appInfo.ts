@@ -1,10 +1,22 @@
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 export const APP_UPDATED = 'December 2026';
 export const GITHUB_REPO_URL = 'https://github.com/sohayelmahmud/GPA_Calculator';
 
 export type ReleaseNotes = { version: string; date: string; bullets: string[] };
 
 export const WHATS_NEW: ReleaseNotes[] = [
+  {
+    version: '1.1.0',
+    date: 'December 2026',
+    bullets: [
+      'GPA in the navbar, extra features in the Home grid menu',
+      'Study Plans with topics per day and missed-day rebalance',
+      'Target GPA and Attendance calculators',
+      'Tasks redesigned: Personal first, your own lists and tags',
+      'Cancelled, online and classes-off days',
+      'Floating navbar with Tasks/Plans and GPA/Target toggle',
+    ],
+  },
   {
     version: '1.0.0',
     date: 'December 2026',
