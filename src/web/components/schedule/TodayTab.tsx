@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import ExamCard from '../exams/ExamCard';
 import TasksCard from '../tasks/TasksCard';
@@ -8,7 +7,7 @@ import PapersCard from '../papers/PapersCard';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/studentHub';
 import { Card, Icon, titleCaseName } from '../shared';
-import HeaderActions from '../nav/HeaderActions';
+import GridMenu from '../nav/GridMenu';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { localDateString } from '@shared/makeup';
 
@@ -228,16 +227,24 @@ export default function TodayTab({
 
   return (
     <>
-      <header className="mb-2.5 flex items-center justify-between">
-        <div>
-          <p className="text-xs font-medium text-[#667085]">
+      {/* Home header (Jim, 22 Dec 2026): grid menu left, greeting
+          + date centre, profile right. Dark/Bell moved into grid. */}
+      <header className="mb-2.5 grid grid-cols-[36px_1fr_36px] items-center">
+        <GridMenu userId={userId} />
+        <div className="min-w-0 px-2 text-center">
+          <p className="truncate text-xs font-medium text-[#667085]">
             {greeting}, {name?.trim() ? titleCaseName(name.trim().split(/\s+/)[0]) : 'Student'}
           </p>
-          <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
+          <h1 className="truncate text-[24px] font-semibold leading-tight tracking-[-0.03em] text-[#172235]">
             {today}
           </h1>
         </div>
-        <HeaderActions userName={name} onOpenProfile={() => onOpenProfile?.()} />
+        <button
+          type="button" aria-label="Profile" title="Profile" onClick={() => onOpenProfile?.()}
+          className="flex h-9 w-9 items-center justify-center justify-self-end rounded-full bg-[#16336d] text-[13px] font-extrabold text-white transition-transform duration-300 active:scale-90"
+        >
+          {name?.trim() ? name.trim().slice(0, 1).toUpperCase() : <Icon name="user" className="h-[20px] w-[20px]" />}
+        </button>
       </header>
 
       <section className="relative overflow-hidden rounded-xl bg-[#103274] p-4 text-white shadow-[0_8px_20px_rgba(16,50,116,0.14)]">
@@ -435,21 +442,6 @@ export default function TodayTab({
       {showPapersCard && <PapersCard count={paperCount} onOpen={onOpenPapersPage} />}
 
 
-      <Link
-        to="/gpa"
-        className="mt-2 flex items-center justify-between gap-3 rounded-2xl border border-[#dce4f2] bg-[#eef2fa] px-4 py-3.5 transition hover:bg-[#e6ecf7]"
-      >
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-xs font-bold text-[#16336d] shadow-2xs">
-            GPA
-          </div>
-          <div>
-            <h3 className="text-sm font-semibold text-[#1c2f54]">GPA Calculator</h3>
-            <p className="text-xs text-[#475467]">Calculate SGPA, CGPA &amp; marks</p>
-          </div>
-        </div>
-        <Icon name="arrow" className="h-4 w-4 text-[#16336d]" />
-      </Link>
     </>
   );
 }

@@ -8,7 +8,7 @@ import {
 } from '@shared/navTabs';
 
 // Navbar edit (Jim, 20 Dec 2026): five fixed slots, nothing to
-// uncheck. Home first + Explore last pinned, middle three drag to
+// uncheck. Home first + GPA last pinned, middle three drag to
 // rearrange, pair slots pick their default page.
 const rows: Array<{
   name: MainNavTab; label: string; icon: IconName; detail: string;
@@ -21,7 +21,7 @@ const rows: Array<{
     pair: { key: 'tasks', options: [{ value: 'tasks', label: 'Tasks' }, { value: 'plans', label: 'Plans' }] } },
   { name: 'Papers', label: 'Papers', icon: 'book', detail: 'Past quizzes, mids and finals',
     pair: { key: 'papers', options: [{ value: 'papers', label: 'Papers' }, { value: 'notes', label: 'Notes' }] } },
-  { name: 'Explore', label: 'Explore', icon: 'compass', detail: 'Last, fixed' },
+  { name: 'Gpa', label: 'GPA', icon: 'exam', detail: 'Last, fixed · toggle shows Target GPA' },
 ];
 
 export default function TabBarCustomizerSheet({
@@ -58,7 +58,7 @@ export default function TabBarCustomizerSheet({
     <SheetDialog title="Navbar" description="Rearrange the middle tabs and choose each pair's default page." onClose={onClose}>
       <div className="space-y-2">
         {order.map((name) => rows.find((row) => row.name === name)!).map(({ name, label, icon, detail, pair }) => {
-          const pinned = name === 'Today' || name === 'Explore';
+          const pinned = name === 'Today' || name === 'Gpa';
           return (
             <div
               key={name}

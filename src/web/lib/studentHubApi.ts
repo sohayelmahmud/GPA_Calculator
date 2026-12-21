@@ -14,6 +14,8 @@ import type { CrSection } from '@shared/crSections';
 import { normalizeNavTabs, resolveNavDefaults, validateNavDefaults, validateNavTabs, type NavDefaults } from '@shared/navTabs';
 export type { NavDefaults } from '@shared/navTabs';
 import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
+import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
+export type { GridFeature } from '@shared/gridMenu';
 export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
@@ -35,7 +37,7 @@ const ONBOARDING_SEEN_KEY = 'studenthub_onboarding_seen_v1';
 const ONBOARDING_OWNER_KEY = 'studenthub_onboarding_owner_v1';
 const PREF_PENDING_SYNC_KEY = 'studenthub_preferences_pending_sync_v1';
 export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
-const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'Tasks', 'Papers', 'Explore'];
+const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa'];
 const NAV_DEFAULTS_KEY = 'studenthub_nav_defaults_v1';
 
 export function loadStudentHubTabs(): StudentHubTab[] {
@@ -67,7 +69,7 @@ export function saveNavDefaults(defaults: NavDefaults): NavDefaults {
 export function loadLastStudentHubTab(): StudentHubTab | null {
   try {
     const raw = sessionStorage.getItem(LAST_TAB_STORAGE_KEY);
-    return isStudentHubTab(raw) ? raw : null;
+    return isStudentHubTab(raw) && raw !== 'Gpa' ? raw : null;
   } catch {
     return null;
   }
@@ -190,7 +192,7 @@ export function saveActiveSemesterId(userId: string | null | undefined, id: stri
   } catch { /* storage unavailable */ }
 }
 
-export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa' | 'attendance';
+export type PreferenceSyncKey = 'onboardingSeen' | 'activeSemesterId' | 'targetGpa' | 'attendance' | 'gridFavourites';
 export function hasPendingPreferenceSync(userId: string, key: PreferenceSyncKey): boolean {
   try { return localStorage.getItem(`${PREF_PENDING_SYNC_KEY}:${userId}:${key}`) === 'true'; } catch { return false; }
 }
@@ -226,6 +228,18 @@ export function syncPreferenceKey(
 export function syncOnboardingSeen(ownerId: string, seen: boolean): Promise<void> {
   return syncPreferenceKey(ownerId, 'onboardingSeen', { onboardingSeen: seen },
     () => loadOnboardingSeen() === seen && loadOnboardingOwner() === ownerId);
+}
+
+const GRID_FAVOURITES_KEY = 'studenthub_grid_favourites_v1';
+export function loadGridFavourites(userId?: string | null): GridFeature[] {
+  try { const raw = localStorage.getItem(`${GRID_FAVOURITES_KEY}_${userId ?? 'guest'}`); return raw ? validateGridFavourites(JSON.parse(raw)) ?? [] : []; } catch { return []; }
+}
+export function saveGridFavourites(userId: string | null | undefined, value: GridFeature[]): void {
+  try { localStorage.setItem(`${GRID_FAVOURITES_KEY}_${userId ?? 'guest'}`, JSON.stringify(value)); } catch { /* storage unavailable */ }
+}
+export function syncGridFavourites(ownerId: string, value: GridFeature[]): Promise<void> {
+  return syncPreferenceKey(ownerId, 'gridFavourites', { gridFavourites: value },
+    () => JSON.stringify(loadGridFavourites(ownerId)) === JSON.stringify(value));
 }
 
 const TARGET_GPA_KEY = 'studenthub_target_gpa_v1';
