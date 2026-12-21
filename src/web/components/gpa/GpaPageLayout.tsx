@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
 import { loadLastStudentHubTab, loadNavDefaults, loadStudentHubTabs } from '@/lib/studentHubApi';
+import { pairLevelFor } from '@shared/secondaryNav';
 import { BackButton } from '@/components/shared';
 
 export default function GpaPageLayout({ children, title = 'GPA & Marks Calculator', backTab }: { children: ReactNode; title?: string; backTab?: StudentHubTab }) {
@@ -9,7 +10,12 @@ export default function GpaPageLayout({ children, title = 'GPA & Marks Calculato
   const selectTab = (tab: StudentHubTab) => {
     // GPA is a route, not a StudentHub tab page: its slot/back
     // target lands on /gpa itself, never a blank tab.
-    if (tab === 'Gpa') { navigate('/gpa', { state: { activeTab: 'Gpa', pairLevel: 0 } }); return; }
+    if (tab === 'Gpa') {
+      navigate('/gpa', {
+        state: { activeTab: 'Gpa', pairLevel: pairLevelFor('gpa', loadNavDefaults()), pairBase: null },
+      });
+      return;
+    }
     navigate('/', { state: { activeTab: tab } });
   };
 

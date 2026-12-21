@@ -68,7 +68,17 @@ let circularSpreadSeq = 0;
 // once the transition finishes, and defensively before a new
 // spread starts.
 let circularClipAnimation: Animation | null = null;
-export function circularSpread(update: () => void, origin?: { x: number; y: number }, direction: CircularDirection = 'out') {
+export function circularSpread(
+  update: () => void,
+  origin?: { x: number; y: number },
+  direction: CircularDirection = 'out',
+  // Mode of the TOP snapshot (new page spreading out, old page
+  // shrinking in). Its pseudo-element gets an opaque page
+  // background in that mode (CSS .vt-top-*), so the glass
+  // cards' translucency cannot let the page underneath ghost
+  // through inside the circle (Jim, 22 Dec 2026).
+  topMode: AppMode = loadMode(),
+) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const reducedMotion = typeof window !== 'undefined'
     && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -77,15 +87,17 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
   circularClipAnimation = null;
   // Shrink puts the OLD snapshot on top (CSS .vt-shrink swaps the
   // z-indexes) and clips it down to the button.
-  if (direction === 'in') document.documentElement.classList.add('vt-shrink');
+  document.documentElement.classList.toggle('vt-shrink', direction === 'in');
+  document.documentElement.classList.toggle('vt-top-dark', topMode === 'dark');
+  document.documentElement.classList.toggle('vt-top-light', topMode === 'light');
   const transition = doc.startViewTransition(update);
-  // Only the latest transition may remove the class: a stale
+  // Only the latest transition may remove the classes: a stale
   // cleanup landing during a newer shrink would swap the
   // z-indexes back mid-animation.
   const mine = ++circularSpreadSeq;
   const cleanup = () => {
     if (mine !== circularSpreadSeq) return;
-    document.documentElement.classList.remove('vt-shrink');
+    document.documentElement.classList.remove('vt-shrink', 'vt-top-dark', 'vt-top-light');
     // Transition finished = snapshot pseudo-elements are gone, so
     // cancelling the held final clip cannot blast; it only stops
     // the retained fill leaking into the next transition.
@@ -117,8 +129,9 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
 }
 export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
   // Dark spreads out over the light; light is the dark shrinking
-  // back into the button (Jim, 22 Dec 2026).
-  circularSpread(() => saveMode(mode), origin, mode === 'dark' ? 'out' : 'in');
+  // back into the button (Jim, 22 Dec 2026). Either way the top
+  // snapshot is the dark page, so its opaque background is dark.
+  circularSpread(() => saveMode(mode), origin, mode === 'dark' ? 'out' : 'in', 'dark');
 }
 export function spreadTheme(theme: AppTheme, origin?: { x: number; y: number }) {
   circularSpread(() => saveTheme(theme), origin);

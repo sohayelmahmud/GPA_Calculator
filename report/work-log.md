@@ -1,5 +1,13 @@
 # Work log — everything
 
+## 22 Dec 2026 — Pair history flips with default, transition ghost/FAB, toast, Target label (branch `studenthub`, not deployed)
+
+- Jim (video): with Target chosen as the GPA-pair default, toggling from Target landed on Home/Tasks instead of GPA; same class for Plans default. Cause: pair history was hard-coded GPA/Tasks base, Target/Plans upper — a default Target opened from the navbar carried pairLevel 1 with the previous page below it, so toggle "down" popped history. Also from the video: circular-transition ghost fragments (old titles/cards overlapping, red Tasks + on Target GPA), Timer coming-soon toast persisting across navigation, navbar label "Target GPA" squeezed.
+- Fix: pair levels flip with the chosen default (`pairDefaultFor`/`pairLevelFor(destination, defaults)` in `secondaryNav.ts`) — default page is base level 0, other page upper level 1. Upper entries carry `pairBase` (the default actually below); toggle pops only when pairBase matches, otherwise replaces, so the toggle always lands on the pair page. Upper route pages reached without the default below (deep link, Attendance -> GPA with Target default) seed the default under them. Tab entries carry flipped level + pairBase; toggle push from a plan detail replaces the detail entry. Navbar label "Target".
+- Transition: top snapshot (new spreading out, old shrinking in) gets an opaque page background in its mode (`vt-top-light`/`vt-top-dark` classes from `circularSpread`, dark/light both top-dark), so translucent glass cards cannot ghost the page underneath inside the circle; bottom snapshot untouched. Floating + buttons excluded from both snapshots (`vt-fab` view-transition-name, old/new display none).
+- Toast: BottomNavBar coming-soon toast clears before any navigation and on location/tab change (phone back included).
+- Tests: nav-tabs flipped-default stack simulations (GPA/Target/Plans defaults, direct upper, video scenario), Target label, toast-clear + opaque-top/FAB guards. Shell cache v53 -> v54.
+
 ## 22 Dec 2026 — Navbar customizer: GPA movable, no subtitles, default toggle on title line (branch `studenthub`, not deployed)
 
 - Jim (mock approved): GPA was pinned last only because Explore was; now GPA rearranges like Calendar/Papers/Tasks (Home stays first fixed), subtitles removed, each pair's default toggle sits on the same line as the title, and switching the toggle changes the row title + icon. GPA/Target default is changeable like the other pairs.

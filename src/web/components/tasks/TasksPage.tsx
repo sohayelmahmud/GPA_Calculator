@@ -925,7 +925,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       </div>
       {canAdd && !formOpen && !move && (
         <button type="button" aria-label="Add task" onClick={startAdd}
-          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          className="vt-fab fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="plus" className="h-7 w-7" />
         </button>

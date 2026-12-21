@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
-import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination, toggleSpreadDirection } from '../src/shared/secondaryNav.ts';
+import { destinationForTab, destinationMeta, pairDefaultFor, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination, toggleSpreadDirection } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { gridMenuSections, toggleGridFavourite, validateGridFavourites } from '../src/shared/gridMenu.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
@@ -58,6 +58,8 @@ test('navDefaults: validate + slot/secondary mapping', () => {
   // GPA -> Target GPA -> GPA only.
   assert.equal(secondaryForDestination('target').destination, 'gpa');
   assert.equal(secondaryForDestination('attendance').destination, 'gpa');
+  // Navbar label is just Target, not squeezed Target GPA.
+  assert.equal(destinationMeta('target').label, 'Target');
   assert.equal(secondaryForDestination('settings').destination, 'home');
 });
 
@@ -381,27 +383,45 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(css, /html\[data-theme="glass"\]\[data-mode="dark"\] \.app-bottom-nav \.nav-slider \{ background: rgba\(147, 178, 255, 0\.22\); \}/);
 });
 
-test('pair toggle holds two fixed levels, back never walks toggles', () => {
-  // Jim, 20 Dec 2026: prev -> GPA (level 3) -> Target
-  // (level 4); back Target -> GPA -> prev, however many times
-  // he toggled. Same for Tasks (base) -> Plans (upper).
-  assert.equal(pairToggleMode('gpa', 'target'), 'push');
-  assert.equal(pairToggleMode('target', 'gpa', 1), 'pop');
-  assert.equal(pairToggleMode('target', 'gpa', null), 'replace');
-  assert.equal(pairToggleMode('tasks', 'plans'), 'push');
-  assert.equal(pairToggleMode('plans', 'tasks', 1), 'pop');
-  assert.equal(pairToggleMode('plans', 'tasks', null), 'replace');
+test('pair toggle holds two fixed levels, flipped by chosen default', () => {
+  // Jim, 20 + 22 Dec 2026: the DEFAULT page is the base level,
+  // the other page sits above it. Toggle default -> other
+  // pushes, toggle back pops to the default below, back from
+  // the upper page lands on the default, then the page before
+  // the pair — however many times he toggled, whichever page
+  // he chose as default.
+  const gpaDefault = { home: 'home', tasks: 'tasks', papers: 'papers', gpa: 'gpa' } as const;
+  const targetDefault = { home: 'home', tasks: 'plans', papers: 'papers', gpa: 'target' } as const;
+  assert.equal(pairDefaultFor('target', targetDefault), 'target');
+  assert.equal(pairDefaultFor('tasks', targetDefault), 'plans');
+  assert.equal(pairLevelFor('gpa', gpaDefault), 0);
+  assert.equal(pairLevelFor('target', gpaDefault), 1);
+  assert.equal(pairLevelFor('target', targetDefault), 0);
+  assert.equal(pairLevelFor('gpa', targetDefault), 1);
+  assert.equal(pairLevelFor('plans', targetDefault), 0);
+  assert.equal(pairLevelFor('tasks', targetDefault), 1);
+  assert.equal(pairToggleMode('gpa', 'target', 0, gpaDefault), 'push');
+  assert.equal(pairToggleMode('target', 'gpa', 1, gpaDefault, 'gpa'), 'pop');
+  assert.equal(pairToggleMode('target', 'gpa', 0, targetDefault), 'push');
+  assert.equal(pairToggleMode('gpa', 'target', 1, targetDefault, 'target'), 'pop');
+  assert.equal(pairToggleMode('plans', 'tasks', 0, targetDefault), 'push');
+  assert.equal(pairToggleMode('tasks', 'plans', 1, targetDefault, 'plans'), 'pop');
+  // Jim's video bug: default page opened from the navbar is a
+  // base entry (level 0, no pairBase) — toggle must push the
+  // other page, never pop to Home/Tasks. An upper entry with
+  // no proven default below replaces instead of popping.
+  assert.equal(pairToggleMode('target', 'gpa', 1, targetDefault, null), 'push');
+  assert.equal(pairToggleMode('gpa', 'target', 1, targetDefault, null), 'replace');
+  assert.equal(pairToggleMode('gpa', 'target', null, targetDefault, null), 'replace');
+  assert.equal(pairToggleMode('plans', 'tasks', null, targetDefault, null), 'push');
+  assert.equal(pairToggleMode('tasks', 'plans', 1, targetDefault, null), 'replace');
   assert.equal(pairToggleMode('attendance', 'gpa'), 'normal');
   assert.equal(pairToggleMode('settings', 'home'), 'normal');
-  assert.equal(pairLevelFor('target'), 1);
-  assert.equal(pairLevelFor('gpa'), 0);
-  assert.equal(pairLevelFor('plans'), 1);
-  assert.equal(pairLevelFor('tasks'), 0);
 
   // Simulate a real history stack: entries + index, push
   // truncates forward entries, pop/back move the index.
-  type Entry = { page: string; pairLevel: number | null };
-  const simulate = (initial: Entry[]) => {
+  type Entry = { page: string; pairLevel: number | null; pairBase: string | null };
+  const simulate = (initial: Entry[], defaults: typeof gpaDefault | typeof targetDefault) => {
     const stack = [...initial];
     let idx = stack.length - 1;
     return {
@@ -409,10 +429,15 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
       get depth() { return idx + 1; },
       toggle(to: string) {
         const mode = pairToggleMode(
-          stack[idx].page as never, to as never, stack[idx].pairLevel,
+          stack[idx].page as never, to as never,
+          stack[idx].pairLevel, defaults, stack[idx].pairBase,
         );
         if (mode === 'pop') { idx -= 1; return; }
-        const entry = { page: to, pairLevel: pairLevelFor(to as never) };
+        const entry = {
+          page: to,
+          pairLevel: pairLevelFor(to as never, defaults),
+          pairBase: mode === 'push' ? stack[idx].page : null,
+        };
         if (mode === 'replace') { stack[idx] = entry; return; }
         stack.length = idx + 1;
         stack.push(entry);
@@ -421,56 +446,83 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
       back() { idx -= 1; },
     };
   };
+  const base = (page: string): Entry => ({ page, pairLevel: 0, pairBase: null });
+  const plain = (page: string): Entry => ({ page, pairLevel: null, pairBase: null });
 
-  // GPA pair: toggle five times, stack never grows past 4.
-  const gpa = simulate([
-    { page: 'home', pairLevel: null },
-    { page: 'calendar', pairLevel: null },
-    { page: 'gpa', pairLevel: 0 },
-  ]);
+  // GPA default: prev -> GPA -> Target, toggle five times,
+  // stack never grows past the upper level.
+  const gpa = simulate([plain('home'), plain('calendar'), base('gpa')], gpaDefault);
   for (const to of ['target', 'gpa', 'target', 'gpa', 'target']) gpa.toggle(to);
   assert.equal(gpa.page, 'target');
   assert.equal(gpa.depth, 4);
   gpa.back(); assert.equal(gpa.page, 'gpa');
   gpa.back(); assert.equal(gpa.page, 'calendar');
 
-  // Tasks pair: same, back Plans -> Tasks -> Home.
-  const tasks = simulate([
-    { page: 'home', pairLevel: null },
-    { page: 'tasks', pairLevel: 0 },
-  ]);
-  for (const to of ['plans', 'tasks', 'plans', 'tasks', 'plans']) tasks.toggle(to);
-  assert.equal(tasks.page, 'plans');
-  assert.equal(tasks.depth, 3);
-  tasks.back(); assert.equal(tasks.page, 'tasks');
-  tasks.back(); assert.equal(tasks.page, 'home');
+  // Target default (Jim's video): Tasks -> Target from the
+  // navbar, toggle lands GPA — never back on Tasks/Home.
+  const target = simulate([plain('home'), plain('tasks'), base('target')], targetDefault);
+  target.toggle('gpa'); assert.equal(target.page, 'gpa');
+  assert.equal(target.depth, 4);
+  target.toggle('target'); assert.equal(target.page, 'target');
+  assert.equal(target.depth, 3);
+  target.toggle('gpa'); assert.equal(target.page, 'gpa');
+  target.back(); assert.equal(target.page, 'target');
+  target.back(); assert.equal(target.page, 'tasks');
 
-  // Upper page reached directly (no base below): toggle down
-  // replaces with the base, then the pair holds two levels.
-  const direct = simulate([
-    { page: 'home', pairLevel: null },
-    { page: 'plans', pairLevel: null },
-  ]);
-  direct.toggle('tasks'); assert.equal(direct.page, 'tasks');
+  // Plans default: Home -> Plans, toggle lands Tasks, back
+  // Tasks -> Plans -> Home.
+  const plans = simulate([plain('home'), base('plans')], targetDefault);
+  for (const to of ['tasks', 'plans', 'tasks', 'plans', 'tasks']) plans.toggle(to);
+  assert.equal(plans.page, 'tasks');
+  assert.equal(plans.depth, 3);
+  plans.back(); assert.equal(plans.page, 'plans');
+  plans.back(); assert.equal(plans.page, 'home');
+
+  // Upper page reached directly (no default below): toggle
+  // replaces with the default, then the pair holds two levels.
+  const direct = simulate([plain('home'), plain('gpa')], targetDefault);
+  direct.toggle('target'); assert.equal(direct.page, 'target');
   assert.equal(direct.depth, 2);
-  direct.toggle('plans'); assert.equal(direct.depth, 3);
-  direct.back(); assert.equal(direct.page, 'tasks');
+  direct.toggle('gpa'); assert.equal(direct.depth, 3);
+  direct.back(); assert.equal(direct.page, 'target');
   direct.back(); assert.equal(direct.page, 'home');
 
-  // Wiring: toggle circle pops/pushes by pair mode, direct
-  // Target seeds GPA below it, Plans push carries pairLevel.
+  // Wiring: toggle pops only with a proven pairBase, upper
+  // route pages seed the chosen default below, tab entries
+  // carry flipped level + pairBase, toast clears on navigation.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
-  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
+  assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel, navDefaults, routeState\.pairBase\)/);
   assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \? -2 : -1\);/);
-  assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
-  assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
-  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Gpa', pairLevel: 0 \} \}\);/);
-  assert.match(nav, /go\(secondary\.destination, true\)/);
-  assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
+  assert.match(nav, /pairLevel: pairLevelFor\(destination, navDefaults\)/);
+  assert.match(nav, /pairBase: pairMode === 'push' \? current : null/);
+  assert.match(nav, /const def = pairDefaultFor\(dest, navDefaults\);/);
+  assert.match(nav, /routeState\.pairBase === def/);
+  assert.match(nav, /useEffect\(\(\) => \{ clearToast\(\); \}, \[location\.key, activeTab\]\);/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
   assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
-  assert.match(hub, /pairLevel: tab === 'Plans' && pairMode === 'push' \? 1/);
+  assert.match(hub, /pairLevel: pairLevelFor\(destinationForTab\(tab\), navDefaults\)/);
+  assert.match(hub, /pairBase: pairMode === 'push'/);
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
+});
+
+test('circular transition: opaque top snapshot, FAB excluded', () => {
+  const theme = readFileSync(new URL('../src/web/lib/theme.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+  // Top snapshot mode class; dark/light both top-dark.
+  assert.match(theme, /vt-top-dark/);
+  assert.match(theme, /topMode: AppMode = loadMode\(\)/);
+  assert.match(theme, /mode === 'dark' \? 'out' : 'in', 'dark'\)/);
+  // Opaque background behind top snapshot only, per mode/theme.
+  assert.match(css, /html\.vt-top-light:not\(\.vt-shrink\)::view-transition-new\(root\)/);
+  assert.match(css, /html\.vt-top-light\.vt-shrink::view-transition-old\(root\) \{ background: #f3f4f1; \}/);
+  assert.match(css, /html\[data-theme="glass"\]\.vt-top-dark\.vt-shrink::view-transition-old\(root\)/);
+  // Floating + excluded from both snapshots on pair pages.
+  assert.match(css, /\.vt-fab \{ view-transition-name: vt-fab; \}/);
+  assert.match(css, /::view-transition-old\(vt-fab\), ::view-transition-new\(vt-fab\) \{ display: none; \}/);
+  for (const file of ['tasks/TasksPage.tsx', 'study/StudyPlansPage.tsx']) {
+    const page = readFileSync(new URL(`../src/web/components/${file}`, import.meta.url), 'utf8');
+    assert.match(page, /className="vt-fab fixed bottom-24 right-5/);
+  }
 });
 
 test('old Explore saved lists migrate to GPA slot, chosen order kept', () => {
