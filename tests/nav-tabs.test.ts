@@ -9,7 +9,7 @@ import { gridMenuSections, toggleGridFavourite, validateGridFavourites } from '.
 import { academicRoutes } from '../src/worker/routes/academic.ts';
 import { requireAuth } from '../src/worker/middleware/auth.ts';
 
-test('validateNavTabs: fixed five, Home first pinned, GPA movable like the rest', () => {
+test('validateNavTabs: fixed five, Home first GPA last, middle rearranges', () => {
   assert.deepEqual(
     validateNavTabs(['You', 'Papers', 'Today', 'Tasks']),
     ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'],
@@ -18,14 +18,6 @@ test('validateNavTabs: fixed five, Home first pinned, GPA movable like the rest'
     ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa']);
   assert.deepEqual(normalizeNavTabs(['Tasks', 'Timetable']),
     ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa']);
-  // GPA rearranges anywhere after Home (Jim, 22 Dec 2026) and a
-  // saved GPA position survives a reload/save round trip.
-  assert.deepEqual(
-    validateNavTabs(['Today', 'Gpa', 'Papers', 'Timetable', 'Tasks']),
-    ['Today', 'Gpa', 'Papers', 'Timetable', 'Tasks'],
-  );
-  assert.deepEqual(normalizeNavTabs(['Gpa', 'Today', 'Tasks']),
-    ['Today', 'Gpa', 'Tasks', 'Timetable', 'Papers']);
 });
 
 test('validateNavTabs: rejects unknown, over max, non-array, empty', () => {
@@ -41,12 +33,7 @@ test('validateNavTabs: rejects unknown, over max, non-array, empty', () => {
 
 test('navDefaults: validate + slot/secondary mapping', () => {
   assert.deepEqual(validateNavDefaults({ tasks: 'plans' }),
-    { home: 'home', tasks: 'plans', papers: 'papers', gpa: 'gpa' });
-  // GPA/Target default is changeable like the other pairs, and
-  // old saved defaults without it resolve to GPA.
-  assert.deepEqual(validateNavDefaults({ gpa: 'target' }),
-    { home: 'home', tasks: 'tasks', papers: 'papers', gpa: 'target' });
-  assert.equal(validateNavDefaults({ gpa: 'attendance' }), null);
+    { home: 'home', tasks: 'plans', papers: 'papers' });
   assert.equal(validateNavDefaults({ home: 'nope' }), null);
   assert.equal(slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'notes' }), 'plans');
   assert.equal(slotDestination('Papers', { home: 'timer', tasks: 'tasks', papers: 'notes' }), 'notes');
@@ -62,7 +49,7 @@ test('navDefaults: validate + slot/secondary mapping', () => {
 });
 
 test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 2026)', () => {
-  const defaults = { home: 'home', tasks: 'tasks', papers: 'papers', gpa: 'gpa' } as const;
+  const defaults = { home: 'home', tasks: 'tasks', papers: 'papers' } as const;
   // On Plans the Tasks slot becomes Plans; circle offers Tasks.
   assert.equal(slotDestination('Tasks', defaults, 'plans'), 'plans');
   assert.equal(secondaryForDestination('plans').destination, 'tasks');
@@ -84,15 +71,11 @@ test('pair swap: slot shows current page, circle shows the other (Jim, 20 Dec 20
     slotDestination('Tasks', { home: 'home', tasks: 'plans', papers: 'papers' }, 'gpa'),
     'plans',
   );
-  // GPA/Target pair (Jim, 22 Dec 2026): slot shows the current
-  // pair page, circle swaps GPA <-> Target only, and away from
-  // the pair the slot falls back to the chosen default.
+  // GPA is the pinned last slot (Jim, 22 Dec 2026): slot shows
+  // the current pair page, circle swaps GPA <-> Target only.
   assert.equal(slotDestination('Gpa', defaults, 'gpa'), 'gpa');
   assert.equal(slotDestination('Gpa', defaults, 'target'), 'target');
   assert.equal(slotDestination('Gpa', defaults, 'home'), 'gpa');
-  const targetDefault = { ...defaults, gpa: 'target' } as const;
-  assert.equal(slotDestination('Gpa', targetDefault, 'home'), 'target');
-  assert.equal(slotDestination('Gpa', targetDefault, 'gpa'), 'gpa');
   assert.equal(destinationForTab('Gpa'), 'gpa');
   assert.equal(secondaryForDestination('gpa').destination, 'target');
   assert.equal(secondaryForDestination('target').destination, 'gpa');
@@ -184,7 +167,7 @@ test('preferences: validate theme/mode/navTabs, drop unknown, reject invalid kno
   assert.equal(validatePreferences({ theme: 'neon' }), null);
   assert.equal(validatePreferences({ mode: 'auto' }), null);
   assert.deepEqual(validatePreferences({ navTabs: ['Today'], navDefaults: { tasks: 'plans' } })?.navDefaults,
-    { home: 'home', tasks: 'plans', papers: 'papers', gpa: 'gpa' });
+    { home: 'home', tasks: 'plans', papers: 'papers' });
   assert.equal(validatePreferences({ navDefaults: { papers: 'x' } }), null);
   assert.equal(validatePreferences('x'), null);
   assert.deepEqual(parseStoredPreferences('{bad json'), {});
@@ -301,12 +284,9 @@ test('reverse circular: dark out, light shrinks in; toggle default out, back in'
   assert.equal(toggleSpreadDirection('tasks', 'plans'), 'out');
   assert.equal(toggleSpreadDirection('plans', 'tasks'), 'in');
   // Student-chosen default flips the pair direction.
-  const plansDefault = { home: 'home', tasks: 'plans', papers: 'papers', gpa: 'gpa' } as const;
+  const plansDefault = { home: 'home', tasks: 'plans', papers: 'papers' } as const;
   assert.equal(toggleSpreadDirection('plans', 'tasks', plansDefault), 'out');
   assert.equal(toggleSpreadDirection('tasks', 'plans', plansDefault), 'in');
-  const targetDefault = { home: 'home', tasks: 'tasks', papers: 'papers', gpa: 'target' } as const;
-  assert.equal(toggleSpreadDirection('target', 'gpa', targetDefault), 'out');
-  assert.equal(toggleSpreadDirection('gpa', 'target', targetDefault), 'in');
   // Unpaired toggles keep spreading out.
   assert.equal(toggleSpreadDirection('attendance', 'gpa'), 'out');
   assert.equal(toggleSpreadDirection('calendar', 'timer'), 'out');
@@ -473,7 +453,7 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
 });
 
-test('old Explore saved lists migrate to GPA slot, chosen order kept', () => {
+test('old Explore saved lists migrate to GPA slot, middle order kept', () => {
   assert.deepEqual(
     validateNavTabs(['Today', 'Papers', 'Tasks', 'Timetable', 'Explore']),
     ['Today', 'Papers', 'Tasks', 'Timetable', 'Gpa'],
@@ -482,20 +462,6 @@ test('old Explore saved lists migrate to GPA slot, chosen order kept', () => {
     parseStoredPreferences('{"navTabs":["Today","Tasks","Timetable","Papers","Explore"]}').navTabs,
     ['Today', 'Tasks', 'Timetable', 'Papers', 'Gpa'],
   );
-});
-
-test('navbar customizer: no subtitles, default toggle on title line, title/icon follow default', () => {
-  const sheet = readFileSync(new URL('../src/web/components/nav/TabBarCustomizerSheet.tsx', import.meta.url), 'utf8');
-  // Subtitles removed (Jim, 22 Dec 2026).
-  assert.doesNotMatch(sheet, /detail/);
-  assert.doesNotMatch(sheet, /First, fixed|Last, fixed/);
-  // Only Home pinned; GPA gets a drag grip like Calendar/Papers/Tasks.
-  assert.match(sheet, /const pinned = name === 'Today';/);
-  assert.match(sheet, /if \(j <= 0 \|\| j >= cur\.length\) return cur;/);
-  // GPA/Target default toggle exists; title + icon follow chosen.
-  assert.match(sheet, /key: 'gpa', options: \[\s*\{ value: 'gpa', label: 'GPA', icon: 'exam' \},\s*\{ value: 'target', label: 'Target', icon: 'target' \}/);
-  assert.match(sheet, /const title = chosen\?\.label \?\? label;/);
-  assert.match(sheet, /const titleIcon = chosen\?\.icon \?\? icon;/);
 });
 
 test('grid menu: starred pin above More features, nested list lists all, star toggles, preference validates', () => {

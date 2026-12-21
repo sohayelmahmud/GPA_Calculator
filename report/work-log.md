@@ -1,17 +1,5 @@
 # Work log — everything
 
-## 22 Dec 2026 — Rollback to main + navbar editor only (branch `studenthub`, not deployed)
-
-- Jim: toggle/animation were good in `main`; the pair-toggle, transition-ghost/toast and lag fixes after the navbar editor broke the wider system. Rolled the `studenthub` tree back to `main` (`083bd57`) and re-applied only the navbar editor popup change below — GPA movable, subtitles removed, default toggle on the title line with title/icon following the chosen default incl. GPA/Target. Main's animation/toggle/history code is otherwise untouched.
-- Tests 319/319, build pass (pre-existing chunk-size warning). Shell cache v56 so phones that took the rolled-back builds pick up the restored shell.
-
-## 22 Dec 2026 — Navbar customizer: GPA movable, no subtitles, default toggle on title line (branch `studenthub`, not deployed)
-
-- Jim (mock approved): GPA was pinned last only because Explore was; now GPA rearranges like Calendar/Papers/Tasks (Home stays first fixed), subtitles removed, each pair's default toggle sits on the same line as the title, and switching the toggle changes the row title + icon. GPA/Target default is changeable like the other pairs.
-- Logic: `NavDefaults` gains `gpa: 'gpa' | 'target'` (old saved defaults without it resolve to GPA; invalid value rejected). `normalizeNavTabs` keeps the saved order of the four movable tabs — old lists with Explore/GPA last stay exactly as they were until the student drags — and appends any missing tab in default order. Slot away from the pair shows the chosen GPA/Target default; toggle spread direction flips with it (Target default: Target -> GPA out, GPA -> Target in). Pair history levels unchanged (GPA base, Target above).
-- Customizer: single-line rows, drag grip on every row except Home, segmented default toggle right of the title, title/icon follow the chosen default (Home/Timer, Papers/Notes, Tasks/Plans, GPA/Target). Drag step adjusted to the shorter rows.
-- Tests: nav-tabs movable-GPA round trip, GPA/Target default validate/slot/spread, customizer shape guard (no subtitles, only Home pinned, title/icon follow). Shell cache v52 -> v53.
-
 ## 22 Dec 2026 — What's New 1.1.0 (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: update the What's New page to 1.1.0. Checked history: 1.0.0 landed 15 Dec (Calendar strip, old Study/Personal tasks, CR tools, paper bookmarks), so 1.1.0 covers everything since — Tasks redesign with Personal constant + own lists/tags + long-press tab menu, cancelled/online/classes-off, Target GPA, Attendance, Study Plans, floating navbar with pair toggles, GPA 5th slot + Home grid menu with starred features, reverse circular dark/light, solid pickers, offline shell refresh. Resources/Timer not claimed (coming soon).
