@@ -53,16 +53,21 @@ export default function ManageTagsPanel({ tags, showPriority = false, onCreate, 
   };
 
   const colorButton = (which: 'new' | 'edit', color: string, pick: (c: string) => void) => (
-    <>
+    // The wrapper is the popover anchor (Jim, 22 Dec 2026): the old
+    // popover used right-full against the whole input row (the row
+    // was the relative parent), so the 3x3 grid landed left of the
+    // row — outside the settings drawer, circles clipped at its
+    // edge. Anchored to the colour button itself, on the left
+    // side of the circle (Jim's placement), the grid stays inside
+    // the drawer — the button sits at the drawer's right edge and
+    // the 124px grid fits the drawer width.
+    <div className="relative shrink-0">
       <button type="button" aria-label="Tag colour" aria-expanded={colorPopup === which}
         onClick={() => setColorPopup(colorPopup === which ? null : which)}
         className={`h-9 w-9 shrink-0 rounded-full ring-2 ring-[#e1e4df] ring-offset-2 ${isColorlessTag(color) ? 'tag-dot-colorless' : ''}`}
         style={{ ...(isColorlessTag(color) ? {} : { backgroundColor: color }), minHeight: 0, minWidth: 0 }} />
-      {/* Left of the colour button, all colours at once in a
-          3x3 grid — no slider, nothing truncated at the screen
-          top (Jim, 20 Dec 2026). */}
       {colorPopup === which && (
-        <div className="picker-overlay absolute right-full top-1/2 z-20 mr-2 grid -translate-y-1/2 grid-cols-3 gap-1.5 rounded-2xl border border-[#e1e4df] p-2 shadow-xl">
+        <div className="picker-overlay absolute right-full top-1/2 z-20 mr-2 grid w-[124px] -translate-y-1/2 grid-cols-3 gap-1.5 rounded-2xl border border-[#e1e4df] p-2 shadow-xl">
           {PALETTE.map((c) => (
             <button key={c} type="button"
               onClick={() => { pick(c); setColorPopup(null); }}
@@ -72,7 +77,7 @@ export default function ManageTagsPanel({ tags, showPriority = false, onCreate, 
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 
   return (
