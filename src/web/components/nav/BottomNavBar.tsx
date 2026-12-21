@@ -13,6 +13,7 @@ import {
   slotDestination,
   pairLevelFor,
   pairToggleMode,
+  toggleSpreadDirection,
   type PairToggleMode,
   type NavDestination,
 } from '@shared/secondaryNav';
@@ -105,7 +106,9 @@ export default function BottomNavBar({
   };
 
   // Toggle circle page change spreads circularly from the button,
-  // same transition as the dark toggle (Jim, 20 Dec 2026).
+  // same transition as the dark toggle (Jim, 20 Dec 2026):
+  // default -> toggle page spreads out, toggle -> default page
+  // shrinks in reverse to the button (Jim, 22 Dec 2026).
   // Coming-soon toasts stay instant; flushSync makes the new page
   // render inside the view transition snapshot.
   const goSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -114,6 +117,7 @@ export default function BottomNavBar({
     circularSpread(
       () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
+      toggleSpreadDirection(current, secondary.destination, navDefaults),
     );
   };
 

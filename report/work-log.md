@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 22 Dec 2026 — Reverse circular: light/toggle-back shrinks in (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim: dark spreads out as now, but turning light on should be the reverse — the dark shrinks back in, not light spreading out. Same for the toggle button: default page -> toggle page spreads out from the toggle button, toggle page -> default page shrinks in reverse to the toggle button.
+- Fix: `circularSpread(update, origin, direction)` in `src/web/lib/theme.ts`. 'out' (unchanged): new snapshot on top, clip circle 0 -> full from the button. 'in': `vt-shrink` class swaps view-transition z-indexes so the OLD snapshot sits on top and its clip circle animates full -> 0 into the button, revealing the new page/mode underneath; class removed when the transition finishes. `spreadMode`: dark = out, light = in (grid menu + Settings toggle both go through it). Toggle circle: new `toggleSpreadDirection(current, destination, navDefaults)` in `src/shared/secondaryNav.ts` — pair swap to the student's default page = in, to the toggle page = out (chosen default flips it); unpaired toggles (Attendance -> GPA, Calendar/Settings) keep spreading out. Reduced-motion / no View Transition / no origin still apply instantly.
+- Tests: nav-tabs reverse-circular guard (dark out / light in wiring, vt-shrink CSS z-swap, direction for GPA/Tasks pairs, flipped default, unpaired out). Tests 318/318, build pass (pre-existing chunk warning). Shell cache v48 -> v49.
+
 ## 22 Dec 2026 — Grid menu: no star in main menu, auto width (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim (screenshot): no need to show the star in the main grid menu — just show what was starred inside More features; reduce the panel width, do not fix it, it adjusts by the longest name.

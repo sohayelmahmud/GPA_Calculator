@@ -157,3 +157,27 @@ export function destinationForTab(tab: string | null): NavDestination {
     default: return 'home';
   }
 }
+
+/**
+ * Toggle-circle animation direction (Jim, 22 Dec 2026): default
+ * page -> toggle page spreads out from the toggle button; toggle
+ * page -> default page shrinks in reverse back to the button.
+ * Only pair swaps reverse; unpaired toggles (Attendance -> GPA,
+ * Calendar/Settings -> Home pair) keep spreading out.
+ */
+export function toggleSpreadDirection(
+  current: NavDestination,
+  destination: NavDestination,
+  defaults?: Partial<NavDefaults> | null,
+): 'out' | 'in' {
+  const d = resolveNavDefaults(defaults);
+  const pairDefault: Partial<Record<NavDestination, NavDestination>> = {
+    home: d.home, timer: d.home,
+    tasks: d.tasks, plans: d.tasks,
+    papers: d.papers, notes: d.papers,
+    gpa: 'gpa', target: 'gpa',
+  };
+  const def = pairDefault[current];
+  if (!def || pairDefault[destination] !== def) return 'out';
+  return destination === def ? 'in' : 'out';
+}

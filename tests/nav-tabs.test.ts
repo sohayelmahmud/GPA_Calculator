@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { Hono } from 'hono';
 import { normalizeNavTabs, validateNavDefaults, validateNavTabs } from '../src/shared/navTabs.ts';
-import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination } from '../src/shared/secondaryNav.ts';
+import { destinationForTab, pairLevelFor, pairToggleMode, secondaryForDestination, slotDestination, toggleSpreadDirection } from '../src/shared/secondaryNav.ts';
 import { validatePreferences, parseStoredPreferences, resolvePlanSettings, validatePlanSettings } from '../src/shared/preferences.ts';
 import { gridMenuSections, toggleGridFavourite, validateGridFavourites } from '../src/shared/gridMenu.ts';
 import { academicRoutes } from '../src/worker/routes/academic.ts';
@@ -255,6 +255,33 @@ test('toggle circle page change reuses dark circular spread, reduced-motion fall
   assert.match(theme, /spreadMode[\s\S]*circularSpread/);
   assert.match(nav, /circularSpread\(\s*\(\) => flushSync/);
   assert.match(nav, /onClick=\{goSecondary\}/);
+});
+
+test('reverse circular: dark out, light shrinks in; toggle default out, back in', () => {
+  const theme = readFileSync(new URL('../src/web/lib/theme.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+  const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
+  // Dark spreads out, light = dark shrinking in (old snapshot on
+  // top, clipped radius -> 0 into the button).
+  assert.match(theme, /mode === 'dark' \? 'out' : 'in'/);
+  assert.match(theme, /direction === 'in'[\s\S]*::view-transition-old\(root\)/);
+  assert.match(theme, /vt-shrink/);
+  assert.match(css, /html\.vt-shrink::view-transition-old\(root\) \{ z-index: 2; \}/);
+  assert.match(css, /html\.vt-shrink::view-transition-new\(root\) \{ z-index: 1; \}/);
+  assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination, navDefaults\)/);
+  // Default -> toggle page out, toggle -> default page in.
+  assert.equal(toggleSpreadDirection('gpa', 'target'), 'out');
+  assert.equal(toggleSpreadDirection('target', 'gpa'), 'in');
+  assert.equal(toggleSpreadDirection('tasks', 'plans'), 'out');
+  assert.equal(toggleSpreadDirection('plans', 'tasks'), 'in');
+  // Student-chosen default flips the pair direction.
+  const plansDefault = { home: 'home', tasks: 'plans', papers: 'papers' } as const;
+  assert.equal(toggleSpreadDirection('plans', 'tasks', plansDefault), 'out');
+  assert.equal(toggleSpreadDirection('tasks', 'plans', plansDefault), 'in');
+  // Unpaired toggles keep spreading out.
+  assert.equal(toggleSpreadDirection('attendance', 'gpa'), 'out');
+  assert.equal(toggleSpreadDirection('calendar', 'timer'), 'out');
+  assert.equal(toggleSpreadDirection('settings', 'home'), 'out');
 });
 
 test('target icon: exact target-dart SVG, used by GPA toggle', () => {
