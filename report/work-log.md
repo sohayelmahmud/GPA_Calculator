@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 22 Dec 2026 — Tag colour picker clipped outside settings drawer (branch `studenthub`, not deployed)
+
+- Jim screenshot: in Task settings -> Manage tags -> New, the colour circles were clipped at the drawer's left edge with huge overlap over the Tag name input. Placement per Jim: picker just left side of the colour circle button, contained.
+- Cause: the popover used `right-full`, but the relative parent was the whole input row, so the 3x3 grid landed left of the row — outside the drawer (drawer `overflow-y-auto` clips it there).
+- Fix: colour button wrapped in its own `relative shrink-0` anchor; popover `right-full top-1/2 -translate-y-1/2` from that wrapper, fixed 124px 3x3 grid, so it opens left of the circle and stays inside the drawer. Shared `ManageTagsPanel`, so Plan settings gets the same fix. `picker-overlay` background unchanged (solid every theme/mode).
+- Tests: guard in `tests/picker-opaque.test.ts` (wrapper anchor + left-side placement). Tests 313/313, build pass (pre-existing chunk warning). Shell cache v43 -> v44. Screenshot harness (built CSS, 390px): Glass/Classic light+dark, grid contained left of circle.
+
 ## 21 Dec 2026 — Personal constant: custom default removed (branch `studenthub`, not deployed)
 
 - Jim (video): custom default kept bugging — Personal was not becoming default again for a bit. Decision: Personal always constant, no delete/rename/reorder/make-default for Personal; its long-press menu shows only Reorder (reorders the other lists). Default list option removed from Task settings entirely.

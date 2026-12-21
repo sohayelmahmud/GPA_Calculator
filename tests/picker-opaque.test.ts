@@ -104,3 +104,15 @@ test('picker danger row keeps whole-row red, menu sizes unchanged', () => {
   assert.ok(source.includes('text-sm font-semibold text-red-600 active:bg-red-50'));
   assert.ok(source.includes('<Icon name="trash" className="h-4 w-4" />'));
 });
+
+test('tag colour picker anchors to its button, never outside the drawer', () => {
+  // Jim screenshot 22 Dec 2026: colour circles clipped at the left
+  // edge of the Task settings drawer, huge overlap over the input.
+  // Cause: the popover used right-full, but the relative parent was
+  // the whole input row, so the grid landed left of the row —
+  // outside the drawer. It must anchor to a relative wrapper around
+  // the colour button and open on the left side of the circle (Jim's placement).
+  const source = readFileSync(new URL('../src/web/components/tasks/ManageTagsPanel.tsx', import.meta.url), 'utf8');
+  assert.match(source, /<div className="relative shrink-0">\s*<button type="button" aria-label="Tag colour"/);
+  assert.match(source, /picker-overlay absolute right-full top-1\/2 z-20 mr-2 grid w-\[124px\] -translate-y-1\/2 grid-cols-3/);
+});
