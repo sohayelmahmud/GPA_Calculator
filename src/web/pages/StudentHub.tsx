@@ -8,7 +8,6 @@ import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
-import type { NavDefaults } from '@shared/navTabs';
 import type { PairToggleMode } from '@shared/secondaryNav';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
@@ -45,9 +44,6 @@ import {
   fetchHiddenCourseCodes,
   fetchPreferences,
   updatePreferences,
-  hasPendingNavTabsSync,
-  setPendingNavTabsSync,
-  loadStudentHubTabsOwner,
   loadOnboardingSeen, loadOnboardingOwner, saveOnboardingSeen, syncOnboardingSeen,
   loadActiveSemesterId, saveActiveSemesterId, syncActiveSemesterId,
   hasPendingPreferenceSync,
@@ -61,9 +57,6 @@ import {
   loadAcademicProfile,
   loadStudentHubSchedule,
   loadLastStudentHubTab,
-  loadStudentHubTabs,
-  loadNavDefaults,
-  saveNavDefaults,
   migrateLegacyDroppedCourseCodes,
   resetRoutineOverrides,
   saveDroppedCourseCodes,
@@ -71,7 +64,6 @@ import {
   saveAcademicProfileLocally,
   saveRoutineOverride,
   saveLastStudentHubTab,
-  saveStudentHubTabs,
   setPendingAcademicProfileSync,
   setPendingDroppedCourseSync,
   setStoredFlag,
@@ -148,8 +140,6 @@ export default function StudentHub({
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
     () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
   );
-  const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
-  const [navDefaults, setNavDefaults] = useState<NavDefaults>(loadNavDefaults);
   useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
   // GPA is the pinned last navbar slot but a route page: a stale
   // 'Gpa' tab state (refresh/deep link) lands on /gpa, not blank.
@@ -357,12 +347,11 @@ export default function StudentHub({
     if (paperTrapRef.current) window.history.back();
     else setOpenPaper(null);
   };
-  const [navigationError, setNavigationError] = useState('');
   const [onboardingSyncReady, setOnboardingSyncReady] = useState(false);
   const [clock, setClock] = useState(() => new Date());
   const droppedCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
   const hiddenCourseSyncRef = useRef<Promise<void>>(Promise.resolve());
-  const navTabsSyncRef = useRef<Promise<void>>(Promise.resolve());
+  const preferencesSyncRef = useRef<Promise<void>>(Promise.resolve());
   // Session owner right now, for owner-binding the removed-courses
   // sync chain below (M18).
   const userIdRef = useRef<string | null>(user?.id ?? null);
@@ -752,10 +741,6 @@ export default function StudentHub({
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    // Fixed five slots: every main tab always exists; You opens from the profile avatar.
-  }, [activeTab, navigationTabs]);
-
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
     const ownerId = user?.id ?? null;
     const request = droppedCourseSyncRef.current.then(async () => {
@@ -1143,29 +1128,15 @@ export default function StudentHub({
     }
   };
 
-  // Customization follows the account (navbar tabs, theme, mode in
-  // one preferences row): local cache renders instantly
+  // Customization follows the account (theme, mode in one
+  // preferences row): local cache renders instantly
   // (guest/offline), the DB copy wins on sign-in, pending flags
-  // retry an offline change when connection returns.
-  const syncNavTabs = (tabs: StudentHubTab[], ownerId: string, defaults: NavDefaults = loadNavDefaults()) => {
-    const request = navTabsSyncRef.current.then(async () => {
-      if (userIdRef.current !== ownerId) return;
-      const saved = await updatePreferences({ navTabs: tabs as never, navDefaults: defaults });
-      if (JSON.stringify(loadStudentHubTabs()) === JSON.stringify(tabs)
-        && JSON.stringify(loadNavDefaults()) === JSON.stringify(defaults)) {
-        if (saved.navTabs) { saveStudentHubTabs(saved.navTabs, ownerId); setNavigationTabs(saved.navTabs); }
-        if (saved.navDefaults) { saveNavDefaults(saved.navDefaults); setNavDefaults(saved.navDefaults); }
-        setPendingNavTabsSync(ownerId, false);
-      }
-    });
-    navTabsSyncRef.current = request.catch(() => undefined);
-    return request;
-  };
-
+  // retry an offline change when connection returns. Navbar
+  // order/defaults are fixed in code — never synced.
   const syncTheme = (ownerId: string) => {
     const theme = loadTheme();
     const mode = loadMode();
-    const request = navTabsSyncRef.current.then(async () => {
+    const request = preferencesSyncRef.current.then(async () => {
       if (userIdRef.current !== ownerId) return;
       await updatePreferences({ theme, mode });
       if (loadTheme() === theme && loadMode() === mode) {
@@ -1173,7 +1144,7 @@ export default function StudentHub({
         setPendingThemeSync(ownerId, false);
       }
     });
-    navTabsSyncRef.current = request.catch(() => undefined);
+    preferencesSyncRef.current = request.catch(() => undefined);
     return request;
   };
 
@@ -1200,11 +1171,8 @@ export default function StudentHub({
     setOnboardingSyncReady(false);
     const sync = async () => {
       try {
-        await navTabsSyncRef.current;
+        await preferencesSyncRef.current;
         if (cancelled || userIdRef.current !== ownerId) return;
-        if (hasPendingNavTabsSync(ownerId)) {
-          await syncNavTabs(loadStudentHubTabs(), ownerId);
-        }
         if (hasPendingThemeSync(ownerId)) {
           await syncTheme(ownerId);
         }
@@ -1214,43 +1182,17 @@ export default function StudentHub({
         if (hasPendingPreferenceSync(ownerId, 'activeSemesterId')) {
           await syncActiveSemesterId(ownerId, loadActiveSemesterId(ownerId));
         }
-        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)) return;
-        const localAtStart = loadStudentHubTabs();
+        if (hasPendingThemeSync(ownerId)) return;
         const themeAtStart = loadTheme();
         const modeAtStart = loadMode();
         const onboardingAtStart = loadOnboardingSeen();
         const semesterAtStart = loadActiveSemesterId(ownerId);
         const prefs = await fetchPreferences();
         if (cancelled || userIdRef.current !== ownerId) return;
-        if (hasPendingNavTabsSync(ownerId) || hasPendingThemeSync(ownerId)
+        if (hasPendingThemeSync(ownerId)
           || hasPendingPreferenceSync(ownerId, 'onboardingSeen')
           || hasPendingPreferenceSync(ownerId, 'activeSemesterId')) return;
-        if (JSON.stringify(loadStudentHubTabs()) !== JSON.stringify(localAtStart)) return;
         if (loadTheme() !== themeAtStart || loadMode() !== modeAtStart) return;
-        const serverTabs = prefs?.navTabs ?? null;
-        if (prefs?.navDefaults) {
-          saveNavDefaults(prefs.navDefaults);
-          setNavDefaults(prefs.navDefaults);
-        }
-        if (serverTabs) {
-          saveStudentHubTabs(serverTabs, ownerId);
-          setNavigationTabs(serverTabs);
-          if (!prefs?.navDefaults) {
-            setPendingNavTabsSync(ownerId, true);
-            await syncNavTabs(serverTabs, ownerId, loadNavDefaults());
-          }
-        } else if (loadStudentHubTabsOwner() === null || loadStudentHubTabsOwner() === ownerId) {
-          // First save for this account: migrate the local choice up.
-          setPendingNavTabsSync(ownerId, true);
-          await syncNavTabs(localAtStart, ownerId);
-        } else {
-          // Local cache belongs to another account on this device and
-          // this account has none saved: start from the default set.
-          const defaults = saveStudentHubTabs(['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa'], ownerId);
-          setNavigationTabs(defaults);
-          setPendingNavTabsSync(ownerId, true);
-          await syncNavTabs(defaults, ownerId);
-        }
         if (cancelled || userIdRef.current !== ownerId) return;
         if (prefs?.theme || prefs?.mode) {
           if (prefs.theme) saveTheme(prefs.theme, { silent: true });
@@ -1308,26 +1250,6 @@ export default function StudentHub({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
-
-  const updateNavigationTabs = (tabs: StudentHubTab[], defaults: NavDefaults = navDefaults) => {
-    try {
-      const savedTabs = saveStudentHubTabs(tabs, user?.id ?? null);
-      const savedDefaults = saveNavDefaults(defaults);
-      setNavigationTabs(savedTabs);
-      setNavDefaults(savedDefaults);
-      setNavigationError('');
-      if (!savedTabs.includes(activeTab) && activeTab !== 'You' && activeTab !== 'Plans') { navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } }); setActiveTab('Today'); }
-      if (user) {
-        setPendingNavTabsSync(user.id, true);
-        void syncNavTabs(savedTabs, user.id, savedDefaults).catch(() => {
-          setNavigationError('Tabs are saved on this device and will sync when you are back online.');
-        });
-      }
-    } catch (error) {
-      console.error('Unable to save customized navigation tabs:', error);
-      setNavigationError('Could not save your tab preferences on this device.');
-    }
-  };
 
   const refreshScheduleAfterRoutineChange = async () => {
     if (!currentProgram || !currentSemester) {
@@ -1603,10 +1525,6 @@ export default function StudentHub({
           onHideCourse={(courseCode) => changeHiddenCourse(courseCode, true)}
           onUnhideCourse={(courseCode) => changeHiddenCourse(courseCode, false)}
           onAddCourse={() => { selectTab('Timetable'); setOpenAddSignal((n) => n + 1); }}
-          navigationTabs={navigationTabs}
-          navDefaults={navDefaults}
-          navigationError={navigationError}
-          onNavigationTabsChange={updateNavigationTabs}
           programOptions={
             hasConfiguredAvailability
               ? [...new Set([...availablePrograms, academicProfile.program].filter(Boolean))]
@@ -1669,8 +1587,6 @@ export default function StudentHub({
       {!isYouSubpage && (
         <BottomNavBar
           activeTab={activeTab}
-          visibleTabs={navigationTabs}
-          navDefaults={navDefaults}
           onTabSelect={selectTab}
         />
       )}

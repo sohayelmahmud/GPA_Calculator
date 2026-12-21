@@ -6,12 +6,10 @@ import {
   NULL_SECTION_SELECTION,
   type RoutineSectionChoice,
   type StudentHubSchedule,
-  type StudentHubTab,
 } from '@/types/studentHub';
 import { Card, Icon, titleCaseName, type IconName } from '../shared';
 import SettingsMenu, { type SettingsPage } from '../settings/SettingsMenu';
 import { settingsFromSearch } from '@shared/backNavigation';
-import TabBarCustomizerSheet from '../nav/TabBarCustomizerSheet';
 import TeacherInfoPage from './TeacherInfoPage';
 import { CrDeadlinesPage, CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
@@ -66,10 +64,6 @@ export default function YouTab({
   onHideCourse,
   onUnhideCourse,
   onAddCourse,
-  navigationTabs,
-  navDefaults,
-  navigationError,
-  onNavigationTabsChange,
   programOptions,
   semesterOptions,
   sectionChoices,
@@ -122,10 +116,6 @@ export default function YouTab({
   onHideCourse?: (courseCode: string) => void;
   onUnhideCourse?: (courseCode: string) => void;
   onAddCourse?: () => void;
-  navigationTabs: StudentHubTab[];
-  navDefaults?: import('@shared/navTabs').NavDefaults;
-  navigationError: string;
-  onNavigationTabsChange: (tabs: StudentHubTab[], defaults: import('@shared/navTabs').NavDefaults) => void;
   programOptions: string[];
   semesterOptions: number[];
   sectionChoices: RoutineSectionChoice[];
@@ -147,7 +137,6 @@ export default function YouTab({
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
-  const [tabCustomizerOpen, setTabCustomizerOpen] = useState(false);
   const [crMessage, setCrMessage] = useState('');
   const [crApplying, setCrApplying] = useState(false);
   const [crApplyError, setCrApplyError] = useState('');
@@ -706,21 +695,6 @@ export default function YouTab({
                   : 'No courses yet'}
           </span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => setTabCustomizerOpen(true)}
-          className="col-span-2 flex items-center gap-3 rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#f5f1e7] text-[#7f5d22]">
-            <Icon name="compass" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-[#172235]">Edit navbar</span>
-            <span className="mt-0.5 block text-xs text-[#667085]">Rearrange tabs, choose default pages</span>
-          </span>
-          <span aria-hidden="true" className="shrink-0 text-[#98a2b3]">›</span>
-        </button>
       </div>
 
       {shouldShowPhoneInstallCard && (
@@ -750,19 +724,6 @@ export default function YouTab({
         </div>
       )}
 
-      {navigationError && (
-        <p role="alert" className="mt-3 rounded-md bg-red-50 px-3 py-2 text-xs text-red-800">
-          {navigationError}
-        </p>
-      )}
-      {tabCustomizerOpen && (
-        <TabBarCustomizerSheet
-          visibleTabs={navigationTabs}
-          navDefaults={navDefaults}
-          onSave={onNavigationTabsChange}
-          onClose={() => setTabCustomizerOpen(false)}
-        />
-      )}
     </>
   );
 }

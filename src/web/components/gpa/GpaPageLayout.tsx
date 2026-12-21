@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
-import { loadLastStudentHubTab, loadNavDefaults, loadStudentHubTabs } from '@/lib/studentHubApi';
+import { loadLastStudentHubTab } from '@/lib/studentHubApi';
 import { BackButton } from '@/components/shared';
 
 export default function GpaPageLayout({ children, title = 'GPA & Marks Calculator', backTab }: { children: ReactNode; title?: string; backTab?: StudentHubTab }) {
@@ -26,7 +26,7 @@ export default function GpaPageLayout({ children, title = 'GPA & Marks Calculato
         </header>
         <main className="gpa-calculator px-4 pb-32 pt-5 sm:px-6">{children}</main>
       </div>
-      <StudentHubNavigation activeTab={null} visibleTabs={loadStudentHubTabs()} navDefaults={loadNavDefaults()} onTabSelect={selectTab} />
+      <StudentHubNavigation activeTab={null} onTabSelect={selectTab} />
     </div>
   );
 }

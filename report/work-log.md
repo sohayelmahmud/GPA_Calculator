@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 22 Dec 2026 — Fixed navbar, editor removed (studenthub, not deployed)
+
+- Jim: fixed navbar serial Home / Calendar / Tasks / Papers / GPA. No edit, no default choice, no rearrange; remove the Edit navbar card too.
+- Removed: Edit navbar card + TabBarCustomizerSheet popup (file deleted), navbar order/default state and sync in StudentHub, local tab/default caches and nav-tabs API client, `navTabs`/`navDefaults` preference read/write/validation, legacy user_nav_tabs migration, and the `/api/user/nav-tabs` endpoint. Stale saved keys are ignored on read and dropped on the next preferences write; a patch of only stale keys writes nothing.
+- Kept exactly: pair toggle swaps (slot shows current page, circle the other), fixed defaults Home/Tasks/Papers/GPA, pair history levels, reverse circular spread/shrink, slider, navbar glass values. Shell cache v52 -> v53.
+
 ## 22 Dec 2026 — What's New 1.1.0 (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: update the What's New page to 1.1.0. Checked history: 1.0.0 landed 15 Dec (Calendar strip, old Study/Personal tasks, CR tools, paper bookmarks), so 1.1.0 covers everything since — Tasks redesign with Personal constant + own lists/tags + long-press tab menu, cancelled/online/classes-off, Target GPA, Attendance, Study Plans, floating navbar with pair toggles, GPA 5th slot + Home grid menu with starred features, reverse circular dark/light, solid pickers, offline shell refresh. Resources/Timer not claimed (coming soon).

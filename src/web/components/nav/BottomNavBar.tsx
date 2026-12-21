@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../shared';
 import { circularSpread } from '@/lib/theme';
 import type { StudentHubTab } from '@/types/studentHub';
-import { normalizeNavTabs, type NavDefaults } from '@shared/navTabs';
+import { FIXED_NAV_TABS } from '@shared/navTabs';
 import {
   destinationForPath,
   destinationForTab,
@@ -19,19 +19,16 @@ import {
 } from '@shared/secondaryNav';
 
 // Floating pill + separate round toggle button (Jim, 20 Dec 2026).
-// Five fixed slots; a pair slot shows the current page of its pair
-// (the student's default when away from the pair) and the circle
-// shows the opposite destination — tapping it swaps both.
+// Fixed navbar Home / Calendar / Tasks / Papers / GPA (Jim,
+// 22 Dec 2026: no edit, no rearrange, no chosen defaults); a pair
+// slot shows the current page of its pair (its fixed default when
+// away from the pair) and the circle shows the opposite
+// destination — tapping it swaps both.
 export default function BottomNavBar({
   activeTab,
-  visibleTabs,
-  navDefaults,
   onTabSelect,
 }: {
   activeTab: StudentHubTab | null;
-  visibleTabs?: StudentHubTab[];
-  navDefaults?: NavDefaults;
-  userName?: string | null;
   onTabSelect: (tab: StudentHubTab, pairMode?: PairToggleMode) => void;
 }) {
   const location = useLocation();
@@ -47,15 +44,15 @@ export default function BottomNavBar({
 
   const current: NavDestination =
     destinationForPath(location.pathname) ?? destinationForTab(activeTab);
-  const secondary = secondaryForDestination(current, navDefaults);
-  const order = normalizeNavTabs(visibleTabs ?? []);
+  const secondary = secondaryForDestination(current);
+  const order = FIXED_NAV_TABS;
 
   // Selected-tab slider (Jim, 20 Dec 2026): the capsule from the
   // first floating-pill commit, re-added on its own — it slides
   // between slots instead of jumping. Pages with no slot (GPA,
   // Target, Settings…) fade it out in place.
   const selectedIndex = order.findIndex(
-    (tab) => slotDestination(tab, navDefaults, current) === current,
+    (tab) => slotDestination(tab, current) === current,
   );
   const [sliderIndex, setSliderIndex] = useState(selectedIndex < 0 ? 0 : selectedIndex);
   useEffect(() => {
@@ -117,7 +114,7 @@ export default function BottomNavBar({
     circularSpread(
       () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
-      toggleSpreadDirection(current, secondary.destination, navDefaults),
+      toggleSpreadDirection(current, secondary.destination),
     );
   };
 
@@ -143,7 +140,7 @@ export default function BottomNavBar({
             }}
           />
           {order.map((tab) => {
-            const destination = slotDestination(tab, navDefaults, current);
+            const destination = slotDestination(tab, current);
             const meta = destinationMeta(destination);
             const selected = current === destination;
             return (
