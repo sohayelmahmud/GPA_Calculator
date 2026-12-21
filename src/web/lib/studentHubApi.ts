@@ -11,8 +11,6 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
-import { normalizeNavTabs, resolveNavDefaults, validateNavDefaults, validateNavTabs, type NavDefaults } from '@shared/navTabs';
-export type { NavDefaults } from '@shared/navTabs';
 import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
 import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
 export type { GridFeature } from '@shared/gridMenu';
@@ -29,42 +27,11 @@ const HIDDEN_COURSES_KEY = 'studenthub_hidden_courses_v1';
 const SCHEDULE_CACHE_KEY = 'studenthub_schedule_v1';
 const USER_ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_user_v1';
 const USER_ACADEMIC_PROFILE_SYNC_KEY = 'studenthub_academic_profile_pending_sync_v1';
-const TAB_BAR_STORAGE_KEY = 'studenthub_tab_bar_tabs_v1';
-const TAB_BAR_OWNER_KEY = 'studenthub_tab_bar_owner_v1';
-const TAB_BAR_PENDING_SYNC_KEY = 'studenthub_tab_bar_pending_sync_v1';
 const LAST_TAB_STORAGE_KEY = 'studenthub_last_tab_v1';
 const ONBOARDING_SEEN_KEY = 'studenthub_onboarding_seen_v1';
 const ONBOARDING_OWNER_KEY = 'studenthub_onboarding_owner_v1';
 const PREF_PENDING_SYNC_KEY = 'studenthub_preferences_pending_sync_v1';
 export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
-const DEFAULT_TAB_BAR: StudentHubTab[] = ['Today', 'Timetable', 'Tasks', 'Papers', 'Gpa'];
-const NAV_DEFAULTS_KEY = 'studenthub_nav_defaults_v1';
-
-export function loadStudentHubTabs(): StudentHubTab[] {
-  try {
-    const raw = localStorage.getItem(TAB_BAR_STORAGE_KEY);
-    if (!raw) return DEFAULT_TAB_BAR;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return DEFAULT_TAB_BAR;
-    return normalizeNavTabs(parsed.filter(isStudentHubTab)) as StudentHubTab[];
-  } catch (error) {
-    console.error('Unable to load customized navigation tabs:', error);
-    return DEFAULT_TAB_BAR;
-  }
-}
-
-export function loadNavDefaults(): NavDefaults {
-  try {
-    const raw = localStorage.getItem(NAV_DEFAULTS_KEY);
-    return resolveNavDefaults(raw ? validateNavDefaults(JSON.parse(raw)) : null);
-  } catch { return resolveNavDefaults(null); }
-}
-
-export function saveNavDefaults(defaults: NavDefaults): NavDefaults {
-  const resolved = resolveNavDefaults(defaults);
-  try { localStorage.setItem(NAV_DEFAULTS_KEY, JSON.stringify(resolved)); } catch { /* storage unavailable */ }
-  return resolved;
-}
 
 export function loadLastStudentHubTab(): StudentHubTab | null {
   try {
@@ -83,55 +50,6 @@ export function saveLastStudentHubTab(tab: StudentHubTab): void {
   }
 }
 
-export function saveStudentHubTabs(tabs: StudentHubTab[], ownerId?: string | null): StudentHubTab[] {
-  const normalized = normalizeNavTabs(tabs.filter(isStudentHubTab)) as StudentHubTab[];
-  localStorage.setItem(TAB_BAR_STORAGE_KEY, JSON.stringify(normalized));
-  if (ownerId !== undefined) {
-    if (ownerId) localStorage.setItem(TAB_BAR_OWNER_KEY, ownerId);
-    else localStorage.removeItem(TAB_BAR_OWNER_KEY);
-  }
-  return normalized;
-}
-
-/** Whose customization the local tab cache holds (null = guest/none). */
-export function loadStudentHubTabsOwner(): string | null {
-  try { return localStorage.getItem(TAB_BAR_OWNER_KEY); } catch { return null; }
-}
-
-export function hasPendingNavTabsSync(userId: string): boolean {
-  try { return localStorage.getItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`) === 'true'; } catch { return false; }
-}
-
-export function setPendingNavTabsSync(userId: string, pending: boolean): void {
-  try {
-    if (pending) localStorage.setItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`, 'true');
-    else localStorage.removeItem(`${TAB_BAR_PENDING_SYNC_KEY}:${userId}`);
-  } catch { /* storage unavailable; next sign-in fetch reconciles */ }
-}
-
-/** Account tabs, or null when the student never saved any. */
-export async function fetchNavTabs(): Promise<StudentHubTab[] | null> {
-  const response = await fetch('/api/user/nav-tabs', { credentials: 'include' });
-  const result = await parseJsonResponse<{ tabs?: unknown }>(response, 'Unable to load tab preferences');
-  if (result.tabs === null || result.tabs === undefined) return null;
-  const tabs = validateNavTabs(result.tabs);
-  if (!tabs) throw new Error('The tab preference response is invalid.');
-  return tabs as StudentHubTab[];
-}
-
-export async function updateNavTabs(tabs: StudentHubTab[]): Promise<StudentHubTab[]> {
-  const response = await fetch('/api/user/nav-tabs', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tabs }),
-  });
-  const result = await parseJsonResponse<{ tabs?: unknown }>(response, 'Unable to save tab preferences');
-  const saved = validateNavTabs(result.tabs);
-  if (!saved) throw new Error('The tab preference response is invalid.');
-  return saved as StudentHubTab[];
-}
-
 /** Account customization, or null when never saved. */
 export async function fetchPreferences(): Promise<UserPreferences | null> {
   const response = await fetch('/api/user/preferences', { credentials: 'include' });
@@ -142,7 +60,7 @@ export async function fetchPreferences(): Promise<UserPreferences | null> {
   return prefs;
 }
 
-/** Merge a patch (theme/mode/navTabs) into account customization. */
+/** Merge a patch (theme/mode/…) into account customization. */
 export async function updatePreferences(patch: UserPreferences): Promise<UserPreferences> {
   const response = await fetch('/api/user/preferences', {
     method: 'PUT',
@@ -158,7 +76,7 @@ export async function updatePreferences(patch: UserPreferences): Promise<UserPre
 
 
 // --- Onboarding + active GPA semester local cache ---
-// Same pattern as tabs/theme: local renders instantly (guest stays
+// Same pattern as theme: local renders instantly (guest stays
 // local-only), account copy in user_preferences wins on sign-in,
 // per-user pending flag retries an offline change on reconnect.
 export function loadOnboardingSeen(): boolean {

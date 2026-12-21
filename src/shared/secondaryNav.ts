@@ -4,8 +4,6 @@
 // GPA -> Target GPA -> GPA only, never a third page (Jim,
 // 21 Dec 2026; Attendance lives in the Home grid menu). Unbuilt pages are
 // coming-soon toasts, never dead taps.
-import { resolveNavDefaults, type NavDefaults } from './navTabs.ts';
-
 export type NavDestination =
   | 'home' | 'timer' | 'calendar' | 'tasks' | 'plans'
   | 'papers' | 'notes' | 'gpa' | 'target' | 'attendance' | 'you' | 'settings';
@@ -52,33 +50,26 @@ const SLOT_PAIRS: Record<string, [NavDestination, NavDestination]> = {
  * Main slot destination: the pair slot shows the page the student
  * is currently on, and the toggle circle shows the other page —
  * tapping the circle swaps both (Jim, 20 Dec 2026). Away from the
- * pair, the slot falls back to the student's default choice.
- * GPA is the pinned last slot (Jim, 22 Dec 2026): on Target GPA
- * the slot shows Target and the circle offers GPA, and back.
+ * pair, the slot shows its fixed default (Home / Tasks / Papers /
+ * GPA; Jim, 22 Dec 2026 — no chosen defaults).
  */
 export function slotDestination(
   tab: string,
-  defaults?: Partial<NavDefaults> | null,
   current?: NavDestination | null,
 ): NavDestination {
   const pair = SLOT_PAIRS[tab];
   if (pair && current && pair.includes(current)) return current;
-  const d = resolveNavDefaults(defaults);
   switch (tab) {
-    case 'Today': return d.home;
-    case 'Tasks': return d.tasks;
-    case 'Papers': return d.papers;
+    case 'Today': return 'home';
+    case 'Tasks': return 'tasks';
+    case 'Papers': return 'papers';
     case 'Timetable': return 'calendar';
     case 'Gpa': return 'gpa';
     default: return 'you';
   }
 }
 
-export function secondaryForDestination(
-  current: NavDestination,
-  defaults?: Partial<NavDefaults> | null,
-): SecondaryNav {
-  const d = resolveNavDefaults(defaults);
+export function secondaryForDestination(current: NavDestination): SecondaryNav {
   switch (current) {
     case 'home': return destinationMeta('timer');
     case 'timer': return destinationMeta('home');
@@ -91,11 +82,11 @@ export function secondaryForDestination(
     // Attendance is outside the cycle; from there the circle
     // returns to GPA.
     case 'attendance': return destinationMeta('gpa');
-    // Unpaired pages: Calendar toggles to the Home pair opposite,
-    // Settings/You return to the Home default.
-    case 'calendar': return destinationMeta(d.home === 'home' ? 'timer' : 'home');
-    case 'settings': return destinationMeta(d.home);
-    case 'you': return destinationMeta(d.home);
+    // Unpaired pages: Calendar toggles to Timer, Settings/You
+    // return to Home (the fixed Home default).
+    case 'calendar': return destinationMeta('timer');
+    case 'settings': return destinationMeta('home');
+    case 'you': return destinationMeta('home');
   }
 }
 
@@ -168,13 +159,11 @@ export function destinationForTab(tab: string | null): NavDestination {
 export function toggleSpreadDirection(
   current: NavDestination,
   destination: NavDestination,
-  defaults?: Partial<NavDefaults> | null,
 ): 'out' | 'in' {
-  const d = resolveNavDefaults(defaults);
   const pairDefault: Partial<Record<NavDestination, NavDestination>> = {
-    home: d.home, timer: d.home,
-    tasks: d.tasks, plans: d.tasks,
-    papers: d.papers, notes: d.papers,
+    home: 'home', timer: 'home',
+    tasks: 'tasks', plans: 'tasks',
+    papers: 'papers', notes: 'papers',
     gpa: 'gpa', target: 'gpa',
   };
   const def = pairDefault[current];

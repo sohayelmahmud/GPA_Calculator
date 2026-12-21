@@ -4,7 +4,6 @@ import { DEFAULT_GRADE_SCALE } from '../../shared/types.ts';
 import { validateGuestSyncPayload } from '../../shared/guestSyncValidation.ts';
 import type { AppContext } from '../types.ts';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
-import { validateNavTabs } from '../../shared/navTabs.ts';
 import { parseStoredPreferences, validatePreferences, type UserPreferences } from '../../shared/preferences.ts';
 
 export const academicRoutes = new Hono<AppContext>();
@@ -93,11 +92,11 @@ academicRoutes.put('/api/user/hidden-courses', async (c) => {
     return c.json({ courseCodes });
 });
 
-// Customization (navbar tabs, theme, mode, future keys) lives in
-// ONE row per user: user_preferences.prefs_json. New preferences add
-// a JSON key, not a new table. Table created at runtime, no manual
-// migration. The short-lived user_nav_tabs table is read as a
-// fallback and migrated into prefs on first read, never written.
+// Customization (theme, mode, future keys) lives in ONE row per
+// user: user_preferences.prefs_json. New preferences add a JSON
+// key, not a new table. Table created at runtime, no manual
+// migration. Navbar order/defaults are fixed in code (22 Dec
+// 2026) — stale saved keys are ignored, never read or written.
 async function ensurePreferencesTable(db: D1Database): Promise<void> {
     await db.prepare(
         `CREATE TABLE IF NOT EXISTS user_preferences (
@@ -121,20 +120,9 @@ async function readPreferences(db: D1Database, userId: string): Promise<UserPref
     const row = await db.prepare(
         'SELECT prefs_json FROM user_preferences WHERE user_id = ?',
     ).bind(userId).first<{ prefs_json: string }>();
-    if (row) return parseStoredPreferences(row.prefs_json);
-    // Legacy fallback: tabs saved before preferences existed.
-    try {
-        const legacy = await db.prepare(
-            'SELECT tabs_json FROM user_nav_tabs WHERE user_id = ?',
-        ).bind(userId).first<{ tabs_json: string }>();
-        const tabs = legacy ? validateNavTabs(JSON.parse(legacy.tabs_json)) : null;
-        if (tabs) {
-            const prefs: UserPreferences = { navTabs: tabs };
-            await writePreferences(db, userId, prefs);
-            return prefs;
-        }
-    } catch { /* legacy table absent or unreadable: no prefs yet */ }
-    return null;
+    // Stale navbar order/default keys inside prefs_json are
+    // dropped by parseStoredPreferences and never written back.
+    return row ? parseStoredPreferences(row.prefs_json) : null;
 }
 
 /** Merge a validated patch into stored prefs, preserving other keys. */
@@ -159,22 +147,6 @@ academicRoutes.put('/api/user/preferences', async (c) => {
     }
     const preferences = await mergePreferences(c.env.gpa_db, user.id, patch);
     return c.json({ preferences });
-});
-
-// Kept for compatibility: navbar tabs are the navTabs preference.
-academicRoutes.get('/api/user/nav-tabs', async (c) => {
-    const user = c.get('user');
-    const prefs = await readPreferences(c.env.gpa_db, user.id);
-    return c.json({ tabs: prefs?.navTabs ?? null });
-});
-
-academicRoutes.put('/api/user/nav-tabs', async (c) => {
-    const user = c.get('user');
-    const body = await c.req.json().catch(() => null) as { tabs?: unknown } | null;
-    const tabs = validateNavTabs(body?.tabs);
-    if (!tabs) return c.json({ error: 'Invalid tab list' }, 400);
-    await mergePreferences(c.env.gpa_db, user.id, { navTabs: tabs });
-    return c.json({ tabs });
 });
 
 academicRoutes.get('/api/user/removed-courses', async (c) => {
