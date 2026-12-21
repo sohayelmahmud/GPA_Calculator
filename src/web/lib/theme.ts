@@ -69,7 +69,11 @@ let circularSpreadSeq = 0;
 // spread starts.
 let circularClipAnimation: Animation | null = null;
 export function circularSpread(
-  update: () => void,
+  // May return a promise: the new snapshot is captured only
+  // after it settles (history-pop toggle renders on popstate,
+  // after the callback returns — waiting keeps that render
+  // before the animation instead of janking it mid-spread).
+  update: () => void | Promise<void>,
   origin?: { x: number; y: number },
   direction: CircularDirection = 'out',
   // Mode of the TOP snapshot (new page spreading out, old page
@@ -79,14 +83,21 @@ export function circularSpread(
   // through inside the circle (Jim, 22 Dec 2026).
   topMode: AppMode = loadMode(),
 ) {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => { ready: Promise<void>; finished: Promise<void> } };
   const reducedMotion = typeof window !== 'undefined'
     && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!doc.startViewTransition || !origin || reducedMotion) { update(); return; }
+  if (!doc.startViewTransition || !origin || reducedMotion) { void update(); return; }
   circularClipAnimation?.cancel();
   circularClipAnimation = null;
   // Shrink puts the OLD snapshot on top (CSS .vt-shrink swaps the
   // z-indexes) and clips it down to the button.
+  // vt-running drops glass backdrop blur for the transition
+  // only (CSS): every card blurring 24px made snapshot capture
+  // and the clip frames jank on phone (Jim, 22 Dec 2026:
+  // Plans/Tasks toggle laggy; profiled 83ms frame gaps with
+  // blur, 17ms without). Cards sit on the flat page gradient,
+  // so unblurred they look the same; navbar keeps its blur.
+  document.documentElement.classList.add('vt-running');
   document.documentElement.classList.toggle('vt-shrink', direction === 'in');
   document.documentElement.classList.toggle('vt-top-dark', topMode === 'dark');
   document.documentElement.classList.toggle('vt-top-light', topMode === 'light');
@@ -97,7 +108,7 @@ export function circularSpread(
   const mine = ++circularSpreadSeq;
   const cleanup = () => {
     if (mine !== circularSpreadSeq) return;
-    document.documentElement.classList.remove('vt-shrink', 'vt-top-dark', 'vt-top-light');
+    document.documentElement.classList.remove('vt-running', 'vt-shrink', 'vt-top-dark', 'vt-top-light');
     // Transition finished = snapshot pseudo-elements are gone, so
     // cancelling the held final clip cannot blast; it only stops
     // the retained fill leaking into the next transition.

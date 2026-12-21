@@ -605,9 +605,10 @@ export default function StudentHub({
   const visibleSlotIdsKey = visibleSlotIds.join(',');
   // Server/cached tasks with still-queued offline mutations applied,
   // so what the student did offline is what they see after a reload.
+  const appliedTasksJsonRef = useRef('');
   const applyTasksData = (data: Awaited<ReturnType<typeof fetchStudentHubTasks>>) => {
     const queue = user ? loadTaskQueue(user.id) : [];
-    setTasks(applyQueuedOps(data.tasks, queue, (op) => {
+    const nextTasks = applyQueuedOps(data.tasks, queue, (op) => {
       const body = op.body;
       const tags = Array.isArray(body.tags) ? body.tags as StudentHubTask['tags'] : [];
       return {
@@ -628,8 +629,16 @@ export default function StudentHub({
         createdBy: user?.id ?? '',
         done: op.done,
       } satisfies StudentHubTask;
-    }));
-    setTaskTags(data.tags);
+    });
+    // Entering Tasks refetches for tag sync; when nothing
+    // changed, skip the state writes so the whole shell does
+    // not re-render mid-toggle-transition (Jim, 22 Dec 2026).
+    const json = JSON.stringify([nextTasks, data.tags]);
+    if (json !== appliedTasksJsonRef.current) {
+      appliedTasksJsonRef.current = json;
+      setTasks(nextTasks);
+      setTaskTags(data.tags);
+    }
     if (data.isAdmin) setIsAdmin(true);
     if (data.crSections?.length) setCrSections(data.crSections);
     if (data.isOwner) setIsOwner(true);

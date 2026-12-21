@@ -272,7 +272,7 @@ test('toggle circle page change reuses dark circular spread, reduced-motion fall
   assert.match(theme, /export function circularSpread/);
   assert.match(theme, /prefers-reduced-motion: reduce/);
   assert.match(theme, /spreadMode[\s\S]*circularSpread/);
-  assert.match(nav, /circularSpread\(\s*\(\) => flushSync/);
+  assert.match(nav, /circularSpread\([\s\S]*?\(\) => flushSync\(\(\) => go\(secondary\.destination, true, pairMode\)\)/);
   assert.match(nav, /onClick=\{goSecondary\}/);
 });
 
@@ -296,6 +296,18 @@ test('reverse circular: dark out, light shrinks in; toggle default out, back in'
   // cancelled on finish and before a new spread starts.
   assert.match(theme, /circularClipAnimation = document\.documentElement\.animate\(/);
   assert.match(theme, /circularClipAnimation\?\.cancel\(\)/);
+  // Lag fix (Jim, 22 Dec 2026: Plans/Tasks toggle laggy):
+  // glass backdrop blur drops for the transition only
+  // (vt-running, navbar keeps its blur), colour transitions
+  // pause, and a history-pop toggle renders before the new
+  // snapshot is captured instead of mid-animation.
+  const api = readFileSync(new URL('../src/web/lib/studentHubApi.ts', import.meta.url), 'utf8');
+  assert.match(theme, /classList\.add\('vt-running'\)/);
+  assert.match(theme, /classList\.remove\('vt-running', 'vt-shrink'/);
+  assert.match(css, /html\.vt-running :not\(\.app-bottom-nav\) \{[\s\S]*?backdrop-filter: none !important;/);
+  assert.match(nav, /pairMode === 'pop'[\s\S]*?requestAnimationFrame\(\(\) => requestAnimationFrame\(resolve\)\)/);
+  assert.match(api, /preferencesCache/);
+  assert.match(api, /Date\.now\(\) - preferencesCache\.at < 30_000/);
   assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination, navDefaults\)/);
   // Default -> toggle page out, toggle -> default page in.
   assert.equal(toggleSpreadDirection('gpa', 'target'), 'out');

@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 22 Dec 2026 — Plans/Tasks toggle lag fixed (branch `studenthub`, not deployed)
+
+- Jim: Plans and Tasks page toggle is now laggy. Compared main (083bd57) vs studenthub (f1ce4ff): only two commits apart; the transition additions were the opaque top-snapshot gradient, vt-fab named snapshot, and extra html class toggles — on top of glass backdrop blur(24px) saturate(160%) on every card, which profiled as the frame killer (headless Chromium, 4x CPU throttle, 30 glass cards: 50-83ms frame gaps, half the frames over 32ms; 17ms gaps with blur dropped for the transition). Also: history-pop toggle rendered on popstate mid-animation, and every mount refetched (Plans schedule/tasks/exams, Tasks preferences, entering-Tasks refresh) re-rendering during the 550ms spread.
+- Fix: `vt-running` class for the transition only drops backdrop blur (navbar pill keeps its blur; cards sit on the flat page gradient so they look the same) and pauses colour transitions; pop toggle waits two frames inside the view-transition update so the pair page renders before snapshot capture; preferences cached 30s + in-flight dedupe (updatePreferences refreshes the cache, own changes never stale); Plans course/exam/tag choices refetch at most once a minute when cached choices exist; entering-Tasks refresh skips state writes when tasks/tags are unchanged. No behaviour, layout, colour, or history changes.
+- Verified: profile harness out/in both directions 17ms max frame gap after fix; tests 320/320, build pass (pre-existing chunk warning). Shell cache v54 -> v55.
+
 ## 22 Dec 2026 — Pair history flips with default, transition ghost/FAB, toast, Target label (branch `studenthub`, not deployed)
 
 - Jim (video): with Target chosen as the GPA-pair default, toggling from Target landed on Home/Tasks instead of GPA; same class for Plans default. Cause: pair history was hard-coded GPA/Tasks base, Target/Plans upper — a default Target opened from the navbar carried pairLevel 1 with the previous page below it, so toggle "down" popped history. Also from the video: circular-transition ghost fragments (old titles/cards overlapping, red Tasks + on Target GPA), Timer coming-soon toast persisting across navigation, navbar label "Target GPA" squeezed.

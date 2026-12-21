@@ -132,14 +132,37 @@ export async function updateNavTabs(tabs: StudentHubTab[]): Promise<StudentHubTa
   return saved as StudentHubTab[];
 }
 
+// Short-lived preferences cache (Jim, 22 Dec 2026: Plans/Tasks
+// toggle laggy): every page mount refetched preferences and
+// re-rendered when the response landed mid-transition. 30s
+// cache + in-flight dedupe; updatePreferences refreshes the
+// cache with the saved copy, so own changes are never stale.
+let preferencesCache: { at: number; prefs: UserPreferences | null } | null = null;
+let preferencesInFlight: Promise<UserPreferences | null> | null = null;
+
 /** Account customization, or null when never saved. */
 export async function fetchPreferences(): Promise<UserPreferences | null> {
-  const response = await fetch('/api/user/preferences', { credentials: 'include' });
-  const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to load preferences');
-  if (result.preferences === null || result.preferences === undefined) return null;
-  const prefs = validatePreferences(result.preferences);
-  if (!prefs) throw new Error('The preference response is invalid.');
-  return prefs;
+  if (preferencesCache && Date.now() - preferencesCache.at < 30_000) {
+    return preferencesCache.prefs ? { ...preferencesCache.prefs } : null;
+  }
+  if (preferencesInFlight) return preferencesInFlight;
+  preferencesInFlight = (async () => {
+    const response = await fetch('/api/user/preferences', { credentials: 'include' });
+    const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to load preferences');
+    if (result.preferences === null || result.preferences === undefined) {
+      preferencesCache = { at: Date.now(), prefs: null };
+      return null;
+    }
+    const prefs = validatePreferences(result.preferences);
+    if (!prefs) throw new Error('The preference response is invalid.');
+    preferencesCache = { at: Date.now(), prefs };
+    return { ...prefs };
+  })();
+  try {
+    return await preferencesInFlight;
+  } finally {
+    preferencesInFlight = null;
+  }
 }
 
 /** Merge a patch (theme/mode/navTabs) into account customization. */
@@ -153,6 +176,7 @@ export async function updatePreferences(patch: UserPreferences): Promise<UserPre
   const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to save preferences');
   const saved = validatePreferences(result.preferences);
   if (!saved) throw new Error('The preference response is invalid.');
+  preferencesCache = { at: Date.now(), prefs: saved };
   return saved;
 }
 

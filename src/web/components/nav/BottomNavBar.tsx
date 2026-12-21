@@ -99,15 +99,15 @@ export default function BottomNavBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
 
-  const go = (destination: NavDestination, viaToggle = false) => {
+  const go = (destination: NavDestination, viaToggle = false, knownPairMode?: PairToggleMode | 'normal') => {
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
     // Clear before navigating so the toast is in neither
     // snapshot of the circular transition.
     clearToast();
-    const pairMode = viaToggle
+    const pairMode = knownPairMode ?? (viaToggle
       ? pairToggleMode(current, destination, routeState.pairLevel, navDefaults, routeState.pairBase)
-      : 'normal';
+      : 'normal');
     if (pairMode === 'pop') {
       // From inside a plan, the pair base is two entries down
       // (plan detail -> All plans -> base).
@@ -140,8 +140,20 @@ export default function BottomNavBar({
   const goSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (secondary.action.kind === 'coming-soon') { go(secondary.destination); return; }
     const rect = event.currentTarget.getBoundingClientRect();
+    const pairMode = pairToggleMode(current, secondary.destination, routeState.pairLevel, navDefaults, routeState.pairBase);
     circularSpread(
-      () => flushSync(() => go(secondary.destination, true)),
+      // A history pop renders on popstate, after this callback
+      // returns: wait two frames so the pair page is rendered
+      // before the new snapshot is captured, instead of the
+      // render janking the shrink mid-animation (Jim, 22 Dec
+      // 2026: Plans/Tasks toggle laggy). Push/replace render
+      // synchronously inside flushSync as before.
+      pairMode === 'pop'
+        ? async () => {
+          go(secondary.destination, true, pairMode);
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        : () => flushSync(() => go(secondary.destination, true, pairMode)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
       toggleSpreadDirection(current, secondary.destination, navDefaults),
     );
