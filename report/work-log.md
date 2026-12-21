@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 22 Dec 2026 — Reverse circular end blast fixed (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim: after shrinking inside, it gives a kind of blast — not as smooth as spreading out. Video frames: shrink completes, then the full dark page/menu ghosts back for a frame.
+- Cause: the clip animation had no fill. The moment it ended, the clip vanished while the old snapshot still existed (teardown lags the animation), so the unclipped dark page flashed full-screen before the transition finished. Spreading out never showed it because its end state is the final page anyway. Proven in headless Chromium screencast frames: dark coverage shrank 98.9% -> 0.8%, then one frame back at 98.9% (the blast), then light.
+- Fix: `fill: 'forwards'` on the circular clip in `circularSpread` — final clip held until the snapshot is torn down, both directions (exact reverse: same 550ms ease-in-out, radius full -> 0). Cleanup also sequence-guarded so a stale transition cannot remove `vt-shrink` during a newer shrink, and a rejected `ready` cleans up too.
+- Verified in motion: same screencast with the fix — dark coverage monotonic down to 0.8%, no blast frame. Tests 318/318, build pass (pre-existing chunk warning). Shell cache v49 -> v50.
+
 ## 22 Dec 2026 — Reverse circular: light/toggle-back shrinks in (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: dark spreads out as now, but turning light on should be the reverse — the dark shrinks back in, not light spreading out. Same for the toggle button: default page -> toggle page spreads out from the toggle button, toggle page -> default page shrinks in reverse to the toggle button.

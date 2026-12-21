@@ -58,6 +58,7 @@ export function setPendingThemeSync(userId: string, pending: boolean) {
 // -> default page). No View Transition support, no origin, or
 // prefers-reduced-motion: apply instantly, no animation.
 export type CircularDirection = 'out' | 'in';
+let circularSpreadSeq = 0;
 export function circularSpread(update: () => void, origin?: { x: number; y: number }, direction: CircularDirection = 'out') {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const reducedMotion = typeof window !== 'undefined'
@@ -67,7 +68,13 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
   // z-indexes) and clips it down to the button.
   if (direction === 'in') document.documentElement.classList.add('vt-shrink');
   const transition = doc.startViewTransition(update);
-  const cleanup = () => document.documentElement.classList.remove('vt-shrink');
+  // Only the latest transition may remove the class: a stale
+  // cleanup landing during a newer shrink would swap the
+  // z-indexes back mid-animation.
+  const mine = ++circularSpreadSeq;
+  const cleanup = () => {
+    if (mine === circularSpreadSeq) document.documentElement.classList.remove('vt-shrink');
+  };
   void transition.finished.then(cleanup).catch(cleanup);
   void transition.ready.then(() => {
     const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
@@ -78,10 +85,17 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
         : { clipPath: [`circle(0px ${at})`, `circle(${radius}px ${at})`] },
       {
         duration: 550, easing: 'ease-in-out',
+        // Hold the final clip until the snapshot is torn down.
+        // Without fill, the shrink's clip vanishes the moment the
+        // animation ends while the old snapshot still exists, so
+        // the full dark page blasts back for a frame before the
+        // transition finishes (Jim, 22 Dec 2026). Spreading out
+        // never showed it: its end state is the final page anyway.
+        fill: 'forwards',
         pseudoElement: direction === 'in' ? '::view-transition-old(root)' : '::view-transition-new(root)',
       },
     );
-  }).catch(() => {});
+  }).catch(cleanup);
 }
 export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
   // Dark spreads out over the light; light is the dark shrinking

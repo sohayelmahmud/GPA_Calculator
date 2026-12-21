@@ -268,6 +268,10 @@ test('reverse circular: dark out, light shrinks in; toggle default out, back in'
   assert.match(theme, /vt-shrink/);
   assert.match(css, /html\.vt-shrink::view-transition-old\(root\) \{ z-index: 2; \}/);
   assert.match(css, /html\.vt-shrink::view-transition-new\(root\) \{ z-index: 1; \}/);
+  // No end blast: final clip held (fill forwards) until snapshot
+  // teardown, and only the latest transition cleans the class up.
+  assert.match(theme, /fill: 'forwards'/);
+  assert.match(theme, /mine === circularSpreadSeq/);
   assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination, navDefaults\)/);
   // Default -> toggle page out, toggle -> default page in.
   assert.equal(toggleSpreadDirection('gpa', 'target'), 'out');
