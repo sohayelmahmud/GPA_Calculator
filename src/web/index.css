@@ -308,46 +308,6 @@ body, section, button, header, nav { transition: background-color .35s ease, col
    shrinking into the button over the new one. */
 html.vt-shrink::view-transition-old(root) { z-index: 2; }
 html.vt-shrink::view-transition-new(root) { z-index: 1; }
-/* Opaque page background behind the TOP snapshot only (new
-   spreading out, old shrinking in), in the top page's mode:
-   glass cards are translucent, so without it the page
-   underneath ghosts through inside the circle as overlapping
-   titles/cards and rectangular fragments (Jim, 22 Dec 2026).
-   The bottom snapshot keeps no background, so outside the
-   circle the other page still shows exactly as before. */
-html.vt-top-light:not(.vt-shrink)::view-transition-new(root),
-html.vt-top-light.vt-shrink::view-transition-old(root) { background: #f3f4f1; }
-html[data-theme="glass"].vt-top-light:not(.vt-shrink)::view-transition-new(root),
-html[data-theme="glass"].vt-top-light.vt-shrink::view-transition-old(root) {
-  background: linear-gradient(160deg, #c7dbfb 0%, #eef1ea 50%, #fadfc2 100%);
-}
-html.vt-top-dark:not(.vt-shrink)::view-transition-new(root),
-html.vt-top-dark.vt-shrink::view-transition-old(root) { background: #10141c; }
-html[data-theme="glass"].vt-top-dark:not(.vt-shrink)::view-transition-new(root),
-html[data-theme="glass"].vt-top-dark.vt-shrink::view-transition-old(root) {
-  background: linear-gradient(160deg, #16233d 0%, #10141c 55%, #2a1e16 100%);
-}
-/* The floating + button is excluded from both snapshots: it
-   leaked onto the other pair page mid-transition (red Tasks +
-   on Target GPA, Jim 22 Dec 2026). It returns when the
-   transition ends; the navbar stays in the root snapshot. */
-.vt-fab { view-transition-name: vt-fab; }
-::view-transition-old(vt-fab), ::view-transition-new(vt-fab) { display: none; }
-/* Transition-only performance (Jim, 22 Dec 2026: Plans/Tasks
-   toggle laggy): glass backdrop blur on every card is the
-   frame killer during snapshot capture + clip animation
-   (profiled 83ms gaps with blur, 17ms without, 4x CPU
-   throttle). Cards sit on the flat page gradient, so dropping
-   blur for the 550ms spread looks the same; the navbar pill
-   keeps its blur (small area, over real content). Colour
-   transitions also pause so the live page is not repainting
-   under the snapshots (dark toggle). Both restore on finish. */
-html.vt-running :not(.app-bottom-nav) {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-html.vt-running body, html.vt-running section, html.vt-running button,
-html.vt-running header, html.vt-running nav { transition: none !important; }
 html[data-mode="dark"] [class*="bg-[#eef0ec]"]:not([class*="hover:bg-[#eef0ec]"]) { background-color: rgba(255,255,255,.08) !important; }
 html[data-mode="dark"] [class*="bg-emerald-100"]:not([class*="hover:bg-emerald-100"]) { background-color: rgba(16,185,129,.22) !important; color: #6ee7b7 !important; }
 html[data-mode="dark"] [class*="bg-blue-100"]:not([class*="hover:bg-blue-100"]) { background-color: rgba(59,130,246,.25) !important; color: #93c5fd !important; }

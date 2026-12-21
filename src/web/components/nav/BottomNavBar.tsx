@@ -11,7 +11,6 @@ import {
   destinationMeta,
   secondaryForDestination,
   slotDestination,
-  pairDefaultFor,
   pairLevelFor,
   pairToggleMode,
   toggleSpreadDirection,
@@ -45,15 +44,6 @@ export default function BottomNavBar({
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(''), 1800);
   };
-  const clearToast = () => {
-    window.clearTimeout(toastTimer.current);
-    setToast('');
-  };
-  // A coming-soon toast belongs to the page it was tapped on:
-  // any navigation (navbar tap, toggle, phone back) clears it
-  // instead of carrying it onto the next page (Jim, 22 Dec
-  // 2026: "Timer — coming soon" followed him Home -> Tasks).
-  useEffect(() => { clearToast(); }, [location.key, activeTab]);
 
   const current: NavDestination =
     destinationForPath(location.pathname) ?? destinationForTab(activeTab);
@@ -72,45 +62,34 @@ export default function BottomNavBar({
     if (selectedIndex >= 0) setSliderIndex(selectedIndex);
   }, [selectedIndex]);
 
-  // Pair pages hold two fixed history levels, flipped by the
-  // chosen default (Jim, 20 + 22 Dec 2026): the default page
-  // is the base, the other page sits above it. Toggle to the
-  // upper page pushes it, toggle back pops to the default
-  // entry below, so back upper -> default -> the page before
-  // the pair however many times he toggled.
+  // Pair pages hold two fixed history levels (Jim, 20 Dec
+  // 2026): GPA base, Target above it; Tasks base, Plans above
+  // it. Toggle up pushes the upper page, toggle down pops to
+  // the base entry below, so back from Target -> GPA -> the
+  // page before GPA however many times he toggled.
   const routeState = location.state && typeof location.state === 'object'
     ? location.state as Record<string, unknown>
     : {};
-  // Upper route page reached without the default below it
-  // (deep link, Attendance -> GPA when Target is default):
-  // seed the default under it before paint, so back and the
-  // toggle land on the default, never the page before.
+  // Target reached directly (deep link) has no
+  // GPA entry below it: seed one under it before paint, so the
+  // pair always sits GPA (level 3) under Target (level 4).
   useLayoutEffect(() => {
-    const dest = destinationForPath(location.pathname);
-    if (dest !== 'gpa' && dest !== 'target') return;
-    const def = pairDefaultFor(dest, navDefaults);
-    if (!def || dest === def) return;
-    if (routeState.pairLevel === 1 && routeState.pairBase === def) return;
-    const defPath = destinationMeta(def).action;
-    const destPath = destinationMeta(dest).action;
-    if (defPath.kind !== 'route' || destPath.kind !== 'route') return;
-    navigate(defPath.path, { replace: true, state: { activeTab: 'Gpa', pairLevel: 0, pairBase: null } });
-    navigate(destPath.path, { state: { activeTab: 'Gpa', pairLevel: 1, pairBase: def } });
+    if (location.pathname === '/target-gpa' && routeState.pairLevel !== 1) {
+      navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
+      navigate('/target-gpa', { state: { activeTab: 'Gpa', pairLevel: 1 } });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
 
-  const go = (destination: NavDestination, viaToggle = false, knownPairMode?: PairToggleMode | 'normal') => {
+  const go = (destination: NavDestination, viaToggle = false) => {
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
-    // Clear before navigating so the toast is in neither
-    // snapshot of the circular transition.
-    clearToast();
-    const pairMode = knownPairMode ?? (viaToggle
-      ? pairToggleMode(current, destination, routeState.pairLevel, navDefaults, routeState.pairBase)
-      : 'normal');
+    const pairMode = viaToggle
+      ? pairToggleMode(current, destination, routeState.pairLevel)
+      : 'normal';
     if (pairMode === 'pop') {
-      // From inside a plan, the pair base is two entries down
-      // (plan detail -> All plans -> base).
+      // From inside a plan, Tasks is two entries down
+      // (plan -> All plans -> Tasks).
       navigate(typeof routeState.planDetail === 'string' ? -2 : -1);
       return;
     }
@@ -118,12 +97,7 @@ export default function BottomNavBar({
       if (location.pathname !== action.path) {
         navigate(action.path, {
           replace: pairMode === 'replace',
-          state: {
-            activeTab: 'Gpa',
-            pairLevel: pairLevelFor(destination, navDefaults),
-            // Only a toggle push proves the default sits below.
-            pairBase: pairMode === 'push' ? current : null,
-          },
+          state: { activeTab: 'Gpa', pairLevel: pairLevelFor(destination) },
         });
       }
       return;
@@ -140,20 +114,8 @@ export default function BottomNavBar({
   const goSecondary = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (secondary.action.kind === 'coming-soon') { go(secondary.destination); return; }
     const rect = event.currentTarget.getBoundingClientRect();
-    const pairMode = pairToggleMode(current, secondary.destination, routeState.pairLevel, navDefaults, routeState.pairBase);
     circularSpread(
-      // A history pop renders on popstate, after this callback
-      // returns: wait two frames so the pair page is rendered
-      // before the new snapshot is captured, instead of the
-      // render janking the shrink mid-animation (Jim, 22 Dec
-      // 2026: Plans/Tasks toggle laggy). Push/replace render
-      // synchronously inside flushSync as before.
-      pairMode === 'pop'
-        ? async () => {
-          go(secondary.destination, true, pairMode);
-          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        }
-        : () => flushSync(() => go(secondary.destination, true, pairMode)),
+      () => flushSync(() => go(secondary.destination, true)),
       { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
       toggleSpreadDirection(current, secondary.destination, navDefaults),
     );

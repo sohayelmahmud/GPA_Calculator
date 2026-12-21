@@ -25,14 +25,6 @@ import {
   persistPlan, replayPlanQueue, saveCachedPlans,
 } from '@/lib/studyPlans';
 
-// Course/exam/tag choices refetch throttle (Jim, 22 Dec 2026:
-// Plans/Tasks toggle laggy): toggling back into Plans within
-// a minute reuses the cached choices instead of three fetches
-// landing and re-rendering mid-transition. First mount and
-// any mount without cached choices still fetch as before.
-let planChoicesFetchedAt = 0;
-let planChoicesKey = '';
-
 export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const userId = user?.id ?? null;
   const today = pktToday();
@@ -78,18 +70,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     if (cached) setCourses(cached.courses);
     const cachedExams = loadCachedExams(profile.program, profile.semester, profile.section);
     if (cachedExams) setExams(cachedExams);
-    const cachedTasks = loadCachedTasks(profile.program, profile.semester, profile.section, userId ?? '');
-    const personalTags = (data: { tags?: Array<{ id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number }> }) =>
-      (data.tags ?? []).filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
-        .map((t) => ({ id: t.id, title: t.title, color: t.color, group: 'Personal' }));
-    if (cachedTasks) setTaskTags(personalTags(cachedTasks));
     let cancelled = false;
-    const choicesKey = `${profile.program}|${profile.semester}|${profile.section ?? ''}|${userId ?? ''}`;
-    const choicesFresh = planChoicesKey === choicesKey && Date.now() - planChoicesFetchedAt < 60_000;
-    const haveCachedChoices = Boolean(cached && cachedExams && cachedTasks);
-    if (choicesFresh && haveCachedChoices) return () => { cancelled = true; };
-    planChoicesKey = choicesKey;
-    planChoicesFetchedAt = Date.now();
     fetchStudentHubSchedule(profile.program, profile.semester, profile.section)
       .then((fresh) => {
         if (cancelled) return;
@@ -97,6 +78,11 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         cacheStudentHubSchedule(profile.program, profile.semester, profile.section, fresh, userId);
       })
       .catch(() => undefined);
+    const cachedTasks = loadCachedTasks(profile.program, profile.semester, profile.section, userId ?? '');
+    const personalTags = (data: { tags?: Array<{ id: number; scope: string; title: string; color: string; baseTitle?: string | null; deleted?: number }> }) =>
+      (data.tags ?? []).filter((t) => t.scope === 'personal' && !t.deleted && !t.baseTitle)
+        .map((t) => ({ id: t.id, title: t.title, color: t.color, group: 'Personal' }));
+    if (cachedTasks) setTaskTags(personalTags(cachedTasks));
     if (userId) fetchStudentHubTasks(profile.program, profile.semester, profile.section, userId)
       .then((fresh) => { if (!cancelled) setTaskTags(personalTags(fresh)); })
       .catch(() => undefined);
@@ -385,7 +371,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
           2026). All plans only, never inside a plan. */}
       {!draft && !openPlan && (
         <button type="button" aria-label="New study plan" onClick={startCreate}
-          className="vt-fab fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="plus" className="h-7 w-7" />
         </button>

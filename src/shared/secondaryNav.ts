@@ -31,9 +31,7 @@ const META: Record<NavDestination, { icon: string; label: string; action: Second
   papers: { icon: 'book', label: 'Papers', action: { kind: 'tab', tab: 'Papers' } },
   notes: { icon: 'note', label: 'Notes', action: { kind: 'coming-soon', message: 'Notes — coming soon' } },
   gpa: { icon: 'exam', label: 'GPA', action: { kind: 'route', path: '/gpa' } },
-  // Navbar label is just "Target" (Jim, 22 Dec 2026): "Target
-  // GPA" squeezed against the other slot labels at phone width.
-  target: { icon: 'target', label: 'Target', action: { kind: 'route', path: '/target-gpa' } },
+  target: { icon: 'target', label: 'Target GPA', action: { kind: 'route', path: '/target-gpa' } },
   attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'route', path: '/attendance' } },
   you: { icon: 'user', label: 'You', action: { kind: 'tab', tab: 'You' } },
   settings: { icon: 'settings', label: 'Settings', action: { kind: 'tab', tab: 'You' } },
@@ -103,72 +101,40 @@ export function secondaryForDestination(
 }
 
 /**
- * Pair pages hold two fixed history levels, and the levels flip
- * with the student's chosen default (Jim, 20 + 22 Dec 2026):
- * the DEFAULT page is the base level, the other page sits one
- * level above it. Toggling default -> other pushes the upper
- * page; toggling back pops to the default entry already below
- * — so however many times he toggles, back from the upper page
- * lands on the default, then on the page before the pair
- * (never walks every toggle, never skips the default).
- *
- * The upper entry carries pairLevel: 1 plus pairBase: the
- * default destination actually sitting below it. Pop is only
- * safe when pairBase matches: a default page opened straight
- * from the navbar is a base entry, and an upper page reached
- * some other way (deep link, Attendance -> GPA) has no default
- * below it — toggling from either must land on the pair page,
- * never pop to whatever page came before (Jim's video,
- * 22 Dec 2026: Target default, toggle landed Home/Tasks).
- * Those cases replace the entry with the default instead.
- * Normal navbar taps and unpaired toggles keep their usual
- * history behaviour.
+ * Pair pages hold two fixed history levels (Jim, 20 Dec 2026):
+ * GPA is level 3, Target GPA level 4 above the page he came
+ * from; Tasks is the base navbar level, Plans one above it.
+ * Toggling up pushes the upper page, toggling down pops back
+ * to the base entry already below — so however many times he
+ * toggles, back from Target lands on GPA, then on the page
+ * before GPA (never walks every toggle, never skips GPA).
+ * The upper entry carries pairLevel: 1 in history state; an
+ * upper page reached directly (no base below) toggles down by
+ * replacing itself with the base. Normal navbar taps and
+ * unpaired toggles (Attendance -> GPA)
+ * keep their usual history behaviour.
  */
 export type PairToggleMode = 'push' | 'pop' | 'replace' | 'normal';
-
-const PAIR_OF: Partial<Record<NavDestination, [NavDestination, NavDestination]>> = {
-  tasks: ['tasks', 'plans'],
-  plans: ['tasks', 'plans'],
-  gpa: ['gpa', 'target'],
-  target: ['gpa', 'target'],
-};
-
-/** The student's default page of the pair `destination` belongs to. */
-export function pairDefaultFor(
-  destination: NavDestination,
-  defaults?: Partial<NavDefaults> | null,
-): NavDestination | null {
-  const d = resolveNavDefaults(defaults);
-  if (destination === 'tasks' || destination === 'plans') return d.tasks;
-  if (destination === 'gpa' || destination === 'target') return d.gpa;
-  return null;
-}
 
 export function pairToggleMode(
   current: NavDestination,
   destination: NavDestination,
   currentPairLevel?: unknown,
-  defaults?: Partial<NavDefaults> | null,
-  currentPairBase?: unknown,
 ): PairToggleMode {
-  const pair = PAIR_OF[current];
-  if (!pair || !pair.includes(destination) || destination === current) return 'normal';
-  const def = pairDefaultFor(current, defaults);
-  if (current === def) return 'push';
-  // Upper page -> default: pop only when the default entry is
-  // really below this one (pairBase proves it); otherwise
-  // replace, so the toggle always lands on the pair page.
-  return currentPairLevel === 1 && currentPairBase === destination ? 'pop' : 'replace';
+  if ((current === 'gpa' && destination === 'target')
+    || (current === 'tasks' && destination === 'plans')) return 'push';
+  if ((current === 'target' && destination === 'gpa')
+    || (current === 'plans' && destination === 'tasks')) {
+    return currentPairLevel === 1 ? 'pop' : 'replace';
+  }
+  return 'normal';
 }
 
-/** History-state level for a pair destination entry: default 0, other 1. */
-export function pairLevelFor(
-  destination: NavDestination,
-  defaults?: Partial<NavDefaults> | null,
-): 0 | 1 | null {
-  const def = pairDefaultFor(destination, defaults);
-  if (!def) return null;
-  return destination === def ? 0 : 1;
+/** History-state level for a pair destination entry. */
+export function pairLevelFor(destination: NavDestination): 0 | 1 | null {
+  if (destination === 'target' || destination === 'plans') return 1;
+  if (destination === 'gpa' || destination === 'tasks') return 0;
+  return null;
 }
 
 export function destinationForPath(pathname: string): NavDestination | null {

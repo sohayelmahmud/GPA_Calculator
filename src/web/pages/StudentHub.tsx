@@ -9,7 +9,7 @@ import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { NavDefaults } from '@shared/navTabs';
-import { destinationForTab, pairDefaultFor, pairLevelFor, type PairToggleMode } from '@shared/secondaryNav';
+import type { PairToggleMode } from '@shared/secondaryNav';
 import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
 import TasksPage from '@/components/tasks/TasksPage';
 import StudyPlansPage from '@/components/study/StudyPlansPage';
@@ -151,18 +151,10 @@ export default function StudentHub({
   const [navigationTabs, setNavigationTabs] = useState<StudentHubTab[]>(loadStudentHubTabs);
   const [navDefaults, setNavDefaults] = useState<NavDefaults>(loadNavDefaults);
   useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
-  // GPA is a movable navbar slot but a route page: a stale
+  // GPA is the pinned last navbar slot but a route page: a stale
   // 'Gpa' tab state (refresh/deep link) lands on /gpa, not blank.
-  // Level follows the chosen default; BottomNavBar seeds the
-  // default below when GPA is the upper page.
   useEffect(() => {
-    if (activeTab === 'Gpa') {
-      navigate('/gpa', {
-        replace: true,
-        state: { activeTab: 'Gpa', pairLevel: pairLevelFor('gpa', navDefaults), pairBase: null },
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (activeTab === 'Gpa') navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
   }, [activeTab, navigate]);
 
   // Phone back-button rules: Home (Today) is the bottom of the
@@ -215,14 +207,7 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate('/', {
-        state: {
-          activeTab: pendingTab,
-          seeded: true,
-          pairLevel: pairLevelFor(destinationForTab(pendingTab), navDefaults),
-          pairBase: null,
-        },
-      });
+      navigate('/', { state: { activeTab: pendingTab, seeded: true } });
       setActiveTab(pendingTab);
       return;
     }
@@ -247,19 +232,13 @@ export default function StudentHub({
     setActiveTab(tab);
     const idx = (window.history.state as { idx?: number } | null)?.idx
       ?? bottomIdxRef.current ?? 0;
-    // Pair toggle default -> other pushes the upper page one
-    // level above the default (Jim, 20 + 22 Dec 2026, levels
-    // flip with the chosen default); upper -> default with no
-    // default entry below replaces. Toggling back with the
-    // default below is a history pop in BottomNavBar, never
-    // reaches here. From a plan detail, a toggle push replaces
-    // the detail entry instead of stacking above it, so back
-    // from the upper page lands on All plans, not the detail.
-    const mode = pairMode === 'push' && planDetailOpen
-      ? 'replace'
-      : pairMode === 'push' || pairMode === 'replace'
-        ? pairMode
-        : tabHistoryMode(activeTab, tab);
+    // Pair toggle Tasks -> Plans pushes Plans one level above
+    // Tasks (Jim, 20 Dec 2026); Plans -> Tasks with no Tasks
+    // entry below replaces. Toggling down with Tasks below is
+    // a history pop in BottomNavBar, never reaches here.
+    const mode = pairMode === 'push' || pairMode === 'replace'
+      ? pairMode
+      : tabHistoryMode(activeTab, tab);
     if (mode === 'back') {
       const delta = homeTapDelta(idx, bottomIdxRef.current);
       if (delta < 0) navigate(delta);
@@ -285,13 +264,9 @@ export default function StudentHub({
       state: {
         activeTab: tab,
         seeded: true,
-        // Pair level flips with the chosen default: default
-        // page 0, other page 1. pairBase only on a toggle push,
-        // proving the default entry sits below this one.
-        pairLevel: pairLevelFor(destinationForTab(tab), navDefaults),
-        pairBase: pairMode === 'push'
-          ? pairDefaultFor(destinationForTab(tab), navDefaults)
-          : null,
+        // Plans pushed by the toggle is the pair upper level;
+        // Tasks is the base. Other tabs carry no pair level.
+        pairLevel: tab === 'Plans' && pairMode === 'push' ? 1 : tab === 'Tasks' ? 0 : null,
       },
     });
   };
@@ -605,10 +580,9 @@ export default function StudentHub({
   const visibleSlotIdsKey = visibleSlotIds.join(',');
   // Server/cached tasks with still-queued offline mutations applied,
   // so what the student did offline is what they see after a reload.
-  const appliedTasksJsonRef = useRef('');
   const applyTasksData = (data: Awaited<ReturnType<typeof fetchStudentHubTasks>>) => {
     const queue = user ? loadTaskQueue(user.id) : [];
-    const nextTasks = applyQueuedOps(data.tasks, queue, (op) => {
+    setTasks(applyQueuedOps(data.tasks, queue, (op) => {
       const body = op.body;
       const tags = Array.isArray(body.tags) ? body.tags as StudentHubTask['tags'] : [];
       return {
@@ -629,16 +603,8 @@ export default function StudentHub({
         createdBy: user?.id ?? '',
         done: op.done,
       } satisfies StudentHubTask;
-    });
-    // Entering Tasks refetches for tag sync; when nothing
-    // changed, skip the state writes so the whole shell does
-    // not re-render mid-toggle-transition (Jim, 22 Dec 2026).
-    const json = JSON.stringify([nextTasks, data.tags]);
-    if (json !== appliedTasksJsonRef.current) {
-      appliedTasksJsonRef.current = json;
-      setTasks(nextTasks);
-      setTaskTags(data.tags);
-    }
+    }));
+    setTaskTags(data.tags);
     if (data.isAdmin) setIsAdmin(true);
     if (data.crSections?.length) setCrSections(data.crSections);
     if (data.isOwner) setIsOwner(true);

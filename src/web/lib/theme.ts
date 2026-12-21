@@ -68,47 +68,24 @@ let circularSpreadSeq = 0;
 // once the transition finishes, and defensively before a new
 // spread starts.
 let circularClipAnimation: Animation | null = null;
-export function circularSpread(
-  // May return a promise: the new snapshot is captured only
-  // after it settles (history-pop toggle renders on popstate,
-  // after the callback returns — waiting keeps that render
-  // before the animation instead of janking it mid-spread).
-  update: () => void | Promise<void>,
-  origin?: { x: number; y: number },
-  direction: CircularDirection = 'out',
-  // Mode of the TOP snapshot (new page spreading out, old page
-  // shrinking in). Its pseudo-element gets an opaque page
-  // background in that mode (CSS .vt-top-*), so the glass
-  // cards' translucency cannot let the page underneath ghost
-  // through inside the circle (Jim, 22 Dec 2026).
-  topMode: AppMode = loadMode(),
-) {
-  const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => { ready: Promise<void>; finished: Promise<void> } };
+export function circularSpread(update: () => void, origin?: { x: number; y: number }, direction: CircularDirection = 'out') {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const reducedMotion = typeof window !== 'undefined'
     && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!doc.startViewTransition || !origin || reducedMotion) { void update(); return; }
+  if (!doc.startViewTransition || !origin || reducedMotion) { update(); return; }
   circularClipAnimation?.cancel();
   circularClipAnimation = null;
   // Shrink puts the OLD snapshot on top (CSS .vt-shrink swaps the
   // z-indexes) and clips it down to the button.
-  // vt-running drops glass backdrop blur for the transition
-  // only (CSS): every card blurring 24px made snapshot capture
-  // and the clip frames jank on phone (Jim, 22 Dec 2026:
-  // Plans/Tasks toggle laggy; profiled 83ms frame gaps with
-  // blur, 17ms without). Cards sit on the flat page gradient,
-  // so unblurred they look the same; navbar keeps its blur.
-  document.documentElement.classList.add('vt-running');
-  document.documentElement.classList.toggle('vt-shrink', direction === 'in');
-  document.documentElement.classList.toggle('vt-top-dark', topMode === 'dark');
-  document.documentElement.classList.toggle('vt-top-light', topMode === 'light');
+  if (direction === 'in') document.documentElement.classList.add('vt-shrink');
   const transition = doc.startViewTransition(update);
-  // Only the latest transition may remove the classes: a stale
+  // Only the latest transition may remove the class: a stale
   // cleanup landing during a newer shrink would swap the
   // z-indexes back mid-animation.
   const mine = ++circularSpreadSeq;
   const cleanup = () => {
     if (mine !== circularSpreadSeq) return;
-    document.documentElement.classList.remove('vt-running', 'vt-shrink', 'vt-top-dark', 'vt-top-light');
+    document.documentElement.classList.remove('vt-shrink');
     // Transition finished = snapshot pseudo-elements are gone, so
     // cancelling the held final clip cannot blast; it only stops
     // the retained fill leaking into the next transition.
@@ -140,9 +117,8 @@ export function circularSpread(
 }
 export function spreadMode(mode: AppMode, origin?: { x: number; y: number }) {
   // Dark spreads out over the light; light is the dark shrinking
-  // back into the button (Jim, 22 Dec 2026). Either way the top
-  // snapshot is the dark page, so its opaque background is dark.
-  circularSpread(() => saveMode(mode), origin, mode === 'dark' ? 'out' : 'in', 'dark');
+  // back into the button (Jim, 22 Dec 2026).
+  circularSpread(() => saveMode(mode), origin, mode === 'dark' ? 'out' : 'in');
 }
 export function spreadTheme(theme: AppTheme, origin?: { x: number; y: number }) {
   circularSpread(() => saveTheme(theme), origin);
