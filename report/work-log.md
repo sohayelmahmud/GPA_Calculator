@@ -1,5 +1,10 @@
 # Work log — everything
 
+## 22 Dec 2026 — What's New 1.1.0 (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim: update the What's New page to 1.1.0. Checked history: 1.0.0 landed 15 Dec (Calendar strip, old Study/Personal tasks, CR tools, paper bookmarks), so 1.1.0 covers everything since — Tasks redesign with Personal constant + own lists/tags + long-press tab menu, cancelled/online/classes-off, Target GPA, Attendance, Study Plans, floating navbar with pair toggles, GPA 5th slot + Home grid menu with starred features, reverse circular dark/light, solid pickers, offline shell refresh. Resources/Timer not claimed (coming soon).
+- `APP_VERSION` 1.1.0, new entry on top of `WHATS_NEW` in `src/shared/appInfo.ts` (one-line bullets, existing card shape); version pinned in `tests/app-info.test.ts`. Shell cache v51 -> v52.
+
 ## 22 Dec 2026 — Spread-out blank after shrink fixed (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim (video): spreading out now turns the page blank first, then spreads; shrinking inside is okay — the blast fix broke what was already fine. Frames: Tasks -> Plans and GPA -> Target spread over a blank cream page, nav only.
