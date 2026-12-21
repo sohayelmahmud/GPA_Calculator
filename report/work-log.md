@@ -2,6 +2,7 @@
 
 ## 22 Dec 2026
 
+- **Full repository audit (reports only, no code fixes)**: hybrid audit of `studenthub` at `c00fa04` — work-log first, repository map, risky-pattern searches, critical paths, tests/build. Numbered reports `report/01-audit-summary.md` to `report/06-fix-plan.md`. Tests 312/312 on rerun, build pass; dependency audit unverified because registry policy returned 403. Top findings: cross-account cache/sync leakage on shared phones, auth throttle races, session-to-token persistence, offline queue loss, target-GPA/attendance wrong numbers, deadlines hidden by empty slot lists, CR screenshot body-limit failures, and incomplete/schema-dependent account deletion.
 - **Dead report files archived**: `report/README.md` (12 Dec status) -> `report/archive/current-status-12-dec.md`, `report/exam-datesheet-plan.md` -> `report/archive/exam-datesheet-plan.md`. Work-log format from now: one `##` date title per day, commit logs as bullets under it.
 - **Fixed navbar, editor removed (studenthub, not deployed)**
 
