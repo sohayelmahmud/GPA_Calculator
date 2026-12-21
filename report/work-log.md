@@ -1,5 +1,12 @@
 # Work log — everything
 
+## 22 Dec 2026 — Spread-out blank after shrink fixed (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim (video): spreading out now turns the page blank first, then spreads; shrinking inside is okay — the blast fix broke what was already fine. Frames: Tasks -> Plans and GPA -> Target spread over a blank cream page, nav only.
+- Cause: the blast fix's `fill: 'forwards'` clip animation is retained by the browser after its transition ends and re-applies to the next transition's snapshot pseudo-element. After a shrink, the retained `circle(0)` clip on `::view-transition-old(root)` kept the next spread-out's old snapshot fully clipped, so only the growing new circle showed over the blank background.
+- Fix: track the clip animation (`circularClipAnimation` in `src/web/lib/theme.ts`) and cancel it when the transition finishes (snapshot pseudo-elements already gone, so cancelling cannot blast — fill still holds through teardown) and defensively before a new spread starts. Sequence guard unchanged: only the latest transition cleans up.
+- Verified in motion (headless Chromium screencast, actual `theme.ts` bundled, out -> in -> out -> in -> out, frame coverage dark/light/blank): before, every spread-out after a shrink hit 100% blank; after, 0% blank in all five segments, spread-out dark coverage monotonic up over the light page, shrink monotonic down with no blast frame. Guard added in nav-tabs (tracked animation + cancel). Shell cache v50 -> v51.
+
 ## 22 Dec 2026 — Reverse circular end blast fixed (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: after shrinking inside, it gives a kind of blast — not as smooth as spreading out. Video frames: shrink completes, then the full dark page/menu ghosts back for a frame.

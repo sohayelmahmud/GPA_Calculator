@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v50';
+const CACHE_NAME = 'studenthub-shell-v51';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 const APP_SHELL = [
   '/',

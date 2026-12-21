@@ -59,11 +59,22 @@ export function setPendingThemeSync(userId: string, pending: boolean) {
 // prefers-reduced-motion: apply instantly, no animation.
 export type CircularDirection = 'out' | 'in';
 let circularSpreadSeq = 0;
+// The clip animation must not outlive its transition: fill
+// 'forwards' (needed against the shrink end blast) is retained
+// by the browser and re-applies to the NEXT transition's
+// snapshot pseudo-element — after a shrink, the next spread-out
+// kept the old snapshot clipped to circle(0), so the page went
+// blank around the growing circle (Jim, 22 Dec 2026). Cancel it
+// once the transition finishes, and defensively before a new
+// spread starts.
+let circularClipAnimation: Animation | null = null;
 export function circularSpread(update: () => void, origin?: { x: number; y: number }, direction: CircularDirection = 'out') {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
   const reducedMotion = typeof window !== 'undefined'
     && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   if (!doc.startViewTransition || !origin || reducedMotion) { update(); return; }
+  circularClipAnimation?.cancel();
+  circularClipAnimation = null;
   // Shrink puts the OLD snapshot on top (CSS .vt-shrink swaps the
   // z-indexes) and clips it down to the button.
   if (direction === 'in') document.documentElement.classList.add('vt-shrink');
@@ -73,13 +84,19 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
   // z-indexes back mid-animation.
   const mine = ++circularSpreadSeq;
   const cleanup = () => {
-    if (mine === circularSpreadSeq) document.documentElement.classList.remove('vt-shrink');
+    if (mine !== circularSpreadSeq) return;
+    document.documentElement.classList.remove('vt-shrink');
+    // Transition finished = snapshot pseudo-elements are gone, so
+    // cancelling the held final clip cannot blast; it only stops
+    // the retained fill leaking into the next transition.
+    circularClipAnimation?.cancel();
+    circularClipAnimation = null;
   };
   void transition.finished.then(cleanup).catch(cleanup);
   void transition.ready.then(() => {
     const radius = Math.hypot(Math.max(origin.x, innerWidth - origin.x), Math.max(origin.y, innerHeight - origin.y));
     const at = `at ${origin.x}px ${origin.y}px`;
-    document.documentElement.animate(
+    circularClipAnimation = document.documentElement.animate(
       direction === 'in'
         ? { clipPath: [`circle(${radius}px ${at})`, `circle(0px ${at})`] }
         : { clipPath: [`circle(0px ${at})`, `circle(${radius}px ${at})`] },
@@ -89,8 +106,9 @@ export function circularSpread(update: () => void, origin?: { x: number; y: numb
         // Without fill, the shrink's clip vanishes the moment the
         // animation ends while the old snapshot still exists, so
         // the full dark page blasts back for a frame before the
-        // transition finishes (Jim, 22 Dec 2026). Spreading out
-        // never showed it: its end state is the final page anyway.
+        // transition finishes (Jim, 22 Dec 2026). The held clip is
+        // cancelled in cleanup once finished, so it cannot leak
+        // into the next transition either.
         fill: 'forwards',
         pseudoElement: direction === 'in' ? '::view-transition-old(root)' : '::view-transition-new(root)',
       },

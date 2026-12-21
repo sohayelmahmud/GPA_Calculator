@@ -271,7 +271,12 @@ test('reverse circular: dark out, light shrinks in; toggle default out, back in'
   // No end blast: final clip held (fill forwards) until snapshot
   // teardown, and only the latest transition cleans the class up.
   assert.match(theme, /fill: 'forwards'/);
-  assert.match(theme, /mine === circularSpreadSeq/);
+  assert.match(theme, /mine !== circularSpreadSeq/);
+  // Retained fill must not leak into the next transition (blank
+  // spread-out after a shrink): clip animation is tracked and
+  // cancelled on finish and before a new spread starts.
+  assert.match(theme, /circularClipAnimation = document\.documentElement\.animate\(/);
+  assert.match(theme, /circularClipAnimation\?\.cancel\(\)/);
   assert.match(nav, /toggleSpreadDirection\(current, secondary\.destination, navDefaults\)/);
   // Default -> toggle page out, toggle -> default page in.
   assert.equal(toggleSpreadDirection('gpa', 'target'), 'out');
