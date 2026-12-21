@@ -17,7 +17,10 @@ import {
 // list panel (his video: back arrow + "More features" header,
 // then Attendance / Resources / Focus Timer as rows with the
 // star at the right — starring there pins the feature into the
-// main menu middle, above More features);
+// main menu middle, above More features; the main-menu rows
+// show no star, stars live only inside More features). Panel
+// width is auto — it adjusts to the longest row name, capped
+// to the phone width, never fixed;
 // Settings last section. Favourites remember on the account
 // (guest: this device only).
 const FEATURE_META: Record<GridFeature, { label: string; icon: IconName }> = {
@@ -122,15 +125,16 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
 
   const sections = gridMenuSections(favourites);
   const row = 'picker-option flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] font-medium';
-  const featureRow = (feature: GridFeature) => {
+  const featureRow = (feature: GridFeature, showStar: boolean) => {
     const meta = FEATURE_META[feature];
     const starred = favourites.includes(feature);
     return (
       <div key={feature} className="flex items-stretch">
         <button type="button" className={`${row} min-w-0 flex-1`} onClick={() => openFeature(feature)}>
           <Icon name={meta.icon} className="h-[22px] w-[22px] shrink-0" />
-          <span className="truncate">{meta.label}</span>
+          <span className="whitespace-nowrap">{meta.label}</span>
         </button>
+        {showStar && (
         <button
           type="button"
           aria-label={starred ? `Unstar ${meta.label}` : `Star ${meta.label}`}
@@ -140,6 +144,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
         >
           <Icon name="star" className={`h-5 w-5 ${starred ? 'fill-current' : ''}`} />
         </button>
+        )}
       </div>
     );
   };
@@ -161,7 +166,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
           />
           <div
             role="menu" aria-label="More features"
-            className="picker-overlay absolute left-0 top-11 z-50 w-[248px] overflow-hidden rounded-2xl border border-[#e7e8e3] py-2 shadow-[0_16px_40px_rgba(31,41,55,0.22)]"
+            className="picker-overlay absolute left-0 top-11 z-50 w-max max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[#e7e8e3] py-2 shadow-[0_16px_40px_rgba(31,41,55,0.22)]"
           >
             {featuresOpen ? (
               <>
@@ -175,7 +180,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                   <span className="text-[13px] font-semibold">More features</span>
                 </button>
                 <div className="mt-1">
-                  {sections.features.map(featureRow)}
+                  {sections.features.map((feature) => featureRow(feature, true))}
                 </div>
               </>
             ) : (
@@ -191,23 +196,23 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 }}
               >
                 <Icon name={mode === 'dark' ? 'sun' : 'moon'} className="h-[22px] w-[22px] shrink-0" />
-                <span>{mode === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+                <span className="whitespace-nowrap">{mode === 'dark' ? 'Light mode' : 'Dark mode'}</span>
               </button>
               <button type="button" className={row} onClick={() => showToast('Notifications — coming soon')}>
                 <Icon name="bell" className="h-[22px] w-[22px] shrink-0" />
-                <span>Notifications</span>
+                <span className="whitespace-nowrap">Notifications</span>
               </button>
             </div>
             {/* Middle section: starred features above More
                 features; More features opens the nested list. */}
             <div className="mt-3">
-              {sections.favourites.map(featureRow)}
+              {sections.favourites.map((feature) => featureRow(feature, false))}
               <button
                 type="button" className={row} aria-haspopup="menu"
                 onClick={() => setFeaturesOpen(true)}
               >
                 <Icon name="more" className="h-[22px] w-[22px] shrink-0 rotate-90" />
-                <span className="flex-1">More features</span>
+                <span className="flex-1 whitespace-nowrap">More features</span>
               </button>
             </div>
             {/* Last section: Settings */}
@@ -220,7 +225,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 }}
               >
                 <Icon name="settings" className="h-[22px] w-[22px] shrink-0" />
-                <span>Settings</span>
+                <span className="whitespace-nowrap">Settings</span>
               </button>
             </div>
               </>

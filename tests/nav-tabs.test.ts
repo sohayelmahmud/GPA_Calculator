@@ -467,7 +467,15 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   assert.doesNotMatch(menu, /New Features|grid-cols-3|featureTile/);
   // Nested list (Jim's video): back header, rows, star right.
   assert.match(menu, /aria-label="Back to menu"/);
-  assert.match(menu, /sections\.features\.map\(featureRow\)/);
+  assert.match(menu, /sections\.features\.map\(\(feature\) => featureRow\(feature, true\)\)/);
+  // Main-menu starred rows show no star (Jim, 22 Dec): stars
+  // live only inside More features.
+  assert.match(menu, /sections\.favourites\.map\(\(feature\) => featureRow\(feature, false\)\)/);
+  assert.match(menu, /showStar &&/);
+  // Panel width auto by longest name, capped to phone width,
+  // never a fixed width.
+  assert.match(menu, /w-max max-w-\[calc\(100vw-2rem\)\]/);
+  assert.doesNotMatch(menu, /w-\[248px\]/);
   assert.match(menu, /featuresOpenRef/);
   assert.match(menu, /Settings/);
   // Section order (Jim, 22 Dec): Dark, Notifications top; starred

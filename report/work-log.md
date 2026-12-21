@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 22 Dec 2026 — Grid menu: no star in main menu, auto width (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim (screenshot): no need to show the star in the main grid menu — just show what was starred inside More features; reduce the panel width, do not fix it, it adjusts by the longest name.
+- Fix: `featureRow(feature, showStar)` — main-menu starred rows render icon + label only; the star button renders only in the nested More features list, where starring/unstarring still works. Panel `w-[248px]` replaced by `w-max max-w-[calc(100vw-2rem)]` with nowrap labels, so width fits the longest row (e.g. Notifications / More features) and stays contained at phone width; nested list auto-sizes the same way (longest label + star).
+- Tests: nav-tabs guards (main rows `featureRow(feature, false)`, nested `featureRow(feature, true)`, `w-max` cap, no fixed 248px). Shell cache v47 -> v48. Screenshots 390px built-CSS harness: main menu no star + narrower auto width, nested list star right.
+
 ## 22 Dec 2026 — More features nested list rows + exam card colour audit (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim (video): "See again" — the nested features view is a list panel, not a grid: tapping "More features" replaces the menu with a back-arrow + "More features" header, then feature rows (icon + label) with the star at the right of each row; starring there pins it into the main menu above More features. Also asked: did any CSS components change? The exam card colour changed.
