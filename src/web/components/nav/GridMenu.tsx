@@ -10,11 +10,14 @@ import {
 } from '@/lib/studentHubApi';
 
 // Home grid menu (Jim, 21-22 Dec 2026): grid icon top-left of
-// Home. GPA took Explore's navbar slot, so Attendance / Resources
-// / Timer live here, with Dark / Bell / Settings below. Flat
-// panel, sections divided by space, no cards (his reference).
-// Star pins a feature into Favourites at the top; favourites
-// remember on the account (guest: this device only).
+// Home. GPA took Explore's navbar slot, so the extra features
+// live here. Flat panel, sections divided by space, no cards
+// (his reference). Order: top Dark mode + Notifications; middle
+// starred features above a "New Features" row opening a nested
+// grid (Attendance / Resources / Focus Timer — starring there
+// pins the feature into the middle, above New Features);
+// Settings last section. Favourites remember on the account
+// (guest: this device only).
 const FEATURE_META: Record<GridFeature, { label: string; icon: IconName }> = {
   attendance: { label: 'Attendance', icon: 'attendance' },
   resources: { label: 'Resources', icon: 'sparkles' },
@@ -24,6 +27,7 @@ const FEATURE_META: Record<GridFeature, { label: string; icon: IconName }> = {
 export default function GridMenu({ userId }: { userId?: string | null }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [featuresOpen, setFeaturesOpen] = useState(false);
   const [mode, setMode] = useState<AppMode>(loadMode);
   const [toast, setToast] = useState('');
   const [favourites, setFavourites] = useState<GridFeature[]>(() => loadGridFavourites(userId));
@@ -69,6 +73,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
       if (isBottomSheetTrapEntry(window.history.state, trapId.current)) return;
       trapActive.current = false;
       setOpen(false);
+      setFeaturesOpen(false);
     };
     window.addEventListener('popstate', onPop);
     return () => {
@@ -85,7 +90,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setToast(''), 1800);
   };
-  const close = () => setOpen(false);
+  const close = () => { setOpen(false); setFeaturesOpen(false); };
   const openFeature = (feature: GridFeature) => {
     if (feature === 'attendance') {
       close();
@@ -125,11 +130,37 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
     );
   };
 
+  const featureTile = (feature: GridFeature) => {
+    const meta = FEATURE_META[feature];
+    const starred = favourites.includes(feature);
+    return (
+      <div key={feature} className="relative">
+        <button
+          type="button"
+          className="picker-option flex w-full flex-col items-center gap-1.5 rounded-xl px-1 pb-2.5 pt-4 text-center text-[12px] font-medium leading-tight"
+          onClick={() => openFeature(feature)}
+        >
+          <Icon name={meta.icon} className="h-[24px] w-[24px] shrink-0" />
+          <span>{meta.label}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={starred ? `Unstar ${meta.label}` : `Star ${meta.label}`}
+          aria-pressed={starred}
+          className={`picker-option absolute right-0 top-0 flex h-6 w-6 items-center justify-center rounded-full ${starred ? 'grid-star-on' : 'text-[#98a2b3]'}`}
+          onClick={() => star(feature)}
+        >
+          <Icon name="star" className={`h-4 w-4 ${starred ? 'fill-current' : ''}`} />
+        </button>
+      </div>
+    );
+  };
+
   return (
     <div className="relative">
       <button
         type="button" aria-label="More features" aria-haspopup="menu" aria-expanded={open}
-        title="More features" onClick={() => setOpen((v) => !v)}
+        title="More features" onClick={() => { if (open) close(); else setOpen(true); }}
         className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90"
       >
         <Icon name="grid" className="h-[20px] w-[20px]" />
@@ -144,16 +175,8 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
             role="menu" aria-label="More features"
             className="picker-overlay absolute left-0 top-11 z-50 w-[248px] overflow-hidden rounded-2xl border border-[#e7e8e3] py-2 shadow-[0_16px_40px_rgba(31,41,55,0.22)]"
           >
-            {sections.favourites.length > 0 && (
-              <div className="pb-2">
-                <p className="px-4 pb-1 pt-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#98a2b3]">Favourites</p>
-                {sections.favourites.map(featureRow)}
-              </div>
-            )}
-            <div className={sections.favourites.length > 0 ? 'pt-2' : ''}>
-              {sections.features.map(featureRow)}
-            </div>
-            <div className="mt-2 pt-2">
+            {/* Top section: Dark mode, Notifications */}
+            <div>
               <button
                 type="button" className={row}
                 onClick={(e) => {
@@ -169,6 +192,30 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 <Icon name="bell" className="h-[22px] w-[22px] shrink-0" />
                 <span>Notifications</span>
               </button>
+            </div>
+            {/* Middle section: starred features above New Features;
+                New Features opens the nested grid of every feature. */}
+            <div className="mt-3">
+              {sections.favourites.map(featureRow)}
+              <button
+                type="button" className={row} aria-expanded={featuresOpen}
+                onClick={() => setFeaturesOpen((v) => !v)}
+              >
+                <Icon name="grid" className="h-[22px] w-[22px] shrink-0" />
+                <span className="flex-1">New Features</span>
+                <Icon
+                  name="chevron-down"
+                  className={`h-5 w-5 shrink-0 transition-transform duration-200 ${featuresOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {featuresOpen && (
+                <div className="grid grid-cols-3 gap-1 px-2 pb-1 pt-1">
+                  {sections.features.map(featureTile)}
+                </div>
+              )}
+            </div>
+            {/* Last section: Settings */}
+            <div className="mt-3">
               <button
                 type="button" className={row}
                 onClick={() => {

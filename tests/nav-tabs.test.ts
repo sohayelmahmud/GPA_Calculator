@@ -428,11 +428,15 @@ test('old Explore saved lists migrate to GPA slot, middle order kept', () => {
   );
 });
 
-test('grid menu: favourites pin top, star toggles, preference validates', () => {
+test('grid menu: starred pin above New Features, nested grid lists all, star toggles, preference validates', () => {
   assert.deepEqual(gridMenuSections([]),
     { favourites: [], features: ['attendance', 'resources', 'timer'] });
+  // Starred sit in the middle above New Features; the nested
+  // grid still lists every feature so stars toggle there too.
   assert.deepEqual(gridMenuSections(['timer', 'attendance']),
-    { favourites: ['attendance', 'timer'], features: ['resources'] });
+    { favourites: ['attendance', 'timer'], features: ['attendance', 'resources', 'timer'] });
+  assert.deepEqual(gridMenuSections(['attendance', 'resources', 'timer']),
+    { favourites: ['attendance', 'resources', 'timer'], features: ['attendance', 'resources', 'timer'] });
   assert.deepEqual(toggleGridFavourite([], 'timer'), ['timer']);
   assert.deepEqual(toggleGridFavourite(['timer'], 'attendance'), ['attendance', 'timer']);
   assert.deepEqual(toggleGridFavourite(['attendance', 'timer'], 'timer'), ['attendance']);
@@ -455,11 +459,19 @@ test('grid menu + Home header wiring, GPA cards removed (Jim, 22 Dec 2026)', () 
   assert.doesNotMatch(you, /GPA calculator|to="\/gpa"/);
   assert.doesNotMatch(hub, /ExploreTab/);
   assert.match(menu, /picker-overlay absolute left-0 top-11/);
-  assert.match(menu, /Favourites/);
+  assert.doesNotMatch(menu, />Favourites</);
   assert.match(menu, /name="star"/);
   assert.match(menu, /Dark mode|Light mode/);
   assert.match(menu, /Notifications/);
+  assert.match(menu, /New Features/);
+  assert.match(menu, /grid grid-cols-3/);
   assert.match(menu, /Settings/);
+  // Section order (Jim, 22 Dec): Dark, Notifications top; starred
+  // rows then New Features middle; Settings last section.
+  const order = ["'Dark mode'", '>Notifications<', 'sections.favourites.map', '>New Features<', 'sections.features.map(featureTile)', '>Settings<']
+    .map((marker) => menu.indexOf(marker));
+  assert.ok(order.every((i) => i >= 0), 'all grid menu sections present');
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), 'grid menu section order');
   assert.match(menu, /bottomSheetTrap/);
   assert.doesNotMatch(menu, /Card/);
 });

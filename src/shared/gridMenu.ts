@@ -1,8 +1,11 @@
 // Home grid menu (Jim, 21-22 Dec 2026): GPA took the 5th navbar
 // slot from Explore, so the extra features live behind the grid
 // icon top-left of Home. Flat panel, sections divided by space,
-// no cards (his Telegram-style reference). Starred features pin
-// into a Favourites section at the top.
+// no cards (his Telegram-style reference). Order (Jim, 22 Dec):
+// top Dark mode + Notifications; middle starred features above a
+// "New Features" row that opens a nested grid of every feature
+// (starring there pins it into the middle, above New Features);
+// Settings last section.
 export const GRID_FEATURES = ['attendance', 'resources', 'timer'] as const;
 export type GridFeature = (typeof GRID_FEATURES)[number];
 
@@ -27,13 +30,17 @@ export function toggleGridFavourite(
   return GRID_FEATURES.filter((f) => next.includes(f));
 }
 
-/** Favourites first (pinned), then the rest, each in menu order. */
+/**
+ * Middle section: starred features (menu order) sit above the
+ * New Features row; the nested grid always lists every feature,
+ * starred or not, so a star can be added or removed there.
+ */
 export function gridMenuSections(favourites: readonly GridFeature[]): {
   favourites: GridFeature[];
   features: GridFeature[];
 } {
   return {
     favourites: GRID_FEATURES.filter((f) => favourites.includes(f)),
-    features: GRID_FEATURES.filter((f) => !favourites.includes(f)),
+    features: [...GRID_FEATURES],
   };
 }

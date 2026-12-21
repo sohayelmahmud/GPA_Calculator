@@ -1,5 +1,11 @@
 # Work log — everything
 
+## 22 Dec 2026 — Grid menu section order + New Features nested grid (branch `gpa-nav-grid-menu`, not deployed)
+
+- Jim: Dark mode then Notifications top section; new features middle section as a nested grid (Attendance / Resources / Focus Timer), starring there pins it into the main menu above New Features in the middle; Settings last section. Flat sections divided by space, no cards.
+- GridMenu reordered: top Dark/Light mode + Notifications; middle starred feature rows (gold star, unstar there too) above a "New Features" row (grid icon + chevron) that expands a nested 3-column grid of every feature (icon + label tiles, star corner toggles); last Settings. `gridMenuSections` now returns favourites + all features (nested grid always lists all, so stars toggle there); favourites preference unchanged. Nested grid resets closed when the menu closes (outside tap, back, grid button). Phone back still closes the whole menu first.
+- Tests: nav-tabs section-order guard (Dark < Notifications < starred < New Features < nested grid < Settings) + sections semantics. Tests 316/316, build pass (pre-existing chunk warning). Shell cache v45 -> v46. Screenshots 390px built-CSS harness Glass light/dark (starred Attendance above New Features, nested grid open).
+
 ## 22 Dec 2026 — GPA 5th navbar slot, Explore removed, Home grid menu (branch `gpa-nav-grid-menu`, not deployed)
 
 - Jim: give the 5th nav slot to GPA instead of Explore; extra features behind a grid menu (his reference: flat panel, sections divided by space, no cards; star favourites pinned). Toggle stays 2 pages only (GPA ⇄ Target, never Attendance). Home header: grid top-left, greeting + date top-centre, profile top-right (dark toggle + bell inside grid; 4 top buttons too many). GPA card removed from Home and Profile.
