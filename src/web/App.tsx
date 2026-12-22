@@ -139,7 +139,7 @@ export default function App() {
       <Route
         path="/gpa"
         element={
-          <GpaPage>
+          <GpaPage topLevel>
             <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
           </GpaPage>
         }
@@ -147,7 +147,7 @@ export default function App() {
       <Route
         path="/target-gpa"
         element={
-          <GpaPage title="Target GPA" backTab="Gpa">
+          <GpaPage title="Target GPA" topLevel>
             <TargetGpaPage data={dataHook.data} userId={user?.id ?? null} />
           </GpaPage>
         }

@@ -75,3 +75,10 @@ test('right drawer slides via inline transform, no popup pop clipping it', () =>
   assert.match(read('src/web/components/shared/RightDrawer.tsx'), /task-popup right-drawer/);
   assert.match(read('src/web/index.css'), /\.bottom-sheet,\.right-drawer\{animation:none\}/);
 });
+
+test('GPA/Target are top-level pages, Attendance keeps back header', () => {
+  const app = read('src/web/App.tsx');
+  assert.match(app, /<GpaPage topLevel>/);
+  assert.match(app, /<GpaPage title="Target GPA" topLevel>/);
+  assert.match(app, /<GpaPage title="Attendance" backTab="Today">/);
+});
