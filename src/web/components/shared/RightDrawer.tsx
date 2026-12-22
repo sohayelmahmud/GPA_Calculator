@@ -65,7 +65,7 @@ export default function RightDrawer({ label, onClose, children }: {
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="task-popup h-full w-[84vw] max-w-[340px] overflow-y-auto rounded-l-[18px] px-4 pt-4 shadow-xl"
+        className="task-popup right-drawer h-full w-[84vw] max-w-[340px] overflow-y-auto rounded-l-[18px] px-4 pt-4 shadow-xl"
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transform: shown ? 'translateX(0)' : 'translateX(100%)',

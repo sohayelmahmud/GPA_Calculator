@@ -70,3 +70,8 @@ test('tradeoff table survives zero feasible columns', () => {
   const target = read('src/web/components/gpa/TargetGpaPage.tsx');
   assert.match(target, /if \(!column\) return <p className="text-xs text-\[#667085\]">No feasible theory\/lab split/);
 });
+
+test('right drawer slides via inline transform, no popup pop clipping it', () => {
+  assert.match(read('src/web/components/shared/RightDrawer.tsx'), /task-popup right-drawer/);
+  assert.match(read('src/web/index.css'), /\.bottom-sheet,\.right-drawer\{animation:none\}/);
+});

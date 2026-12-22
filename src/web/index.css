@@ -332,8 +332,9 @@ html[data-mode="dark"] [class*="bg-violet-100"]:not([class*="hover:bg-violet-100
 
 @keyframes task-popup{from{opacity:0;transform:scale(.6) translate(30%,30%)}to{opacity:1;transform:scale(1) translate(0,0)}}
 .task-popup{animation:task-popup .28s cubic-bezier(.2,.9,.3,1.2);transform-origin:bottom right}
-/* Bottom sheet forms slide up via inline transform, not the popup pop */
-.bottom-sheet{animation:none}
+/* Bottom sheet / right drawer slide via inline transform, not the popup pop
+   (pop scale+translate fought the slide and clipped the drawer mid-open) */
+.bottom-sheet,.right-drawer{animation:none}
 
 /* Tasks popups: follow selected theme/mode, solid opaque */
 .task-popup-backdrop { background: #f3f4f1; }
