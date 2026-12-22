@@ -57,7 +57,6 @@ export default function Auth({ onAuthenticated }: Props) {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const [honeypot, setHoneypot] = useState('');
-  const [consent, setConsent] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -192,8 +191,7 @@ export default function Auth({ onAuthenticated }: Props) {
       otp: otpError(otp),
       password: passwordError(password),
       confirmPassword: !confirmPassword ? 'Please confirm your password.' : password !== confirmPassword ? 'Passwords do not match.' : '',
-      consent: mode === 'register' && !consent ? 'Please agree to the Terms of Service and Privacy Policy.' : '',
-    }, ['name', 'email', 'otp', 'password', 'confirmPassword', 'consent'])) return;
+    }, ['name', 'email', 'otp', 'password', 'confirmPassword'])) return;
 
     if (mode === 'register') {
 
@@ -524,28 +522,6 @@ export default function Auth({ onAuthenticated }: Props) {
             </p>
           )}
 
-          {mode === 'register' && (
-            <div>
-              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs leading-5 text-[#667085]">
-                <input
-                  type="checkbox"
-                  checked={consent}
-                  onChange={(event) => { setConsent(event.target.checked); clearError('consent'); }}
-                  aria-invalid={fieldErrors.consent ? true : undefined}
-                  aria-describedby={fieldErrors.consent ? 'consent-error' : undefined}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#16336d]"
-                />
-                <span>
-                  I agree to the{' '}
-                  <Link to="/terms" className="font-medium text-[#16336d] underline underline-offset-2">Terms of Service</Link>,{' '}
-                  <Link to="/privacy" className="font-medium text-[#16336d] underline underline-offset-2">Privacy Policy</Link>, and use of{' '}
-                  <Link to="/privacy" className="font-medium text-[#16336d] underline underline-offset-2">essential cookies</Link>.
-                </span>
-              </label>
-              <FieldError id="consent-error" message={fieldErrors.consent} />
-            </div>
-          )}
-
           <button
             type="submit"
             disabled={submitting}
@@ -560,6 +536,13 @@ export default function Auth({ onAuthenticated }: Props) {
                   : 'Create Account'}
           </button>
 
+          {mode === 'register' && (
+            <p className="text-center text-[10.5px] leading-4 text-[#667085]">
+              By continuing, you agree to our{' '}
+              <Link to="/terms" className="font-medium text-[#16336d] underline underline-offset-2">Terms of Service</Link>,{' '}
+              <Link to="/privacy" className="font-medium text-[#16336d] underline underline-offset-2">Privacy Policy</Link>, and use of essential cookies.
+            </p>
+          )}
 
           {mode === 'reset' && (
             <button

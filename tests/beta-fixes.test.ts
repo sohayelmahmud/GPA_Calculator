@@ -93,16 +93,15 @@ test('custom error pages cover 404 403 500 offline maintenance', () => {
   assert.match(worker, /MAINTENANCE_MODE/);
 });
 
-test('signup consent checkbox above Create Account with terms/privacy links', () => {
+test('signup consent small text under Create Account, no checkbox', () => {
   const auth = read('src/web/pages/Auth.tsx');
   const button = auth.indexOf("'Create Account'");
-  const consent = auth.indexOf('I agree to the');
-  assert.ok(button >= 0 && consent >= 0 && consent < button, 'consent gate sits above the Create Account button');
-  assert.match(auth, /type="checkbox"[\s\S]{0,200}checked=\{consent\}/);
+  const consent = auth.indexOf('By continuing, you agree to our');
+  assert.ok(button >= 0 && consent > button, 'consent text sits under the Create Account button');
+  assert.doesNotMatch(auth, /type="checkbox"/);
   assert.match(auth, /consent: true,/);
   assert.match(auth, /<Link to="\/terms"[^>]*>Terms of Service<\/Link>/);
-  assert.match(auth, /<Link to="\/privacy"[^>]*>Privacy Policy<\/Link>/);
-  assert.match(auth, /<Link to="\/privacy"[^>]*>essential cookies<\/Link>\./);
+  assert.match(auth, /<Link to="\/privacy"[^>]*>Privacy Policy<\/Link>, and use of essential cookies\./);
 });
 
 test('paper thumbnails are concurrency/cache capped and never SW-cache full PDFs', () => {
