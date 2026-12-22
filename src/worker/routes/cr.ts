@@ -3,7 +3,7 @@ import type { AppContext } from '../types';
 import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
-import { parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
+import { isValidDateString, parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -789,7 +789,7 @@ function parseExamBody(body: any) {
     const start = body?.start ?? body?.start_time ?? body?.startTime;
     const end = body?.end ?? body?.end_time ?? body?.endTime;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return null;
+    if (!isValidDateString(date)) return null;
     if (!validTime(start) || !validTime(end) || end <= start) return null;
     const rooms = Array.isArray(body?.rooms)
         ? body.rooms.map((r: unknown) => norm(r)).filter(Boolean).slice(0, 10)
@@ -994,7 +994,7 @@ function parseMakeupBody(body: any) {
     const start = body?.start ?? body?.start_time ?? body?.startTime;
     const end = body?.end ?? body?.end_time ?? body?.endTime;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return null;
+    if (!isValidDateString(date)) return null;
     if (!validTime(start) || !validTime(end) || end <= start) return null;
     return {
         target,

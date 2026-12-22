@@ -539,7 +539,7 @@ test('revoked and expired tokens are 401; last used is recorded', async () => {
   const app = makeApp();
   const created = await createToken(app, db, 'u1', ['profile:read']);
   const ok = await callTool(app, db, created.token, 'get_profile');
-  assert.equal(ok.body.result.structuredContent.email, 'u1@x.test');
+  assert.equal(ok.body.result.structuredContent.email, undefined, 'profile:read must not leak email');
   assert.ok(state.tokens[0].last_used_at > 0);
 
   state.tokens[0].expires_at = Date.now() - 1000;
@@ -675,7 +675,8 @@ test('every read tool: happy path with scope, denied without', async () => {
 
   const profile = await callTool(app, db, token, 'get_profile');
   ok(profile, 'get_profile');
-  assert.equal(profile.body.result.structuredContent.email, 'u1@x.test');
+  assert.equal(profile.body.result.structuredContent.email, undefined, 'profile:read must not leak email');
+  assert.equal(profile.body.result.structuredContent.id, undefined, 'profile:read must not leak internal id');
   assert.equal(profile.body.result.structuredContent.section, '2B');
   assert.equal(profile.body.result.structuredContent.hasPassword, undefined);
   // Explicit role flags: normal student is neither CR nor Owner.

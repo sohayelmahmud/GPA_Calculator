@@ -66,3 +66,44 @@ test('CR exam edit form can move an exam to another section', () => {
   const api = read('src/web/lib/studentHubApi.ts');
   assert.match(api, /originalProgram\?: string; originalSemester\?: number; originalSection\?: string/);
 });
+
+import { planStats } from '../src/shared/studyPlan.ts';
+import { isValidDateString } from '../src/shared/classExceptions.ts';
+
+test('leftover: plan past target with unscheduled topic is behind', () => {
+  const plan: any = {
+    id: 'p1', name: 'Finals', targetDate: '2026-12-20', courseCode: null,
+    topicsPerDay: 2, restDays: [], revisionBufferDays: 0, tags: [],
+    archived: false, createdAt: '2026-12-01', updatedAt: '2026-12-01',
+    items: [{ id: 'i1', title: 'Trees', sortOrder: 0, scheduledDate: null, done: false, doneAt: null }],
+  };
+  assert.equal(planStats(plan, '2026-12-22').status, 'behind');
+  assert.equal(planStats(plan, '2026-12-19').status, 'on-track');
+});
+
+test('leftover: impossible dates rejected, real leap day accepted', () => {
+  assert.equal(isValidDateString('2026-02-31'), false);
+  assert.equal(isValidDateString('2027-02-29'), false);
+  assert.equal(isValidDateString('2028-02-29'), true);
+  assert.equal(isValidDateString('2026-12-22'), true);
+  const cr = read('src/worker/routes/cr.ts');
+  assert.equal((cr.match(/isValidDateString\(date\)/g) ?? []).length, 2);
+});
+
+test('leftover: get_profile returns only promised fields', () => {
+  const mcp = read('src/worker/routes/mcp.ts');
+  assert.match(mcp, /Only the fields profile:read promises/);
+  assert.doesNotMatch(mcp, /const \{ hasPassword, \.\.\.profile \}/);
+});
+
+test('leftover: Saved papers include off-course bookmarks', () => {
+  assert.match(read('src/worker/routes/papers.ts'), /JOIN papers p ON p\.id = s\.paper_id/);
+  assert.match(read('src/web/components/papers/PapersPage.tsx'),
+    /\[\.\.\.papers, \.\.\.recent, \.\.\.savedRows\]/);
+});
+
+test('leftover: CR pages guard stale section loads', () => {
+  const page = read('src/web/components/you/CrEditPages.tsx');
+  assert.equal((page.match(/const seq = \+\+loadSeq\.current/g) ?? []).length, 4);
+  assert.equal((page.match(/seq !== loadSeq\.current/g) ?? []).length, 4);
+});

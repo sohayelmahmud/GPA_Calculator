@@ -41,6 +41,21 @@ export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] 
     return Array.isArray(data.saved) ? data.saved : [];
   } catch { return null; }
 }
+export interface SavedPaperRow {
+  id: number; courseCode: string; term: string; type: string;
+  title: string; sizeBytes: number;
+}
+/** Saved paper rows (any course), owner-bound like fetchSavedPapers. */
+export async function fetchSavedPaperRows(scope?: BookmarkScope): Promise<SavedPaperRow[] | null> {
+  if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
+  try {
+    const res = await fetch('/api/studenthub/papers/saved', { credentials: 'include' });
+    if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
+    if (!res.ok) return null;
+    const data = await res.json() as { papers?: SavedPaperRow[] };
+    return Array.isArray(data.papers) ? data.papers : [];
+  } catch { return null; }
+}
 export async function toggleSavedPaper(id: number): Promise<boolean | null> {
   try {
     const res = await fetch(`/api/studenthub/papers/${id}/save`, { method: 'POST', credentials: 'include' });

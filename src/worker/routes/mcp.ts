@@ -367,7 +367,14 @@ const TOOLS: Tool[] = [
         inputSchema: obj({}),
         run: async (ctx) => {
             const data = await must(ctx, 'GET', '/api/auth/me');
-            const { hasPassword, ...profile } = data.user ?? {};
+            // Only the fields profile:read promises — no email or
+            // internal id leaking past the scope description.
+            const u = data.user ?? {};
+            const profile = {
+                name: u.name ?? null, roll: u.roll ?? null,
+                program: u.program ?? null, semester: u.semester ?? null,
+                section: u.section ?? null,
+            };
             // Token auth sets no session user on ctx.c; give the CR
             // helpers a shim carrying the token's user.
             const shim = {

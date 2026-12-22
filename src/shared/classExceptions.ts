@@ -139,9 +139,14 @@ export function isHeroEligible(slot: { classStatus?: ClassStatus }): boolean {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const isValidDateString = (value: unknown): value is string =>
-    typeof value === 'string' && DATE_RE.test(value)
-    && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
+export const isValidDateString = (value: unknown): value is string => {
+    if (typeof value !== 'string' || !DATE_RE.test(value)) return false;
+    // Round-trip: Date.parse rolls 2026-02-31 over to March, so a
+    // NaN check alone accepts impossible dates.
+    const [y, m, d] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+};
 
 // Shared validation for create/update bodies. Returns the cleaned
 // fields or null when invalid. Permanent only applies to class off;

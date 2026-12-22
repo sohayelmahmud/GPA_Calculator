@@ -228,6 +228,9 @@ export function planStats(plan: StudyPlan, today: string): PlanStats {
   if (items.length === 0) status = 'empty';
   else if (undone.length === 0) status = 'done';
   else if (overdueItems.length > 0 || (last && finishDate && finishDate > last)) status = 'behind';
+  // Undone topics with no scheduled date never show as overdue, so
+  // a plan past its target could still report on-track.
+  else if (plan.targetDate && today > plan.targetDate) status = 'behind';
   else if (!plan.targetDate) status = 'no-target';
   else status = 'on-track';
   return {

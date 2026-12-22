@@ -5,7 +5,7 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
-import { applyBookmarkToggle, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ownerScopedKey } from '@shared/accountScope';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
@@ -406,6 +406,20 @@ export default function PapersPage({
   };
   const [showAll, setShowAll] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
+  const [savedRows, setSavedRows] = useState<StudentHubPaper[]>([]);
+  useEffect(() => {
+    if (view !== 'saved' || !scope) return;
+    let cancelled = false;
+    void fetchSavedPaperRows(scope).then((rows) => {
+      if (!cancelled && rows) setSavedRows(rows as StudentHubPaper[]);
+    });
+    return () => { cancelled = true; };
+  }, [view, scope, bookmarks.length]);
+  // Saved shows every bookmark, not only current-course papers:
+  // union the by-course list, recent and the server's saved rows.
+  const savedPapers = [...papers, ...recent, ...savedRows]
+    .filter((paper, index, all) => bookmarks.includes(paper.id)
+      && all.findIndex((other) => other.id === paper.id) === index);
   const [fetched, setFetched] = useState<Record<string, StudentHubPaper[]>>({});
 
   const myCodes = myCourses.map((c) => c.code.toUpperCase());
@@ -465,9 +479,9 @@ export default function PapersPage({
 
       {view !== 'courses' && (
         <section className="mb-4">
-          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${papers.filter((p) => bookmarks.includes(p.id)).length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
-          {(view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent).length ? (
-            <PaperRow grid papers={view === 'saved' ? papers.filter((p) => bookmarks.includes(p.id)) : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
+          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">{view === 'saved' ? `SAVED · ${savedPapers.length}` : `RECENTLY OPENED · ${recent.length}`}</h2>
+          {(view === 'saved' ? savedPapers : recent).length ? (
+            <PaperRow grid papers={view === 'saved' ? savedPapers : recent} onOpen={onOpenPaper} showCourse bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts} />
           ) : (
             <p className="rounded-md bg-[#f2f6fd] px-3 py-2.5 text-sm text-[#344054]">Nothing saved yet. Tap the bookmark on a paper.</p>
           )}

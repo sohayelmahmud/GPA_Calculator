@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CharCounter } from '../shared/FieldError';
 import BottomSheet from '../shared/BottomSheet';
 import {
@@ -284,23 +284,28 @@ export function CrTimetablePage(props: PageProps) {
   const [bulkResult, setBulkResult] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
   const draftHybrid = draft?.type === 'Hybrid';
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const [slotList, exceptionList] = await Promise.all([
         fetchCrSlots(target),
         fetchCrClassExceptions(target).catch(() => [] as ClassException[]),
       ]);
+      if (seq !== loadSeq.current) return;
       setSlots(slotList);
       setExceptions(exceptionList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); setChange(null); setBulk(null); setBulkResult(''); }, [targetKey]);
@@ -916,6 +921,9 @@ export function CrMakeupPage(props: PageProps) {
   const [clashWarning, setClashWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
   const todayDate = pktToday();
   // Any field change re-arms the clash warning.
   const setMakeupDraft = (next: MakeupDraft | null) => {
@@ -925,6 +933,7 @@ export function CrMakeupPage(props: PageProps) {
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const [slotList, makeupList] = await Promise.all([
@@ -932,13 +941,14 @@ export function CrMakeupPage(props: PageProps) {
         fetchCrSlots(target).catch(() => [] as CrSlot[]),
         fetchCrMakeup(target),
       ]);
+      if (seq !== loadSeq.current) return;
       setSlots(slotList);
       setMakeupClasses(makeupList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load makeup classes');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load makeup classes');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setMakeupDraft(null); }, [targetKey]);
@@ -1153,17 +1163,23 @@ export function CrExamsPage(props: PageProps) {
   const [draft, setDraft] = useState<ExamDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      setExams(await fetchStudentHubExams(target.program, target.semester, target.section));
+      const examList = await fetchStudentHubExams(target.program, target.semester, target.section);
+      if (seq !== loadSeq.current) return;
+      setExams(examList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section exams');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section exams');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); }, [targetKey]);
@@ -1411,20 +1427,25 @@ export function CrDeadlinesPage(props: PageProps) {
   const [manageTags, setManageTags] = useState(false);
   const [editTag, setEditTag] = useState<{ id?: number; title: string; color: string; baseTitle?: string } | null>(null);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
   const todayDate = pktToday();
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const data = await fetchCrDeadlines(target);
+      if (seq !== loadSeq.current) return;
       setDeadlines(data.tasks);
       setSectionTags(data.tags);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section deadlines');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section deadlines');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); }, [targetKey]);

@@ -181,7 +181,22 @@ paperRoutes.get('/api/studenthub/papers/saved', async (c) => {
     const rows = await c.env.gpa_db
         .prepare('SELECT paper_id FROM user_saved_papers WHERE user_id = ? ORDER BY created_at DESC')
         .bind(user.id).all<{ paper_id: number }>();
-    return c.json({ saved: rows.results.map((r) => r.paper_id) });
+    // Paper rows too: Saved must show bookmarks from courses the
+    // student no longer takes, which the by-course list never loads.
+    const paperRows = await c.env.gpa_db
+        .prepare(
+            `SELECT p.id, p.course_code, p.term, p.type, p.title, p.size_bytes
+             FROM user_saved_papers s JOIN papers p ON p.id = s.paper_id
+             WHERE s.user_id = ? ORDER BY s.created_at DESC`,
+        )
+        .bind(user.id).all<any>().catch(() => ({ results: [] as any[] }));
+    return c.json({
+        saved: rows.results.map((r) => r.paper_id),
+        papers: paperRows.results.map((r: any) => ({
+            id: r.id, courseCode: r.course_code, term: r.term,
+            type: r.type, title: r.title, sizeBytes: r.size_bytes,
+        })),
+    });
 });
 
 paperRoutes.post('/api/studenthub/papers/:id/save', async (c) => {
