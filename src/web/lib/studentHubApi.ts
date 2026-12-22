@@ -950,6 +950,22 @@ export function loadCachedTasks(
   };
 }
 
+// Persist the tasks exactly as rendered (optimistic mutations
+// included), so a reload straight after a delete/create/edit shows
+// that state from cache instead of the pre-mutation snapshot until
+// the fresh fetch lands. Owner-bound like the fetch cache write.
+export function saveCachedTasks(
+  program: string,
+  semester: number,
+  section: string | null,
+  cacheId: string,
+  data: StudentHubTasksData,
+): void {
+  if (!cacheId || isActiveAccountOwner(cacheId)) {
+    writeCache(tasksCacheKey(program, semester, section, cacheId), data);
+  }
+}
+
 export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = '', slotIds: string[] = []): Promise<StudentHubTasksData> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);

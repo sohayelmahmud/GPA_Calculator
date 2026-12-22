@@ -67,6 +67,7 @@ import {
   loadCachedExams,
   loadCachedPapers,
   loadCachedTasks,
+  saveCachedTasks,
   loadTaskQueue,
   enqueueTaskMutation,
   replayTaskQueue,
@@ -308,6 +309,11 @@ export default function StudentHub({
   // False until cached/fresh tasks land once, so Tasks does not
   // flash its empty state over tasks that exist (reload, 22 Dec).
   const [tasksLoaded, setTasksLoaded] = useState(false);
+  // Owner+profile the current tasks belong to, set when tasks data
+  // lands. The cache-persist effect below writes only while this
+  // still matches, so switching programme never files the previous
+  // programme's tasks under the new cache key.
+  const tasksOwnerKeyRef = useRef('');
   const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
   useEffect(() => {
     if (!user) { setIsAdmin(false); return; }
@@ -570,6 +576,9 @@ export default function StudentHub({
   // Server/cached tasks with still-queued offline mutations applied,
   // so what the student did offline is what they see after a reload.
   const applyTasksData = (data: Awaited<ReturnType<typeof fetchStudentHubTasks>>) => {
+    if (user && currentProgram && currentSemester) {
+      tasksOwnerKeyRef.current = `${user.id}:${currentProgram}:${currentSemester}:${currentSection ?? ''}`;
+    }
     const queue = user ? loadTaskQueue(user.id) : [];
     setTasks(applyQueuedOps(data.tasks, queue, (op) => {
       const body = op.body;
@@ -604,6 +613,18 @@ export default function StudentHub({
     const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIds);
     applyTasksData(data);
   };
+  // Cache follows the rendered tasks, optimistic mutations included.
+  // Before this, only a fetch wrote the cache: delete a task, reload
+  // before the next fetch, and the stale cache resurrected it until
+  // fresh data landed (beta check, 22 Dec). Same for a just-created
+  // task vanishing or an edit/done flipping back.
+  useEffect(() => {
+    if (!tasksLoaded || !user || !currentProgram || !currentSemester) return;
+    if (tasksOwnerKeyRef.current !== `${user.id}:${currentProgram}:${currentSemester}:${currentSection ?? ''}`) return;
+    saveCachedTasks(currentProgram, currentSemester, currentSection ?? null, user.id, {
+      tasks, tags: taskTags, isAdmin, isOwner, crSections,
+    });
+  }, [tasks, taskTags, tasksLoaded, user, currentProgram, currentSemester, currentSection, isAdmin, isOwner, crSections]);
   useEffect(() => {
     if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); if (!user) setTasksLoaded(true); return; }
     let cancelled = false;

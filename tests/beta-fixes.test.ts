@@ -21,3 +21,16 @@ test('tasks empty state waits until tasks loaded once', () => {
   assert.match(read('src/web/pages/StudentHub.tsx'), /loading=\{!tasksLoaded\}/);
   assert.match(read('src/web/components/tasks/TasksPage.tsx'), /loading && visible\.length === 0 \? null/);
 });
+
+test('rendered tasks persist to cache, so a deleted task stays deleted on reload', () => {
+  const page = read('src/web/pages/StudentHub.tsx');
+  // Cache write follows tasks state (optimistic delete included),
+  // guarded to the owner+profile the tasks were loaded for.
+  assert.match(page, /saveCachedTasks\(currentProgram, currentSemester, currentSection \?\? null, user\.id, \{/);
+  assert.match(page, /tasksOwnerKeyRef\.current !== `\$\{user\.id\}:\$\{currentProgram\}:\$\{currentSemester\}:\$\{currentSection \?\? ''\}`/);
+  assert.match(page, /tasksOwnerKeyRef\.current = `\$\{user\.id\}:\$\{currentProgram\}:\$\{currentSemester\}:\$\{currentSection \?\? ''\}`/);
+  // The cache write itself stays owner-bound.
+  const api = read('src/web/lib/studentHubApi.ts');
+  const save = api.slice(api.indexOf('export function saveCachedTasks'));
+  assert.match(save.slice(0, save.indexOf('\n}\n')), /isActiveAccountOwner\(cacheId\)/);
+});
