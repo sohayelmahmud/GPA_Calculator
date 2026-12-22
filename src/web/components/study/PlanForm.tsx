@@ -325,12 +325,12 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
               )}
               <div className="mt-2 flex items-center justify-between">
                 <button type="button" onClick={() => setDraft({ ...draft, targetDate: '' })}
-                  className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>No date</button>
+                  className="text-sm font-bold text-[#667085]" style={{ minHeight: 0 }}>No date</button>
                 <span className="flex items-center gap-5">
                   <button type="button" onClick={cancelDatePanel}
-                    className="min-h-11 px-2 text-sm font-bold text-red-600" style={{ minHeight: 44 }}>Cancel</button>
+                    className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
                   <button type="button" onClick={() => setOpenPanel(null)}
-                    className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
+                    className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Done</button>
                 </span>
               </div>
             </div>

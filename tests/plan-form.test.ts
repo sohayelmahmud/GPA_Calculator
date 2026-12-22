@@ -39,6 +39,11 @@ test('plan calendar matches TaskForm: pick stays open, red Cancel restores, Done
   assert.doesNotMatch(form, /targetDate: d \}\); setOpenPanel\(null\)/);
   assert.match(form, /onClick=\{cancelDatePanel\}\s+className="[^"]*text-red-600"[^>]*>Cancel<\/button>/);
   assert.match(task, /onClick=\{cancelDatePanel\} className="[^"]*text-red-600"[^>]*>Cancel<\/button>/);
+  // Old style (Jim): calendar Cancel/Done are text only, no outline/box, text-height.
+  assert.match(form, /className="text-sm font-bold text-red-600" style=\{\{ minHeight: 0 \}\}>Cancel<\/button>/);
+  assert.match(task, /className="text-sm font-bold text-red-600" style=\{\{ minHeight: 0 \}\}>Cancel<\/button>/);
+  assert.match(form, /className="text-sm font-bold text-\[#16336d\]" style=\{\{ minHeight: 0 \}\}>Done<\/button>/);
+  assert.match(task, /className="text-sm font-bold text-\[#16336d\]" style=\{\{ minHeight: 0 \}\}>Done<\/button>/);
   assert.match(form, /setDateBefore\(draft\.targetDate\)/);
   assert.match(form, /targetDate: dateBefore/);
 });

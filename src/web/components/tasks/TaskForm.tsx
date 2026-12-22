@@ -310,8 +310,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 </button>
               )}
               <span className="flex items-center gap-5">
-                <button type="button" onClick={cancelDatePanel} className="min-h-11 px-2 text-sm font-bold text-red-600" style={{ minHeight: 44 }}>Cancel</button>
-                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
+                <button type="button" onClick={cancelDatePanel} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                <button type="button" onClick={() => setOpenPanel(null)} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Done</button>
               </span>
             </div>
           </div>
