@@ -495,7 +495,9 @@ test('retention: expired rows cleaned in bounded batches, live rows kept', async
   // Bounded: limit 2 deletes only 2 of the 5 expired sessions.
   const first = await runRetentionCleanup(env as any, now, 2);
   assert.equal(first.sessions, 2);
-  assert.equal(first.crScreenshots, 1); // screenshot batch is its own bound
+  // Decided rows have no decided_at yet: stamped on first
+  // observation, grace runs from the decision, not filing.
+  assert.equal(first.crScreenshots, 0);
   assert.equal(h.count("SELECT COUNT(*) AS n FROM sessions WHERE id LIKE 'expired-%'"), 3);
 
   const counts = await runRetentionCleanup(env as any, now);
@@ -509,13 +511,14 @@ test('retention: expired rows cleaned in bounded batches, live rows kept', async
   assert.equal(h.count('SELECT COUNT(*) AS n FROM mcp_activity'), 1);
   assert.equal(h.count('SELECT COUNT(*) AS n FROM messages'), 1);
   assert.equal(h.one('SELECT id FROM messages').id, 'm-fresh');
-  // Decided + old: screenshots gone, column cleared. Pending and
-  // recent keep theirs.
-  assert.equal(counts.crScreenshots, 0); // already cleaned by the first run
-  assert.equal(kv.store.has(`cr-verify/${decidedOld}/0.jpg`), false);
+  // Filed long ago but decided_at only just stamped: screenshots
+  // stay until 30 days after the decision. Pending/recent too.
+  assert.equal(counts.crScreenshots, 0);
+  assert.equal(kv.store.has(`cr-verify/${decidedOld}/0.jpg`), true);
   assert.equal(kv.store.has(`cr-verify/${pendingOld}/0.jpg`), true);
   assert.equal(kv.store.has(`cr-verify/${decidedRecent}/0.jpg`), true);
-  assert.equal(h.one('SELECT screenshots FROM cr_applications WHERE id=?', decidedOld).screenshots, null);
+  assert.ok(h.one('SELECT screenshots FROM cr_applications WHERE id=?', decidedOld).screenshots);
+  assert.ok(h.one('SELECT decided_at FROM cr_applications WHERE id=?', decidedOld).decided_at);
   assert.ok(h.one('SELECT screenshots FROM cr_applications WHERE id=?', pendingOld).screenshots);
 });
 
@@ -561,7 +564,7 @@ test('export: complete account data, no secrets', async () => {
   assert.equal(res.status, 200);
   const text = await res.text();
   const data = JSON.parse(text);
-  assert.equal(data.exportVersion, 2);
+  assert.equal(data.exportVersion, 3);
   assert.equal(data.semesters.length, 1);
   assert.deepEqual(data.tasks.map((t: any) => t.title), ['My task']);
   assert.equal(data.taskDone.length, 1);

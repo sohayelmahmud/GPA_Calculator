@@ -183,10 +183,16 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
         .bind(term, slot.target.program, slot.target.semester, short, slot.courseCode)
         .first();
     if (!option) {
-        const id = crypto.randomUUID();
+        // Deterministic option id: parallel mirrors / retries for
+        // the same section+course converge on one routine_options
+        // row instead of each inserting a duplicate class option.
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
+            `routine-option:${term}:${slot.target.program}:${slot.target.semester}:${short}:${slot.courseCode}`));
+        const id = 'opt-' + [...new Uint8Array(digest)]
+            .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
         await c.env.gpa_db
             .prepare(
-                `INSERT INTO routine_options
+                `INSERT OR IGNORE INTO routine_options
                  (id, term, course_code, course_title, credit_hours, section_short,
                   program, semester_no, theory_instructor, lab_instructor, weekly_slot_count)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
@@ -199,7 +205,14 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
                 slot.type === 'Lab' ? slot.teacher : '',
             )
             .run();
-        option = { id };
+        option = await c.env.gpa_db
+            .prepare(
+                `SELECT id FROM routine_options
+                 WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+                   AND UPPER(section_short) = ? AND UPPER(course_code) = ?`,
+            )
+            .bind(term, slot.target.program, slot.target.semester, short, slot.courseCode)
+            .first() ?? { id };
     }
     const previous = await c.env.gpa_db
         .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
@@ -559,7 +572,8 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
 crRoutes.post('/api/studenthub/cr/slots', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
-    const slot = parseSlotBody(await c.req.json().catch(() => ({})));
+    const body = await c.req.json().catch(() => ({}));
+    const slot = parseSlotBody(body);
     if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
     if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
     if (!(await presetCourse(c, slot.courseCode))) {
@@ -570,21 +584,69 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             .catch(() => null);
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
-    if (await sectionRowCount(c, 'routine_slots', slot.target) >= MAX_SECTION_SLOTS) {
-        return c.json(capError('timetable classes'), 409);
-    }
-    const id = crypto.randomUUID();
-    await c.env.gpa_db
+    // Idempotent create: a retry after mirror_failed (or a lost
+    // response) must not duplicate the class. The client may send
+    // a stable `id` (reused on retry); without one, an exact-tuple
+    // match in the same section is the same class and is returned
+    // as-is. Either way the mirror below re-runs on the same id,
+    // which is itself an upsert.
+    const clientId = typeof body?.id === 'string' && /^[A-Za-z0-9._:-]{8,128}$/.test(body.id.trim())
+        ? body.id.trim() : null;
+    let id = clientId ?? crypto.randomUUID();
+    let deduped = false;
+    const existingSlot = await c.env.gpa_db
         .prepare(
-            `INSERT INTO routine_slots
-             (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `SELECT id FROM routine_slots
+             WHERE id = ?
+                OR (UPPER(program) = ? AND semester = ?
+                    AND COALESCE(UPPER(section), '') = COALESCE(UPPER(?), '')
+                    AND UPPER(course_code) = ? AND day_of_week = ?
+                    AND start_time = ? AND end_time = ?
+                    AND COALESCE(slot_type, '') = ?
+                    AND COALESCE(room, '') = ? AND COALESCE(teacher_name, '') = ?)
+             LIMIT 1`,
         )
         .bind(
             id, slot.target.program, slot.target.semester, storedSection(slot.target),
-            slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+            slot.courseCode, slot.day, slot.start, slot.end, slot.type, slot.room, slot.teacher,
         )
-        .run();
+        .first()
+        .catch(() => null);
+    if (existingSlot) {
+        id = String(existingSlot.id);
+        deduped = true;
+    } else {
+        // Atomic cap: count checked inside the insert statement,
+        // across every spelling of the section ('B' / '2B' / null).
+        const canon = canonSection(slot.target.section, slot.target.semester);
+        const variants = [...new Set(
+            [slot.target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean),
+        )] as string[];
+        const variantMarks = variants.map(() => '?').join(',');
+        const inserted = await c.env.gpa_db
+            .prepare(
+                `INSERT INTO routine_slots
+                 (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
+                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                 WHERE (SELECT COUNT(*) FROM routine_slots
+                        WHERE UPPER(program) = ? AND semester = ?
+                          AND (${variants.length ? `UPPER(section) IN (${variantMarks}) OR ` : ''}section IS NULL)) < ${MAX_SECTION_SLOTS}
+                 ON CONFLICT(id) DO NOTHING`,
+            )
+            .bind(
+                id, slot.target.program, slot.target.semester, storedSection(slot.target),
+                slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+                slot.target.program, slot.target.semester,
+                ...variants.map((v) => v.toUpperCase()),
+            )
+            .run();
+        if (!inserted.meta.changes) {
+            const raced = await c.env.gpa_db
+                .prepare('SELECT id FROM routine_slots WHERE id = ?').bind(id).first().catch(() => null);
+            if (!raced) return c.json(capError('timetable classes'), 409);
+            deduped = true;
+        }
+    }
     try {
         await mirrorSlot(c, id, slot);
     } catch (error) {
@@ -597,7 +659,7 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             code: 'mirror_failed', id,
         }, 502);
     }
-    return c.json({ ok: true, id }, 201);
+    return c.json({ ok: true, id, deduped }, deduped ? 200 : 201);
 });
 
 async function loadSlot(c: any, id: string) {

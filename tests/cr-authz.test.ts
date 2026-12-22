@@ -45,6 +45,14 @@ function fakeDb() {
       if (sql.includes('FROM routine_terms')) return null; // legacy mode, no mirror
       if (sql.includes('FROM exam_terms')) return { name: 'FA26' };
       if (sql.includes('FROM routine_option_slots')) return null;
+      if (sql.includes('COALESCE(UPPER(section)')) {
+        // Idempotent-create dedupe lookup: id or exact tuple.
+        return state.slots.find((s) => s.id === args[0]
+          || (s.program === args[1] && s.semester === args[2] && s.section === args[3]
+            && s.course_code === args[4] && s.day_of_week === args[5]
+            && s.start_time === args[6] && s.end_time === args[7]
+            && s.slot_type === args[8] && s.room === args[9] && s.teacher_name === args[10])) ?? null;
+      }
       if (sql.includes('FROM routine_slots WHERE id')) return state.slots.find((s) => s.id === args[0]) ?? null;
       if (sql.includes('FROM routine_slots')) return state.slots[0] ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;

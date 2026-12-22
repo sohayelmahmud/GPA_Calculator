@@ -1,4 +1,4 @@
-import { isDeletedAccountKey, isGlobalAccountCacheKey, isGuestWorkKey } from '../../shared/accountScope.ts';
+import { isDeletedAccountKey, isGlobalAccountCacheKey, isGuestWorkKey, shouldClearPapersCache } from '../../shared/accountScope.ts';
 
 // Who the session on this device belongs to right now. Every queued
 // sync/replay captures its owner when the work is created and checks
@@ -41,7 +41,10 @@ export class OwnerMismatchError extends Error {
 
 export function isOwnerMismatch(error: unknown): boolean {
   return Boolean(error && typeof error === 'object'
-    && (error as { ownerMismatch?: unknown }).ownerMismatch === true);
+    && ((error as { ownerMismatch?: unknown }).ownerMismatch === true
+      // Server owner guard (X-StudentHub-Owner-Id): queued work for
+      // another account is held for its owner, never dropped.
+      || (error as { code?: unknown }).code === 'owner_mismatch'));
 }
 
 /** Fail closed before a request leaves the device. */
@@ -52,9 +55,9 @@ export function assertActiveAccountOwner(ownerId: string): void {
 /** Remove every global (unscoped) account-derived cache. Guest work
  *  awaiting an explicit merge choice and owner-scoped quarantined
  *  queues/caches survive; the next account can neither see nor
- *  upload them. Opened-paper files in the service-worker cache are
- *  account-derived too, so they go as well. */
-export function clearGlobalAccountCaches(): void {
+ *  upload them. Opened-paper files go too, except guest -> login
+ *  (public PDFs, same person continuing). */
+export function clearGlobalAccountCaches(clearPapers = true): void {
   try {
     const doomed: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -64,9 +67,14 @@ export function clearGlobalAccountCaches(): void {
     for (const key of doomed) localStorage.removeItem(key);
   } catch { /* storage unavailable */ }
   try { sessionStorage.removeItem('studenthub_last_tab_v1'); } catch { /* ignore */ }
-  try {
-    if (typeof caches !== 'undefined') void caches.delete('studenthub-papers-v1').catch(() => false);
-  } catch { /* ignore */ }
+  // Papers are public catalogue PDFs: guest -> login keeps the
+  // offline cache (see shouldClearPapersCache); logout / A -> B
+  // passes clearPapers so opened papers do not linger.
+  if (clearPapers) {
+    try {
+      if (typeof caches !== 'undefined') void caches.delete('studenthub-papers-v1').catch(() => false);
+    } catch { /* ignore */ }
+  }
 }
 
 /** Account deletion (not logout): the account will never sign in
@@ -96,8 +104,9 @@ export function clearDeletedAccountCaches(userId: string): void {
  *  (login, logout, A→B) clears global caches first. */
 export function setActiveAccountOwner(ownerId: string | null): void {
   if (activeOwnerId === ownerId) return;
+  const previousOwner = activeOwnerId;
   activeOwnerId = ownerId;
-  clearGlobalAccountCaches();
+  clearGlobalAccountCaches(shouldClearPapersCache(previousOwner, ownerId));
   try {
     window.dispatchEvent(new CustomEvent(ACCOUNT_CHANGE_EVENT, { detail: { ownerId } }));
   } catch { /* ignore */ }
@@ -144,4 +153,16 @@ export function acquireReplayLease(kind: string, ownerId: string): ReplayLease |
       } catch { /* ignore */ }
     },
   };
+}
+
+// Cross-tab account change: another tab signing in/out rewrites the
+// cached user. Adopt that owner here immediately, so this tab's
+// queued work for the previous account is held in its quarantined
+// queue instead of sending under the new account's cookie. App.tsx
+// listens too and swaps the rendered user.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key !== CACHED_USER_KEY && event.key !== null) return;
+    setActiveAccountOwner(initialOwner());
+  });
 }

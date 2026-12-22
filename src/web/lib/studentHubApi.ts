@@ -11,15 +11,15 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
-import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
+import { preferencePatchBody, validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
 import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
 export type { GridFeature } from '@shared/gridMenu';
 export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type ReplayResult, type TaskQueueOp } from '@shared/offlineQueue';
 import { acquireReplayLease, assertActiveAccountOwner, getActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch } from './activeAccount';
-import { ownerScopedKey } from '@shared/accountScope';
-import { apiErrorMessage, isFailureBody, preferenceVersionOf, serverErrorOf } from '@shared/apiErrors';
+import { ownerScopedKey, partitionByOwner } from '@shared/accountScope';
+import { apiErrorMessage, isFailureBody, preferenceVersionOf, serverCodeOf, serverErrorOf } from '@shared/apiErrors';
 export type { TaskQueueOp, ReplayResult } from '@shared/offlineQueue';
 export { nextTempId } from '@shared/offlineQueue';
 
@@ -92,39 +92,33 @@ let preferenceWriteChain: Promise<unknown> = Promise.resolve();
 export function updatePreferences(patch: UserPreferences, ownerId?: string): Promise<UserPreferences> {
   const request = preferenceWriteChain.then(async (): Promise<UserPreferences> => {
     const owner = ownerId ?? getActiveAccountOwner() ?? undefined;
-    const send = async (base: UserPreferences | undefined, version: string | number | undefined) => {
+    const send = async (version: string | number | undefined) => {
       if (ownerId) assertActiveAccountOwner(ownerId);
       const response = await fetch('/api/user/preferences', {
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          preferences: base ? { ...base, ...patch } : patch,
-          ...(version !== undefined ? { version } : {}),
-        }),
+        // Patch + base version only, never a stale full copy of
+        // every key (that overwrote newer keys from other devices).
+        body: JSON.stringify(preferencePatchBody(patch, version)),
       });
       const body = await response.json().catch(() => null) as
         { preferences?: unknown; error?: unknown } | null;
       return { response, body };
     };
     const known = owner ? lastKnownPreferences.get(owner) : undefined;
-    // Merged-over-latest only when a version guards it: without a
-    // version the backend merges the patch itself, and sending a
-    // possibly stale full copy could clobber another device's key.
-    let { response, body } = await send(
-      known?.version !== undefined ? known.prefs : undefined, known?.version,
-    );
+    let { response, body } = await send(known?.version);
     if (response.status === 409) {
-      // Someone else saved first. Take the newest server prefs
-      // (from the 409 body when present, else a fresh GET), put
-      // our patch on top, and retry exactly once.
-      let latest = validatePreferences(body?.preferences);
+      // Someone else saved first. Merge on conflict instead of
+      // overwriting: re-send only our patch against the newest
+      // server version (from the 409 body, else a fresh GET) so
+      // their keys survive underneath ours. Retry exactly once.
       let version = preferenceVersionOf(body);
-      if (!latest) {
-        latest = await fetchPreferences(ownerId).catch(() => null);
+      if (!validatePreferences(body?.preferences)) {
+        await fetchPreferences(ownerId).catch(() => null);
         version = owner ? lastKnownPreferences.get(owner)?.version : undefined;
       }
-      ({ response, body } = await send(latest ?? known?.prefs, version));
+      ({ response, body } = await send(version));
     }
     if (!response.ok || isFailureBody(body)) {
       const error = new Error(apiErrorMessage(
@@ -290,8 +284,9 @@ async function parseJsonResponse<T>(response: Response, fallbackMessage: string)
   if (!response.ok || isFailureBody(parsed)) {
     const error = new Error(apiErrorMessage(
       response.status, serverErrorOf(parsed), fallbackMessage,
-    )) as Error & { status?: number };
+    )) as Error & { status?: number; code?: string };
     error.status = response.status;
+    error.code = serverCodeOf(parsed);
     throw error;
   }
 
@@ -1047,15 +1042,25 @@ export async function fetchStudentHubTasks(program: string, semester: number, se
     throw error;
   }
 }
-async function taskRequest(path: string, init: RequestInit) {
-  const response = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init });
+async function taskRequest(path: string, init: RequestInit, ownerId?: string) {
+  const response = await fetch(path, {
+    credentials: 'include',
+    // Queue replay names its owner: if the session switched accounts
+    // mid-replay the server rejects 409 owner_mismatch instead of
+    // applying this account's queued work under the other account.
+    headers: {
+      'Content-Type': 'application/json',
+      ...(ownerId ? { 'X-StudentHub-Owner-Id': ownerId } : {}),
+    },
+    ...init,
+  });
   return parseJsonResponse<Record<string, unknown>>(response, 'Unable to save task');
 }
-export const createStudentHubTask = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) });
-export const updateStudentHubTask = (id: number, body: Record<string, unknown>) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) });
-export const deleteStudentHubTask = (id: number) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' });
-export const toggleStudentHubTaskDone = (id: number, done?: boolean) =>
-  taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: JSON.stringify(done === undefined ? {} : { done }) });
+export const createStudentHubTask = (body: Record<string, unknown>, ownerId?: string) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) }, ownerId);
+export const updateStudentHubTask = (id: number, body: Record<string, unknown>, ownerId?: string) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) }, ownerId);
+export const deleteStudentHubTask = (id: number, ownerId?: string) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' }, ownerId);
+export const toggleStudentHubTaskDone = (id: number, done?: boolean, ownerId?: string) =>
+  taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: JSON.stringify(done === undefined ? {} : { done }) }, ownerId);
 
 // --- Offline task queue -------------------------------------------------
 // Mutations made with no internet wait here (per user) and replay on
@@ -1072,7 +1077,21 @@ export function loadTaskQueue(userId: string): TaskQueueOp[] {
 }
 
 export function enqueueTaskMutation(userId: string, op: TaskQueueOp): void {
-  writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), op));
+  // Bind the entry to its owner: even if it is ever read from the
+  // wrong queue, replay holds it for this account instead of
+  // sending it under whoever is signed in then.
+  writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), { ...op, ownerId: userId }));
+}
+
+/** Move entries stamped for another account back to that owner's
+ *  quarantined queue; they are held there, never sent or dropped. */
+function holdForeignTaskOps(userId: string): void {
+  const { mine, foreign } = partitionByOwner(loadTaskQueue(userId), userId);
+  if (!foreign.length) return;
+  writeCache(taskQueueKey(userId), mine);
+  for (const op of foreign) {
+    writeCache(taskQueueKey(op.ownerId!), enqueueTaskOp(loadTaskQueue(op.ownerId!), op));
+  }
 }
 
 const replayInFlightByOwner = new Map<string, Promise<ReplayResult>>();
@@ -1100,6 +1119,7 @@ export function replayTaskQueue(userId: string): Promise<ReplayResult> {
     if (!isActiveAccountOwner(userId)) {
       return { applied: 0, remaining: loadTaskQueue(userId), dropped: [], idMap: {} };
     }
+    holdForeignTaskOps(userId);
     const lease = acquireReplayLease('tasks', userId);
     if (!lease) {
       // Another tab is replaying this queue and re-reads it each
@@ -1124,12 +1144,18 @@ export function replayTaskQueue(userId: string): Promise<ReplayResult> {
             // (8-128 chars of [A-Za-z0-9._:-]; newClientOpId's UUID
             // and fallback both fit).
             const body = op.clientOpId ? { ...op.body, clientId: op.clientOpId } : op.body;
-            const res = await createStudentHubTask(body) as { task?: StudentHubTask };
-            return { realId: res.task?.id };
+            const res = await createStudentHubTask(body, userId) as { task?: StudentHubTask };
+            // Server task reconciles edits/done folded in after a
+            // lost first response (idempotent replay returns the
+            // original task, not the edited body).
+            return {
+              realId: res.task?.id,
+              serverTask: res.task as unknown as Record<string, unknown> | undefined,
+            };
           }
-          if (op.kind === 'update') await updateStudentHubTask(op.id, op.body);
-          else if (op.kind === 'delete') await deleteStudentHubTask(op.id);
-          else await toggleStudentHubTaskDone(op.id, op.done);
+          if (op.kind === 'update') await updateStudentHubTask(op.id, op.body, userId);
+          else if (op.kind === 'delete') await deleteStudentHubTask(op.id, userId);
+          else await toggleStudentHubTaskDone(op.id, op.done, userId);
           return undefined;
         },
       });
@@ -1276,6 +1302,9 @@ export interface CrExamInput {
   courseCode: string; date: string; start: string; end: string;
   rooms: string[]; teacher: string;
   originalCourseCode?: string; originalDate?: string;
+  // Move destination is program/semester/section above; these name
+  // where the exam currently lives (CR rights needed on both ends).
+  originalProgram?: string; originalSemester?: number; originalSection?: string;
 }
 export const createCrExam = (input: CrExamInput) =>
   crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add exam');

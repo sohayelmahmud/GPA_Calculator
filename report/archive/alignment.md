@@ -18,7 +18,6 @@ Docs lag code in several places — Google auth was updated 11 Dec 2026 and migr
 - Navigation: Today/Timetable/Explore/You in-memory tabs on `/`, GPA at `/gpa`, legacy `/profile`. Target is Today/Timetable/You with GPA as a routed view from Today. Explore hidden by design until ready (Jim).
 - Guest-to-account transfer is registration-time only (`/api/sync-guest`); signing into an existing account does not offer transfer.
 - Removed-course sync exists; routine overrides have no offline pending-sync (online only).
-- `/api/roll-rules` still not mounted in this Worker (admin frontend calls it, per TRD).
 
 ## Plan.md phase status (from code, remote D1 unverified)
 
@@ -26,5 +25,4 @@ Docs lag code in several places — Google auth was updated 11 Dec 2026 and migr
 - Phase 2 Auth & onboarding: mostly built (email OTP, Google, dynamic programmes, availability API). Remaining: guest restriction, first-sign-in onboarding prompt, docs refresh.
 - Phase 3 Remove/restore & safe API: built (removed courses + overrides + safe JSON). Remaining: offline pending-sync for overrides.
 - Phase 4 Today/Timetable/You UI: largely built to UI_Spec tokens/radius. Remaining: nav target (drop Explore from default, GPA from Today), loading skeletons, dead bell decision.
-- Phase 5 Admin cleanup: cannot assess from this repo (separate app).
 - Phase 6 QA/deployment: no tests, no CI in repo. Grade-calc unit tests are the first step.

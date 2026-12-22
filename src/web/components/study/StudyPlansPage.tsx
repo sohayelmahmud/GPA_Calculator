@@ -391,7 +391,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
           2026). All plans only, never inside a plan. */}
       {!draft && !openPlan && (
         <button type="button" aria-label="New study plan" onClick={startCreate}
-          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#16336d] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="plus" className="h-7 w-7" />
         </button>

@@ -38,6 +38,22 @@ export async function ensureTasksSchema(db: D1Database): Promise<void> {
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL",
   ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
   await makeCreatorNullable(db);
+  // Ownerless section tags (creator deleted their account): the
+  // table UNIQUE includes created_by, and NULLs never conflict in
+  // SQLite, so ownerless duplicates could pile up. Dedupe (keep
+  // the oldest; tasks reference tags by title, not id) and add a
+  // partial unique index for the ownerless shape. Recorded in
+  // migration 0026.
+  for (const sql of [
+    `DELETE FROM task_tags WHERE created_by IS NULL AND id NOT IN (
+       SELECT MIN(id) FROM task_tags WHERE created_by IS NULL
+       GROUP BY scope, COALESCE(program, ''), COALESCE(semester, -1),
+                COALESCE(section, ''), lower(title))`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_task_tags_ownerless
+       ON task_tags(scope, COALESCE(program, ''), COALESCE(semester, -1),
+                    COALESCE(section, ''), lower(title))
+       WHERE created_by IS NULL`,
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists / raced */ } }
 }
 
 // One-time rebuild for databases created before created_by became
@@ -205,17 +221,7 @@ function sectionClause(p: any): { sql: string; binds: unknown[] } {
   const marks = variants.map(() => '?').join(',');
   return { sql: `(UPPER(section) IN (${marks}) OR section IS NULL)`, binds: variants };
 }
-async function taskCapReached(c: any, v: any, p: any, userId: string): Promise<boolean> {
-  if (v.scope === 'personal') {
-    return await countRows(c,
-      "SELECT COUNT(*) AS n FROM tasks WHERE scope='personal' AND created_by=?",
-      [userId]) >= MAX_PERSONAL_TASKS;
-  }
-  const section = sectionClause(p);
-  return await countRows(c,
-    `SELECT COUNT(*) AS n FROM tasks WHERE scope='section' AND program=? AND semester=? AND ${section.sql}`,
-    [p.program, p.semester, ...section.binds]) >= MAX_SECTION_TASKS;
-}
+// Task cap is enforced atomically inside the create insert (below).
 async function tagCapReached(c: any, scope: string, p: any, userId: string): Promise<boolean> {
   if (scope === 'personal') {
     return await countRows(c,
@@ -372,18 +378,28 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
       .bind(user.id, user.id, clientId).first().catch(() => null);
     if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
   }
-  if (await taskCapReached(c, v, p, user.id)) {
+  // Atomic cap: the count is checked inside the insert statement,
+  // so parallel creates cannot both pass a separate count check
+  // and exceed the cap. changes=0 with no clientId duplicate means
+  // the cap refused it.
+  const section = sectionClause(p);
+  const capWhere = v.scope === 'personal'
+    ? `WHERE (SELECT COUNT(*) FROM tasks WHERE scope='personal' AND created_by=?) < ${MAX_PERSONAL_TASKS}`
+    : `WHERE (SELECT COUNT(*) FROM tasks WHERE scope='section' AND program=? AND semester=? AND ${section.sql}) < ${MAX_SECTION_TASKS}`;
+  const capBinds = v.scope === 'personal' ? [user.id] : [p.program, p.semester, ...section.binds];
+  const cols = 'scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at';
+  const insertSql = clientId
+    ? `INSERT INTO tasks (${cols},client_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${capWhere} ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
+    : `INSERT INTO tasks (${cols}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${capWhere}`;
+  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : []), ...capBinds];
+  const r = await c.env.gpa_db.prepare(insertSql).bind(...insertBinds).run();
+  if (!r.meta.changes && !clientId) {
     return c.json({
       error: v.scope === 'section'
         ? 'This section already has the maximum number of deadlines. Delete old ones first.'
         : 'You already have the maximum number of tasks. Delete old ones first.',
     }, 409);
   }
-  const insertSql = clientId
-    ? `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
-    : `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
-  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : [])];
-  const r = await c.env.gpa_db.prepare(insertSql).bind(...insertBinds).run();
   if (clientId && !r.meta.changes) {
     const existing = await c.env.gpa_db.prepare(
       `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at
@@ -391,9 +407,12 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
        WHERE t.created_by=? AND t.client_id=?`)
       .bind(user.id, user.id, clientId).first();
     if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
-    // Index said duplicate but the row is gone (deleted between):
-    // fall through is unsafe, so ask the client to retry as new.
-    return c.json({ error: 'Task already created with this clientId' }, 409);
+    // No duplicate row: the atomic cap refused this create.
+    return c.json({
+      error: v.scope === 'section'
+        ? 'This section already has the maximum number of deadlines. Delete old ones first.'
+        : 'You already have the maximum number of tasks. Delete old ones first.',
+    }, 409);
   }
   return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], slotWarning: slotWarningFor(v.scope, v.courseCode, slotIds), scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
 });

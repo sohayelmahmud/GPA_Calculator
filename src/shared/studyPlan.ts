@@ -386,8 +386,39 @@ export function validateStudyPlan(value: unknown): StudyPlan | null {
 // latest snapshot per plan wins, delete cancels a queued upsert.
 
 export type StudyPlanQueueOp =
-  | { kind: 'upsert'; plan: StudyPlan }
-  | { kind: 'delete'; planId: string };
+  | { kind: 'upsert'; plan: StudyPlan; ownerId?: string }
+  | { kind: 'delete'; planId: string; ownerId?: string };
+
+/** Guest merge, same plan ID on both sides: newest updatedAt wins,
+ *  so a newer guest edit is never discarded for an older account
+ *  copy (and vice versa). Returns the merged cache plus the plans
+ *  that must sync up (new or guest-newer). */
+export function mergeGuestPlans(
+  mine: StudyPlan[], guest: StudyPlan[],
+): { merged: StudyPlan[]; toSync: StudyPlan[] } {
+  const merged = [...mine];
+  const toSync: StudyPlan[] = [];
+  for (const plan of guest) {
+    const index = merged.findIndex((own) => own.id === plan.id);
+    if (index < 0) {
+      merged.push(plan);
+      toSync.push(plan);
+    } else if (plan.updatedAt > merged[index].updatedAt) {
+      merged[index] = plan;
+      toSync.push(plan);
+    }
+  }
+  return { merged, toSync };
+}
+
+/** Rewrite a queued plan op to its stable remapped ID (409: the ID
+ *  belongs to another account). Reusing one remap means a repeated
+ *  edit/replay updates the same server plan, never a duplicate. */
+export function remapPlanOp(op: StudyPlanQueueOp, remappedId: string): StudyPlanQueueOp {
+  return op.kind === 'upsert'
+    ? { ...op, plan: { ...op.plan, id: remappedId } }
+    : { ...op, planId: remappedId };
+}
 
 export function enqueueStudyPlanOp(queue: StudyPlanQueueOp[], op: StudyPlanQueueOp): StudyPlanQueueOp[] {
   const planId = op.kind === 'upsert' ? op.plan.id : op.planId;
@@ -399,6 +430,7 @@ export function isValidStudyPlanQueue(value: unknown): value is StudyPlanQueueOp
   return value.every((item) => {
     if (!item || typeof item !== 'object') return false;
     const op = item as Record<string, unknown>;
+    if (op.ownerId !== undefined && typeof op.ownerId !== 'string') return false;
     if (op.kind === 'delete') return typeof op.planId === 'string';
     if (op.kind === 'upsert') return validateStudyPlan(op.plan) !== null;
     return false;

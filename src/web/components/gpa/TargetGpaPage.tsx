@@ -4,6 +4,7 @@ import type { AppData } from '@shared/types';
 import { pruneTargetGpa, type TargetGpaPreference } from '@shared/preferences';
 import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget, type TradeoffTable } from '@shared/targetGpa';
 import { classifySemesters } from '@shared/semesterCompletion';
+import { computeCourse } from '@shared/grade';
 import { Card, Icon } from '@/components/shared';
 import {
   fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId, loadTargetGpa,
@@ -244,9 +245,9 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
             Semester picker sits outside the hero as its own row below. */}
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="min-w-0">
-            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Current CGPA</p>
+            <p className="text-[10px] font-bold uppercase leading-tight tracking-wide text-[#667085] min-[360px]:text-[11px]">Current CGPA</p>
             <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#172235]">{fmt(current.cgpa)}</p>
-            <p className="whitespace-nowrap text-[10px] text-[#667085] min-[360px]:text-[11px]">{current.doneCredits} credits done</p>
+            <p className="text-[10px] leading-tight text-[#667085] min-[360px]:text-[11px]">{current.doneCredits} credits done</p>
           </div>
           <div className="min-w-0">
             <label className="block text-[10px] font-bold uppercase tracking-wide text-[#344054] min-[360px]:text-[11px]">Target CGPA
@@ -263,7 +264,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
             <p className="mt-0.5 whitespace-nowrap text-[10px] text-[#667085]">tap to edit</p>
           </div>
           <div className="min-w-0">
-            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Required SGPA</p>
+            <p className="text-[10px] font-bold uppercase leading-tight tracking-wide text-[#667085] min-[360px]:text-[11px]">Required SGPA</p>
             <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#16336d]">{required ? fmt(Math.max(0, required.required)) : '—'}</p>
             <p className={`whitespace-nowrap text-[11px] font-extrabold ${required?.status === 'impossible' ? 'text-red-600' : 'text-emerald-700'}`}>
               {required ? (required.status === 'impossible' ? 'Impossible' : required.status === 'secured' ? 'Secured ✓' : 'Achievable ✓') : 'set target'}
@@ -283,15 +284,15 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
           <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Projected SGPA</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">Projected SGPA</p>
               <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedSgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">New CGPA</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">New CGPA</p>
               <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedCgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Buffer</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">Buffer</p>
               {required
                 ? <p className={`mt-0.5 text-xl font-extrabold leading-tight ${projection.projectedSgpa >= required.required ? 'text-emerald-700' : 'text-red-600'}`}>
                     {projection.projectedSgpa >= required.required ? '+' : '−'}{fmt(Math.abs(projection.projectedSgpa - required.required))}
@@ -321,13 +322,17 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       {courses.map((course) => {
         const letter = pref.courseTargets[course.id] ?? '';
         const target = letter ? courseTarget(course, data.marks, data.gradeScale, letter) : null;
+        // Current marks show whether or not a target grade is picked;
+        // before this, no target read as "no marks yet" (audit fix).
+        const computed = computeCourse(course, data.marks, data.gradeScale);
+        const current = { coursePercent: target?.currentPercent ?? computed.coursePercent, letter: target?.currentLetter ?? computed.letter };
         const chip = target?.status === 'secured' ? 'bg-emerald-100 text-emerald-800'
           : target?.status === 'impossible' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800';
         return <Card key={course.id}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-[#172235]">{course.code ? `${course.code} · ` : ''}{course.name}</h2>
-              <p className="mt-1 text-xs text-[#667085]">{course.credits} credits{target?.currentPercent !== null && target?.currentPercent !== undefined ? ` · now ${fmt(target.currentPercent, 1)}%${target.currentLetter ? ` (${target.currentLetter})` : ''}` : ' · no marks yet'}</p>
+              <p className="mt-1 text-xs text-[#667085]">{course.credits} credits{current.coursePercent !== null && current.coursePercent !== undefined ? ` · now ${fmt(current.coursePercent, 1)}%${current.letter ? ` (${current.letter})` : ''}` : ' · no marks yet'}</p>
             </div>
             {target && <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${chip}`}>
               {target.status === 'secured' ? 'Secured' : target.status === 'impossible' ? 'Impossible' : 'On track'}

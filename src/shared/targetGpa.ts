@@ -52,7 +52,13 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
   // still be pulled down by future items, so it only counts as
   // guaranteed once the final is graded (nothing comes after it).
   const finalGraded = components.some((c) => c.kind === 'final' && c.graded);
-  const atRisk = finalGraded ? 0
+  // A known future assignment/quiz item (entered, not yet obtained)
+  // can still pull that average down even after the final is graded,
+  // so 'secured' must wait for it too (same rule as computePart's
+  // completeness in grade.ts).
+  const futureItem = partMarks.some((m) =>
+    (m.kind === 'assignment' || m.kind === 'quiz') && m.obtained === null && weights[m.kind] > 0);
+  const atRisk = finalGraded && !futureItem ? 0
     : components.filter((c) => c.graded && (c.kind === 'assignment' || c.kind === 'quiz'))
       .reduce((sum, c) => sum + (c.score ?? 0), 0);
   const guaranteedEarned = earned - atRisk;
@@ -215,7 +221,8 @@ export function courseTarget(course: Course, marks: Mark[], gradeScale: GradeSca
   const status: TargetStatus =
     maxReachablePercent < entry.min_percent - 1e-9
       || parts.some((part) => part.earned + part.remainingWeight < floor - 1e-9) ? 'impossible'
-    : weighted((part) => part.guaranteedEarned) >= entry.min_percent - 1e-9
+    : !labSchemeMissing
+      && weighted((part) => part.guaranteedEarned) >= entry.min_percent - 1e-9
       && parts.every((part) => part.guaranteedEarned >= floor - 1e-9) ? 'secured'
     : 'on-track';
   const sorted = [...gradeScale].sort((a, b) => b.min_percent - a.min_percent);

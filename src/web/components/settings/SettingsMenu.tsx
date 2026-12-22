@@ -223,7 +223,7 @@ export default function SettingsMenu({
       <PrivacyView
         onBack={goBackToMenu}
         onContact={() => openPage('contact')}
-        onProfile={() => navigate('/profile')}
+        onProfile={() => (user ? openPage('accountSecurity') : navigate('/auth'))}
       />
     );
   }

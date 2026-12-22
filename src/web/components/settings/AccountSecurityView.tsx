@@ -113,6 +113,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const emailInputRef = useRef<HTMLInputElement>(null);
@@ -345,6 +347,28 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.');
       setDeletingAccount(false);
+    }
+  };
+
+  // Moved from the legacy /profile page (now redirected here).
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      const response = await fetch('/api/export', { credentials: 'include' });
+      if (!response.ok) throw new Error('Unable to export data');
+      const exportedData: unknown = await response.json();
+      const blob = new Blob([JSON.stringify(exportedData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gpa-data.json';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Unable to export data');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -611,6 +635,23 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             {passwordBusy ? 'Saving…' : user.hasPassword ? 'Change Password' : 'Set Password'}
           </button>
         </form>
+      </SettingsGroup>
+
+      <SettingsGroup label="YOUR DATA">
+        <h2 className="text-sm font-semibold text-[#172235]">Export data</h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+          Download a JSON copy of your account data.
+        </p>
+        {exportError && <p role="alert" className="mt-2 text-xs text-red-700">{exportError}</p>}
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={() => void handleExport()}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Icon name="download" className="h-4 w-4" />
+          {exporting ? 'Exporting…' : 'Export data'}
+        </button>
       </SettingsGroup>
 
       <SettingsGroup label="DANGER ZONE">

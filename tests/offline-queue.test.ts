@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyQueuedOps, enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, nextTempId, replayTaskOps, rewriteTempTaskOps, settleReplayedOp, type TaskQueueOp } from '../src/shared/offlineQueue.ts';
+import { applyQueuedOps, enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, nextTempId, reconcileCreateResponse, replayTaskOps, rewriteTempTaskOps, settleReplayedOp, type TaskQueueOp } from '../src/shared/offlineQueue.ts';
+import { fieldBlocksSwReload, isEditedFieldDirty } from '../src/shared/dirtyForm.ts';
+import { partitionByOwner, shouldClearPapersCache } from '../src/shared/accountScope.ts';
+import { preferencePatchBody } from '../src/shared/preferences.ts';
 
 const body = { scope: 'personal', title: 'Revise DS', dueAt: '2026-12-20T10:00:00.000Z' };
 
@@ -298,5 +301,85 @@ test('settle/rewrite helpers: applied delete clears queued edits', () => {
   assert.deepEqual(
     rewriteTempTaskOps([{ kind: 'done', id: -1, done: true }], -1, 10),
     [{ kind: 'done', id: 10, done: true }],
+  );
+});
+
+test('create reconcile: edit/done folded in after a lost response are still owed', () => {
+  const op = {
+    kind: 'create' as const, tempId: -1, clientOpId: 'op-12345678', ownerId: 'user-a',
+    body: { ...body, title: 'Revise OOP' }, done: true,
+  };
+  // Idempotent replay returned the original task (old title, not done).
+  const owed = reconcileCreateResponse(op, 42, { id: 42, title: 'Revise DS', dueAt: body.dueAt, done: false });
+  assert.deepEqual(owed.map((item) => item.kind), ['update', 'done']);
+  assert.equal((owed[0] as { body: { title: string } }).body.title, 'Revise OOP');
+  assert.deepEqual(owed[1], { kind: 'done', id: 42, done: true, ownerId: 'user-a' });
+  // Server already matches: nothing owed. Desired undone also reconciles.
+  assert.deepEqual(reconcileCreateResponse(op, 42, { title: 'Revise OOP', dueAt: body.dueAt, done: true }), []);
+  assert.deepEqual(
+    reconcileCreateResponse({ ...op, done: false }, 42, { title: 'Revise OOP', dueAt: body.dueAt, done: true }),
+    [{ kind: 'done', id: 42, done: false, ownerId: 'user-a' }],
+  );
+});
+
+test('create replay applies reconcile follow-ups against the real ID', async () => {
+  const store = {
+    queue: [{
+      kind: 'create', tempId: -1, clientOpId: 'op-12345678',
+      body: { ...body, title: 'Revise OOP' }, done: true,
+    }] as TaskQueueOp[],
+  };
+  const applied: TaskQueueOp[] = [];
+  const result = await replayTaskOps({
+    load: () => [...store.queue],
+    save: (queue) => { store.queue = [...queue]; },
+    isRetryable: () => true,
+    apply: async (op) => {
+      applied.push(op);
+      return op.kind === 'create'
+        ? { realId: 42, serverTask: { id: 42, title: 'Revise DS', dueAt: body.dueAt, done: false } }
+        : undefined;
+    },
+  });
+  assert.deepEqual(applied.map((op) => op.kind), ['create', 'update', 'done']);
+  assert.deepEqual(store.queue, []);
+  assert.equal(result.idMap[-1], 42);
+});
+
+test('SW dirty form: search/select/checkbox never block, cleared field does', () => {
+  assert.equal(fieldBlocksSwReload('INPUT', 'search'), false);
+  assert.equal(fieldBlocksSwReload('SELECT'), false);
+  assert.equal(fieldBlocksSwReload('INPUT', 'checkbox'), false);
+  assert.equal(fieldBlocksSwReload('INPUT', 'radio'), false);
+  assert.equal(fieldBlocksSwReload('INPUT', 'text'), true);
+  assert.equal(fieldBlocksSwReload('TEXTAREA'), true);
+  assert.equal(isEditedFieldDirty('old title', ''), true); // cleared = edited
+  assert.equal(isEditedFieldDirty('old title', 'old title'), false);
+  assert.equal(isEditedFieldDirty(undefined, ''), true);
+});
+
+test('queue entries bound to owner: foreign entries held, legacy entries stay', () => {
+  const { mine, foreign } = partitionByOwner([
+    { ownerId: 'user-a', n: 1 }, { ownerId: 'user-b', n: 2 }, { n: 3 },
+  ], 'user-a');
+  assert.deepEqual(mine.map((item) => item.n), [1, 3]);
+  assert.deepEqual(foreign.map((item) => item.n), [2]);
+});
+
+test('papers cache: kept guest -> login, cleared on logout and A -> B', () => {
+  assert.equal(shouldClearPapersCache(null, 'user-a'), false);
+  assert.equal(shouldClearPapersCache('user-a', null), true);
+  assert.equal(shouldClearPapersCache('user-a', 'user-b'), true);
+  assert.equal(shouldClearPapersCache('user-a', 'user-a'), false);
+});
+
+test('preference save sends patch + base version, never a stale full copy', () => {
+  assert.deepEqual(
+    preferencePatchBody({ theme: 'primary' }, 7),
+    { preferences: { theme: 'primary' }, version: 7 },
+  );
+  assert.deepEqual(
+    preferencePatchBody({ mode: 'dark' }, undefined),
+    { preferences: { mode: 'dark' } },
   );
 });

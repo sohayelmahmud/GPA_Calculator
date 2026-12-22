@@ -126,6 +126,7 @@ test('TasksPage: Personal constant, no custom-default surface left', () => {
   // A former default missing from storage is recovered as a
   // custom tab, never lost and never default again.
   assert.match(page, /recoveredList/);
-  // Manage lists always labels Personal as Default.
-  assert.match(page, />Default<\/span>/);
+  // Manage lists shows Personal with no Default badge/label
+  // (Personal is constant; there is no default list any more).
+  assert.doesNotMatch(page, />Default<\/span>/);
 });

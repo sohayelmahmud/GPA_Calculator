@@ -30,8 +30,9 @@
 // - Export is the whole account (tasks, tags, plans, preferences,
 //   saved papers, hidden courses), with no password/token secrets.
 // - Signup consent is enforced server-side BEFORE the OTP is
-//   consumed, so ticking the box and retrying with the same code
-//   still works; the register form shows Terms/Privacy + a gate.
+//   consumed, so retrying with consent and the same code still
+//   works; the register form shows the approved small text under
+//   Create Account (no checkbox — see the UI test below).
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -313,6 +314,10 @@ test('[R4-FAIL] retention: long-expired sessions/OTP/attempts/messages/tokens/sc
          VALUES (5, ?, 'keep@x.test', 'BCS', 2, '2B', 'rejected', '["cr-verify/5/0.png"]', ?)`,
     user.id, new Date(old).toISOString());
   kv.store.set('cr-verify/5/0.png', 'screenshot-bytes');
+  // Screenshots go 30 days after the DECISION, not after filing:
+  // this one was decided long ago, so it is cleaned this run.
+  try { h.raw('ALTER TABLE cr_applications ADD COLUMN decided_at TEXT'); } catch { /* exists */ }
+  h.raw('UPDATE cr_applications SET decided_at = ? WHERE id = 5', new Date(old).toISOString());
 
   // Scheduled handler if the fix adds one; otherwise ordinary
   // traffic must trigger opportunistic cleanup.
@@ -453,11 +458,22 @@ test('[R4-FAIL] signup consent: register without consent rejected before OTP bur
   assert.ok(h.one('SELECT id FROM users WHERE email = ?', email));
 });
 
-test('[R4-FAIL] signup consent UI: register form links Terms/Privacy behind a consent gate', () => {
+test('signup consent UI: exact small text under Create Account, no checkbox', () => {
+  // Approved design (Jim, 22 Dec 2026): small text under the
+  // Create Account button; only Terms/Privacy linked, essential
+  // cookies plain text, no checkbox and no banner. The old
+  // checkbox expectation was stale and must not come back.
   const auth = read('src/web/pages/Auth.tsx');
-  assert.match(auth, /terms/i, 'register form never mentions Terms');
-  assert.match(auth, /privacy/i, 'register form never mentions Privacy');
-  assert.match(auth, /consent|agree|accept/i, 'no consent control on the register form');
-  assert.match(auth, /type="checkbox"|role="checkbox"|aria-checked/,
-    'consent is not a toggleable control');
+  const buttonAt = auth.indexOf("'Create Account'");
+  const consentAt = auth.indexOf('By continuing, you agree to our');
+  assert.ok(buttonAt >= 0 && consentAt > buttonAt,
+    'consent text is not under the Create Account button');
+  assert.match(auth, /By continuing, you agree to our\{' '\}\s*<Link to="\/terms"[^>]*>Terms of Service<\/Link>,\{' '\}\s*<Link to="\/privacy"[^>]*>Privacy Policy<\/Link>, and use of essential cookies\./,
+    'exact approved consent line changed');
+  assert.doesNotMatch(auth, /<Link[^>]*>[^<]*essential cookies/i,
+    'essential cookies must stay plain text, not a link');
+  assert.doesNotMatch(auth, /type="checkbox"|role="checkbox"/,
+    'signup must not gain a consent checkbox');
+  assert.match(auth, /consent: true,/,
+    'register submit sends consent with the approved implicit-consent text');
 });

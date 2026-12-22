@@ -12,7 +12,7 @@
 // address, so IP-keyed limits only guard the unauthenticated
 // surfaces; anything signed-in keys on the account instead.
 
-type Bucket = { count: number; windowStart: number };
+type Bucket = { count: number; windowStart: number; windowMs: number };
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 5000;
 
@@ -25,15 +25,25 @@ export function claimRateLimit(
 ): RateVerdict {
     const bucket = buckets.get(key);
     if (!bucket || now - bucket.windowStart >= windowMs) {
-        if (buckets.size >= MAX_BUCKETS) {
-            // Bound memory: drop every expired bucket. Live buckets
-            // stay, so a flood of distinct keys cannot reset the
-            // counters that are actively limiting someone.
+        if (!bucket && buckets.size >= MAX_BUCKETS) {
+            // Bound memory: drop every bucket expired under ITS OWN
+            // window. (Old purge used the current call's window for
+            // all buckets, so a 1-minute rule purged live 24-hour
+            // counters and reset those limits.) Live buckets stay,
+            // so a flood of distinct keys cannot reset the counters
+            // that are actively limiting someone; if the map is
+            // still full of live buckets the new key goes untracked
+            // (this is a brake, not a security boundary) rather
+            // than evicting a live counter.
             for (const [k, b] of buckets) {
-                if (now - b.windowStart >= windowMs) buckets.delete(k);
+                if (now - b.windowStart >= b.windowMs) buckets.delete(k);
             }
+            if (buckets.size >= MAX_BUCKETS) return { ok: true, retryAfterSec: 0 };
         }
-        buckets.set(key, { count: 1, windowStart: now });
+        // Synchronous claim+increment: atomic within the isolate
+        // (no await between check and increment), so parallel
+        // requests in one isolate cannot slip past together.
+        buckets.set(key, { count: 1, windowStart: now, windowMs });
         return { ok: true, retryAfterSec: 0 };
     }
     if (bucket.count >= limit) {

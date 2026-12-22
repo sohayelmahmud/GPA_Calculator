@@ -131,8 +131,12 @@ const OTP_RESEND_COOLDOWN_MS = 1000 * 60;
 // cap stops one inbox being spammed / one code being re-rolled all
 // day to reset the guess budget; the IP cap is deliberately loose
 // because a whole campus can share one NAT address.
-const OTP_SEND_CAP_PER_EMAIL = 10;
-const OTP_SEND_CAP_PER_IP = 50;
+export const OTP_SEND_CAP_PER_EMAIL = 10;
+// A campus NAT can put thousands of students behind one address, so
+// the IP cap is only a runaway brake (100 inboxes maxed out), never
+// the real limit: the per-email cap above is. 50/day locked the
+// whole campus out after ~5 students used their full allowance.
+export const OTP_SEND_CAP_PER_IP = 1000;
 const OTP_SEND_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 // Old logic (kept for reference, replaced below): verification read
@@ -834,32 +838,50 @@ authRoutes.post('/api/auth/logout', async (c) => {
 // Google-only accounts with no password). Returns an error message
 // to send back, or null when re-authentication passed. `otpPurpose`
 // names which code the client should have requested.
+type ReauthError = { error: string; status: 400 | 401 | 429 };
+// Password guesses at re-authentication get the same atomic budget
+// as login (10 per account per IP per 15 minutes, claimed before
+// verifying, cleared on success): a stolen session must not be an
+// unlimited password oracle. OTP proofs already have their own
+// 5-guess budget in verifyOtp.
+async function claimReauthAttempt(c: Context<AppContext>, userId: string): Promise<string | null> {
+    const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
+    const key = `reauth:${userId}|${ip}`;
+    return (await claimLoginAttempt(c.env.gpa_db, key)) ? key : null;
+}
 async function reauthenticate(
     c: Context<AppContext>,
     account: { id: string; email: string | null; password_hash: string | null; salt: string | null },
     proof: { currentPassword?: string; otp?: string },
     otpPurpose: 'confirm-email-change' | 'delete-account',
-): Promise<string | null> {
+): Promise<ReauthError | null> {
     if (proof.currentPassword) {
         if (!hasStoredPassword(account.password_hash) || !account.salt) {
-            return 'This account has no password. Enter the code sent to your current email instead.';
+            return { error: 'This account has no password. Enter the code sent to your current email instead.', status: 401 };
         }
+        const key = await claimReauthAttempt(c, account.id);
+        if (!key) return { error: 'Too many failed attempts. Try again in 15 minutes.', status: 429 };
         const matches = await verifyPassword(proof.currentPassword, account.salt, account.password_hash);
-        return matches ? null : 'Current password is incorrect.';
+        if (!matches) return { error: 'Current password is incorrect.', status: 401 };
+        await clearLoginFailures(c.env.gpa_db, key);
+        return null;
     }
     if (proof.otp) {
-        if (!account.email) return 'Add an email address to this account first.';
+        if (!account.email) return { error: 'Add an email address to this account first.', status: 401 };
         const ok = await verifyOtp(c.env.gpa_db, {
             email: account.email.toLowerCase(),
             otp: proof.otp,
             purpose: otpPurpose,
             userId: account.id,
         });
-        return ok ? null : 'Invalid or expired verification code. Request a new code.';
+        return ok ? null : { error: 'Invalid or expired verification code. Request a new code.', status: 401 };
     }
-    return hasStoredPassword(account.password_hash)
-        ? 'Enter your current password to confirm this change.'
-        : 'Enter the code sent to your current email to confirm this change.';
+    return {
+        error: hasStoredPassword(account.password_hash)
+            ? 'Enter your current password to confirm this change.'
+            : 'Enter the code sent to your current email to confirm this change.',
+        status: 401,
+    };
 }
 
 authRoutes.delete('/api/account', async (c) => {
@@ -886,7 +908,7 @@ authRoutes.delete('/api/account', async (c) => {
         proof,
         'delete-account',
     );
-    if (reauthError) return c.json({ error: reauthError }, 401);
+    if (reauthError) return c.json({ error: reauthError.error }, reauthError.status);
 
     // Deletion matrix, explicit per table and independent of FK
     // cascades (migration-created tables cascade, runtime-created
@@ -1120,7 +1142,7 @@ authRoutes.put('/api/auth/email', async (c) => {
         { currentPassword, otp: currentEmailOtp },
         'confirm-email-change',
     );
-    if (reauthError) return c.json({ error: reauthError }, 401);
+    if (reauthError) return c.json({ error: reauthError.error }, reauthError.status);
 
     if (!(await verifyOtp(c.env.gpa_db, { email, otp, purpose: 'change-email', userId: user.id }))) {
         return c.json({ error: 'Invalid or expired verification code. Request a new code.' }, 400);
@@ -1265,8 +1287,11 @@ authRoutes.put('/api/auth/password', async (c) => {
         return c.json({ error: 'This account has no password yet. Use Set password first.' }, 400);
     }
 
+    const reauthKey = await claimReauthAttempt(c, user.id);
+    if (!reauthKey) return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
     const currentHashMatches = await verifyPassword(parsed.data.currentPassword, dbUser.salt, dbUser.password_hash);
     if (!currentHashMatches) return c.json({ error: 'Current password is incorrect' }, 400);
+    await clearLoginFailures(c.env.gpa_db, reauthKey);
 
     const { hash: newHash, salt: newSalt } = await hashPassword(parsed.data.newPassword);
     const currentSessionId = getCookie(c, 'session_id');

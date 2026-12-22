@@ -168,11 +168,22 @@ export function computeCourse(
         const theoryRounded = Math.round(theoryResult.percent * 100) / 100;
         const labRounded = Math.round(labResult.percent * 100) / 100;
 
-        // Only a complete part can fail the separate-pass rule: a
-        // provisional percent (e.g. lab's first assignment 0/25)
-        // can still recover, so it must not read F mid-semester.
-        if ((theoryRounded < minPass && theoryResult.complete)
-          || (labRounded < minPass && labResult.complete)) {
+        // A part fails the separate-pass rule when it is complete
+        // below the floor, OR when it is mathematically dead: even
+        // perfect remaining work cannot reach the floor (theory
+        // 90% complete + lab capped at 35% used to read B+ in the
+        // SGPA). A merely provisional percent (lab's first
+        // assignment 0/25, final still to come) can still recover
+        // and must not read F mid-semester. Max reachable per
+        // component: graded mid/final keep their score; assignment
+        // /quiz can still rise to their full weight with perfect
+        // future items; ungraded components can reach full weight.
+        const maxReachable = (part: PartResult) => part.components.reduce(
+          (sum, comp) => sum + (comp.graded && comp.kind !== 'assignment' && comp.kind !== 'quiz'
+            ? (comp.score ?? 0) : comp.weight), 0);
+        const dead = (part: PartResult, rounded: number) =>
+          (rounded < minPass && part.complete) || maxReachable(part) < minPass - 1e-9;
+        if (dead(theoryResult, theoryRounded) || dead(labResult, labRounded)) {
           gradePoint = 0;
           letter = 'F';
         }

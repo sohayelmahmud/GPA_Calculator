@@ -986,12 +986,15 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'cr_update_exam', scope: 'cr:exams:write',
-        description: 'CR: edit an exam entry, identified by its current courseCode and date.',
+        description: 'CR: edit an exam entry, identified by its current courseCode and date. To move it to another section, set program/semester/section to the destination and originalProgram/originalSemester/originalSection to where it currently lives (CR rights needed on both).',
         inputSchema: obj({
             ...targetProps, courseCode: str('New course code'), date: str('New date YYYY-MM-DD'),
             start: str('HH:MM'), end: str('HH:MM'),
             rooms: { type: 'array', items: { type: 'string' } }, teacher: str('Teacher (optional)'),
             originalCourseCode: str('Current course code'), originalDate: str('Current date YYYY-MM-DD'),
+            originalProgram: str('Current program (only when moving sections)'),
+            originalSemester: { type: 'integer', description: 'Current semester (only when moving sections)' },
+            originalSection: str('Current section (only when moving sections)'),
         }, ['courseCode', 'date', 'start', 'end', 'originalCourseCode', 'originalDate']),
         run: (ctx, args) => must(ctx, 'PUT', '/api/studenthub/cr/exams', { ...targetOf(ctx, args), ...args }),
     },

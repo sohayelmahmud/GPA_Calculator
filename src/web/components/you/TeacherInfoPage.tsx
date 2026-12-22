@@ -4,12 +4,8 @@ import { studentHubWeekDays } from '@/types/studentHub';
 import { BackButton, Card, EmptyState, Icon, Skeleton } from '../shared';
 import { formatStudentHubTime } from '@/lib/studentHubApi';
 
-const badgeStyles = [
-  'bg-[#e8edf7] text-[#16336d]',
-  'bg-[#f5f1e7] text-[#795916]',
-  'bg-[#e8f2ed] text-[#34725c]',
-  'bg-[#f3eaf0] text-[#87516d]',
-];
+// Icon/avatar colour is constant per theme (Jim) — one navy chip.
+const badgeStyles = ['bg-[#e8edf7] text-[#16336d]'];
 
 function getCourseTitle(slot: RoutineSlot, schedule: StudentHubSchedule): string {
   return slot.course?.name ?? schedule.courses.find((course) => course.code === slot.course_code)?.name ?? slot.course_code;

@@ -211,3 +211,21 @@ test('target GPA round2: secured is a guarantee, future quiz/assignment can pull
   const done = courseTarget(course(), [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 0, 50)], scale, 'D');
   assert.equal(done?.status, 'secured');
 });
+
+test('secured waits for a known future quiz even after the final is graded', () => {
+  const marks = [
+    mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25),
+    mark('final', 0, 50), // earned 50 = D floor, all from a/q+mid
+    { ...mark('quiz', null, 15), id: 'future-quiz' },
+  ];
+  // A future 0 quiz halves the quiz component: 50 -> 42.5 < 50.
+  assert.notEqual(courseTarget(course(), marks, scale, 'D')?.status, 'secured');
+  const done = marks.slice(0, 4);
+  assert.equal(courseTarget(course(), done, scale, 'D')?.status, 'secured');
+});
+
+test('missing lab scheme is never secured', () => {
+  const labNoScheme = course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 } } });
+  const marks = [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 50, 50)];
+  assert.notEqual(courseTarget(labNoScheme, marks, scale, 'D')?.status, 'secured');
+});

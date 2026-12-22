@@ -186,14 +186,36 @@ academicRoutes.get('/api/user/preferences', async (c) => {
 
 academicRoutes.put('/api/user/preferences', async (c) => {
     const user = c.get('user');
-    const body = await c.req.json().catch(() => null) as { preferences?: unknown } | null;
+    const body = await c.req.json().catch(() => null) as
+        { preferences?: unknown; version?: unknown; baseVersion?: unknown } | null;
     const patch = validatePreferences(body?.preferences);
     if (!patch || Object.keys(patch).length === 0) {
         return c.json({ error: 'Invalid preferences' }, 400);
     }
-    // Patch semantics: concurrent patches merge server-side, so
-    // there is no version conflict to report — the response
-    // carries the new version for clients that track it.
+    // Version contract: a client that read preferences at version N
+    // sends { preferences, version: N } (baseVersion also accepted).
+    // If another device saved since, this write is based on a stale
+    // full copy and would overwrite that device's keys, so it is
+    // rejected 409 with the current preferences + version for the
+    // client to rebase its changed keys onto and retry. Clients
+    // that send no version keep patch-merge semantics (only the
+    // keys they send are merged, CAS-guarded in mergePreferences).
+    const baseVersion = body?.version ?? body?.baseVersion;
+    if (baseVersion !== undefined) {
+        if (!Number.isInteger(baseVersion) || (baseVersion as number) < 0) {
+            return c.json({ error: 'Invalid preferences version' }, 400);
+        }
+        const current = await readPreferences(c.env.gpa_db, user.id);
+        const currentVersion = current?.version ?? 0;
+        if (baseVersion !== currentVersion) {
+            return c.json({
+                error: 'Preferences changed on another device. Reload and retry.',
+                code: 'preferences_conflict',
+                preferences: current?.preferences ?? null,
+                version: currentVersion,
+            }, 409);
+        }
+    }
     const { preferences, version } = await mergePreferences(c.env.gpa_db, user.id, patch);
     return c.json({ preferences, version });
 });
@@ -746,6 +768,13 @@ academicRoutes.post('/api/sync-guest', async (c) => {
     if (!parsed.success) return c.json({ error: 'Invalid guest payload' }, 400);
 
     const g = parsed.data;
+    // Guest grade scale gets the same server-side validation as
+    // PUT /api/grade-scale; it used to replace the account scale
+    // unchecked (duplicate percents, no 0% floor, non-monotonic).
+    if (g.gradeScale && g.gradeScale.length > 0) {
+        const scaleError = validateGradeScale(g.gradeScale);
+        if (scaleError) return c.json({ error: scaleError }, 400);
+    }
     const payloadError = validateGuestSyncPayload(g);
     if (payloadError) return c.json({ error: payloadError }, 400);
     for (const crs of g.courses) {
@@ -787,9 +816,14 @@ academicRoutes.post('/api/sync-guest', async (c) => {
         return conflictResponse(conflicts);
     }
 
-    // Ownership-guarded inserts as the race backstop: a child row
-    // only lands if its parent row is the caller's, and a row id
-    // only lands if it is still free (re-sync of own rows is a no-op).
+    // Ownership-guarded upserts as the race backstop: a child row
+    // only lands if its parent row is the caller's. Same-id rows
+    // the caller already owns are UPDATED to the guest copy: the
+    // student explicitly chose to merge this device's guest data,
+    // so its newer edits win instead of being silently discarded
+    // by insert-or-ignore (the old behaviour). Another account's
+    // row with the same id is never touched (WHERE user_id guard
+    // plus the conflict report above).
     const stmts: D1PreparedStatement[] = [];
 
     for (const s of g.semesters) {
@@ -797,9 +831,11 @@ academicRoutes.post('/api/sync-guest', async (c) => {
             c.env.gpa_db
                 .prepare(
                     `INSERT INTO semesters (id, user_id, name, sort_order) SELECT ?, ?, ?, ?
-                     WHERE NOT EXISTS (SELECT 1 FROM semesters WHERE id = ?)`,
+                     ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                       sort_order = excluded.sort_order
+                     WHERE semesters.user_id = excluded.user_id`,
                 )
-                .bind(s.id, user.id, s.name, s.sort_order, s.id),
+                .bind(s.id, user.id, s.name, s.sort_order),
         );
     }
     for (const crs of g.courses) {
@@ -809,7 +845,11 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                     `INSERT INTO courses (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
                      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                      WHERE EXISTS (SELECT 1 FROM semesters WHERE id = ? AND user_id = ?)
-                       AND NOT EXISTS (SELECT 1 FROM courses WHERE id = ?)`,
+                     ON CONFLICT(id) DO UPDATE SET semester_id = excluded.semester_id,
+                       code = excluded.code, name = excluded.name, credits = excluded.credits,
+                       has_lab = excluded.has_lab, theory_credits = excluded.theory_credits,
+                       lab_credits = excluded.lab_credits, scheme = excluded.scheme
+                     WHERE courses.user_id = excluded.user_id`,
                 )
                 .bind(
                     crs.id,
@@ -824,7 +864,6 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                     JSON.stringify(crs.scheme),
                     crs.semester_id,
                     user.id,
-                    crs.id,
                 ),
         );
     }
@@ -835,10 +874,14 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                     `INSERT INTO marks (id, user_id, course_id, part, kind, label, obtained, max, sort_order)
                      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
                      WHERE EXISTS (SELECT 1 FROM courses WHERE id = ? AND user_id = ?)
-                       AND NOT EXISTS (SELECT 1 FROM marks WHERE id = ?)`,
+                     ON CONFLICT(id) DO UPDATE SET course_id = excluded.course_id,
+                       part = excluded.part, kind = excluded.kind, label = excluded.label,
+                       obtained = excluded.obtained, max = excluded.max,
+                       sort_order = excluded.sort_order
+                     WHERE marks.user_id = excluded.user_id`,
                 )
                 .bind(m.id, user.id, m.course_id, m.part, m.kind, m.label, m.obtained, m.max, m.sort_order,
-                    m.course_id, user.id, m.id),
+                    m.course_id, user.id),
         );
     }
     for (const ps of g.previousSemesters) {
@@ -846,9 +889,11 @@ academicRoutes.post('/api/sync-guest', async (c) => {
             c.env.gpa_db
                 .prepare(
                     `INSERT INTO previous_semesters (id, user_id, name, credits, sgpa) SELECT ?, ?, ?, ?, ?
-                     WHERE NOT EXISTS (SELECT 1 FROM previous_semesters WHERE id = ?)`,
+                     ON CONFLICT(id) DO UPDATE SET name = excluded.name,
+                       credits = excluded.credits, sgpa = excluded.sgpa
+                     WHERE previous_semesters.user_id = excluded.user_id`,
                 )
-                .bind(ps.id, user.id, ps.name, ps.credits, ps.sgpa, ps.id),
+                .bind(ps.id, user.id, ps.name, ps.credits, ps.sgpa),
         );
     }
 
@@ -903,18 +948,25 @@ academicRoutes.post('/api/sync-guest', async (c) => {
 // data" and "delete my data" cover the same ground. Secrets are
 // never included: no password hash/salt, no session ids, no OTP
 // codes, no MCP token hashes (metadata + hint only, like the AI
-// access page), no CR screenshot keys. Runtime tables may not
-// exist yet on a fresh database: those sections export empty
-// instead of failing the whole download.
+// access page), no CR screenshot keys. A section whose table does
+// not exist yet (fresh database) is named in `unavailableSections`
+// instead of silently exporting empty; any other read failure
+// fails the whole export with an explicit error, so a download is
+// never quietly incomplete.
 academicRoutes.get('/api/export', async (c) => {
     const user = c.get('user');
     const db = c.env.gpa_db;
-    const rows = async (sql: string, ...binds: unknown[]): Promise<any[]> => {
+    const unavailableSections: string[] = [];
+    const rows = async (section: string, sql: string, ...binds: unknown[]): Promise<any[]> => {
         try {
             const result = await db.prepare(sql).bind(...binds).all();
             return result.results ?? [];
-        } catch {
-            return [];
+        } catch (error) {
+            if (/no such table/i.test(error instanceof Error ? error.message : '')) {
+                unavailableSections.push(section);
+                return [];
+            }
+            throw error;
         }
     };
     const email = (user.email ?? '').toLowerCase();
@@ -924,64 +976,78 @@ academicRoutes.get('/api/export', async (c) => {
         tasks, taskTags, taskDone, studyPlans, studyPlanItems,
         savedPapers, routineOverrides, messages,
         mcpTokens, crApplications, crPermissions,
+        mcpActivity, makeupClasses, classExceptions,
     ] = await Promise.all([
-        rows('SELECT * FROM semesters WHERE user_id = ?', user.id),
-        rows('SELECT * FROM courses WHERE user_id = ?', user.id),
-        rows('SELECT * FROM marks WHERE user_id = ?', user.id),
-        rows('SELECT * FROM grade_scale WHERE user_id = ?', user.id),
-        rows('SELECT * FROM previous_semesters WHERE user_id = ?', user.id),
-        rows('SELECT prefs_json, updated_at, version FROM user_preferences WHERE user_id = ?', user.id),
-        rows('SELECT course_code FROM user_hidden_courses WHERE user_id = ? ORDER BY course_code', user.id),
-        rows('SELECT course_code FROM user_removed_courses WHERE user_id = ? ORDER BY course_code', user.id),
+        rows('semesters', 'SELECT * FROM semesters WHERE user_id = ?', user.id),
+        rows('courses', 'SELECT * FROM courses WHERE user_id = ?', user.id),
+        rows('marks', 'SELECT * FROM marks WHERE user_id = ?', user.id),
+        rows('gradeScale', 'SELECT * FROM grade_scale WHERE user_id = ?', user.id),
+        rows('previousSemesters', 'SELECT * FROM previous_semesters WHERE user_id = ?', user.id),
+        rows('preferences', 'SELECT prefs_json, updated_at, version FROM user_preferences WHERE user_id = ?', user.id),
+        rows('hiddenCourses', 'SELECT course_code FROM user_hidden_courses WHERE user_id = ? ORDER BY course_code', user.id),
+        rows('removedCourses', 'SELECT course_code FROM user_removed_courses WHERE user_id = ? ORDER BY course_code', user.id),
         // Own personal tasks plus section deadlines this account
         // created as CR (shared section content by other CRs is
         // the section's data, not this account's export).
-        rows('SELECT * FROM tasks WHERE created_by = ? ORDER BY due_at', user.id),
-        rows('SELECT * FROM task_tags WHERE created_by = ?', user.id),
-        rows('SELECT task_id, done_at FROM task_done WHERE user_id = ?', user.id),
-        rows('SELECT * FROM study_plans WHERE user_id = ?', user.id),
-        rows(
+        rows('tasks', 'SELECT * FROM tasks WHERE created_by = ? ORDER BY due_at', user.id),
+        rows('taskTags', 'SELECT * FROM task_tags WHERE created_by = ?', user.id),
+        rows('taskDone', 'SELECT task_id, done_at FROM task_done WHERE user_id = ?', user.id),
+        rows('studyPlans', 'SELECT * FROM study_plans WHERE user_id = ?', user.id),
+        rows('studyPlanItems', 
             `SELECT i.* FROM study_plan_items i
              JOIN study_plans p ON p.id = i.plan_id WHERE p.user_id = ?`,
             user.id,
         ),
-        rows(
+        rows('savedPapers', 
             `SELECT s.paper_id, s.created_at, p.course_code, p.term, p.type, p.title
              FROM user_saved_papers s LEFT JOIN papers p ON p.id = s.paper_id
              WHERE s.user_id = ? ORDER BY s.created_at DESC`,
             user.id,
         ),
-        rows('SELECT * FROM user_routine_overrides WHERE user_id = ?', user.id),
-        rows(
-            'SELECT id, name, email, message, created_at FROM messages WHERE user_id = ?',
-            user.id,
+        rows('routineOverrides', 'SELECT * FROM user_routine_overrides WHERE user_id = ?', user.id),
+        rows('messages', 
+            // Signed-out contact messages with this account's email
+            // are this student's too (deletion removes them by email).
+            'SELECT id, name, email, message, created_at FROM messages WHERE user_id = ? OR LOWER(email) = ?',
+            user.id, email,
         ),
-        rows(
+        rows('mcpTokens', 
             `SELECT id, name, token_hint, scopes_json, expires_at,
                     last_used_at, revoked_at, created_at
              FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
             user.id,
         ),
-        rows(
+        rows('crApplications', 
             `SELECT id, program, semester, section, message, status, created_at
              FROM cr_applications WHERE user_id = ? OR LOWER(email) = ?`,
             user.id, email,
         ),
-        rows(
+        rows('crPermissions', 
             `SELECT program, semester, section, created_at FROM cr_permissions
              WHERE user_id = ? OR LOWER(email) = ?`,
             user.id, email,
         ),
+        // AI-access activity (no token secret) and CR-created
+        // shared items: makeup classes + class exceptions this
+        // account created for its section.
+        rows('mcpActivity',
+            `SELECT token_id, tool, ok, detail, created_at FROM mcp_activity
+             WHERE user_id = ? ORDER BY created_at DESC`,
+            user.id,
+        ),
+        rows('makeupClasses', 'SELECT * FROM makeup_classes WHERE created_by = ?', user.id),
+        rows('classExceptions', 'SELECT * FROM class_exceptions WHERE created_by = ?', user.id),
     ]);
 
     let preferences: unknown = null;
     if (preferencesRow[0]?.prefs_json) {
-        try { preferences = JSON.parse(preferencesRow[0].prefs_json); } catch { preferences = null; }
+        try { preferences = JSON.parse(preferencesRow[0].prefs_json); }
+        catch { unavailableSections.push('preferences'); }
     }
 
     return c.json({
         exportedAt: new Date().toISOString(),
-        exportVersion: 2,
+        exportVersion: 3,
         user,
         semesters,
         courses,
@@ -1008,6 +1074,10 @@ academicRoutes.get('/api/export', async (c) => {
         })),
         crApplications,
         crPermissions,
+        mcpActivity,
+        makeupClasses,
+        classExceptions,
+        unavailableSections,
         excluded: [
             'password hash and salt', 'session ids', 'one-time codes',
             'AI access token secrets (hashes)', 'CR verification screenshots',

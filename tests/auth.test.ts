@@ -896,7 +896,7 @@ test('send-otp daily caps: per-email cap, IP cap refunds the email claim', async
 
     // IP cap already spent: a different email is refused and its
     // per-email claim is given back.
-    state.otpSendLimits.set('otp:ip:unknown', { sends: 50, window_start: Date.now() });
+    state.otpSendLimits.set('otp:ip:unknown', { sends: 1000, window_start: Date.now() }); // campus-NAT IP cap
     const ipCapped = await call(app, db, 'POST', '/api/auth/send-otp', {
       email: 'other@x.test', purpose: 'register', turnstileToken: 't',
     });

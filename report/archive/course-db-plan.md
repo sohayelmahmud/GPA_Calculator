@@ -43,7 +43,7 @@ Data is already clean enough to connect.
 2. **Backfill check:** assert 0 orphans, 0 duplicates, codes uppercase/trimmed (round-3 M10). Fix `MTH092-MTH092` style rows in preset if present.
 3. **FK migration:** rebuild `routine_slots` and `routine_options` with FK to preset (SQLite table rebuild, copy data, verify counts 571/0, indexes recreated). D1 foreign_keys on.
 4. **Retire templates:** schedule/courses built from slots+preset; stop reading `course_templates`; keep table one release, then drop.
-5. **Write path:** admin/import slot creation upserts preset first in same batch; import script validates code exists or creates preset row from CSV name/credits.
+5. **Write path:** import slot creation upserts preset first in same batch; import script validates code exists or creates preset row from CSV name/credits.
 6. **User courses link:** add FK nullable, backfill code match where exact; GPA add-from-preset stores code.
 7. **Verify:** tests + live check — search `oop`, `tnw`, `p`, `programming`; Add shows name; edit preset alias, search finds it; slot with new code creates preset row (test account, then clean).
 

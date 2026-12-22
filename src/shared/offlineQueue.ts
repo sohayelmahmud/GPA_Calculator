@@ -13,10 +13,10 @@
 // return the originally created task).
 
 export type TaskQueueOp =
-  | { kind: 'create'; tempId: number; clientOpId?: string; body: Record<string, unknown>; done: boolean }
-  | { kind: 'update'; id: number; body: Record<string, unknown> }
-  | { kind: 'delete'; id: number }
-  | { kind: 'done'; id: number; done: boolean };
+  | { kind: 'create'; tempId: number; clientOpId?: string; body: Record<string, unknown>; done: boolean; ownerId?: string }
+  | { kind: 'update'; id: number; body: Record<string, unknown>; ownerId?: string }
+  | { kind: 'delete'; id: number; ownerId?: string }
+  | { kind: 'done'; id: number; done: boolean; ownerId?: string };
 
 export type CreateTaskOp = Extract<TaskQueueOp, { kind: 'create' }>;
 
@@ -182,6 +182,7 @@ export function isValidTaskQueue(value: unknown): value is TaskQueueOp[] {
   return value.every((item) => {
     if (!item || typeof item !== 'object') return false;
     const op = item as Record<string, unknown>;
+    if (op.ownerId !== undefined && typeof op.ownerId !== 'string') return false;
     if (op.kind === 'create') {
       return Number.isInteger(op.tempId) && (op.tempId as number) < 0
         && typeof op.body === 'object' && op.body !== null
@@ -210,6 +211,38 @@ export function isRetryableReplayStatus(status: number | undefined): boolean {
     || status === 413 || status === 429;
 }
 
+/** Reconcile a create response with the queued create. When the
+ *  first POST landed but its response was lost, the idempotent
+ *  replay returns the ORIGINAL task: edits/done folded into the
+ *  queued create after that are not on the server yet. Diff the
+ *  returned task against the queued body/desired done and return
+ *  the follow-up ops still owed, so nothing is silently lost. */
+export function reconcileCreateResponse(
+  op: CreateTaskOp,
+  realId: number,
+  serverTask: Record<string, unknown> | undefined,
+): TaskQueueOp[] {
+  if (!serverTask) return op.done ? [{ kind: 'done', id: realId, done: true, ...(op.ownerId ? { ownerId: op.ownerId } : {}) }] : [];
+  const ops: TaskQueueOp[] = [];
+  const diff: Record<string, unknown> = {};
+  for (const key of ['title', 'dueAt', 'place', 'courseCode', 'kind']) {
+    if (key in op.body && !sameJson(op.body[key] ?? null, serverTask[key] ?? null)) diff[key] = op.body[key];
+  }
+  if (Array.isArray(op.body.tags)) {
+    const serverTags = Array.isArray(serverTask.tags) ? serverTask.tags : [];
+    const norm = (tags: unknown[]) => tags.map((t) => {
+      const tag = t as Record<string, unknown>;
+      return { title: tag?.title ?? '', color: tag?.color ?? '' };
+    });
+    if (!sameJson(norm(op.body.tags), norm(serverTags))) diff.tags = op.body.tags;
+  }
+  if (Object.keys(diff).length) ops.push({ kind: 'update', id: realId, body: { ...op.body, ...diff }, ...(op.ownerId ? { ownerId: op.ownerId } : {}) });
+  if (typeof serverTask.done === 'boolean' && serverTask.done !== op.done) {
+    ops.push({ kind: 'done', id: realId, done: op.done, ...(op.ownerId ? { ownerId: op.ownerId } : {}) });
+  }
+  return ops;
+}
+
 export interface ReplayResult {
   applied: number;
   remaining: TaskQueueOp[];
@@ -225,7 +258,7 @@ export interface ReplayTaskOpsOptions {
    *  engine then applies the desired done-state itself so a done
    *  failure after a successful create queues a done op instead of
    *  re-creating a duplicate. */
-  apply: (op: TaskQueueOp) => Promise<{ realId?: number } | void>;
+  apply: (op: TaskQueueOp) => Promise<{ realId?: number; serverTask?: Record<string, unknown> } | void>;
   isRetryable: (error: unknown) => boolean;
   /** Owner check, re-read before every op. Returning false stops
    *  replay with the queue intact (account switched). */
@@ -251,35 +284,40 @@ export async function replayTaskOps(options: ReplayTaskOpsOptions): Promise<Repl
     if (!queue.length) break;
     const op = queue[0];
     let realId: number | undefined;
+    let settledEarly = false;
     try {
       const result = await apply(op);
       realId = result?.realId;
       if (op.kind === 'create' && realId !== undefined) {
         idMap[op.tempId] = realId;
-        if (op.done) {
-          // Desired done-state as its own op: if this fails
-          // retryably the create is already settled below and a
-          // done op for the real ID is queued — never a duplicate
-          // create.
+        // Follow-ups still owed after reconciling the server task
+        // (edit/done folded in after a lost response). Each is its
+        // own op: a failure queues it against the real ID instead
+        // of re-creating a duplicate.
+        for (const followUp of reconcileCreateResponse(op, realId, result?.serverTask)) {
           try {
-            await apply({ kind: 'done', id: realId, done: true });
-          } catch (doneError) {
+            await apply(followUp);
+          } catch (followError) {
             save(enqueueTaskOp(
               settleReplayedOp(load(), op, { status: 'applied', realId }),
-              { kind: 'done', id: realId, done: true },
+              followUp,
             ));
-            if (isRetryable(doneError)) {
+            if (isRetryable(followError)) {
               applied += 1;
-              break;
+              return { applied, remaining: load(), dropped, idMap };
             }
-            dropped.push({ kind: 'done', id: realId, done: true });
-            applied += 1;
-            continue;
+            dropped.push(followUp);
+            // Create already settled above; the queued follow-up
+            // is a genuine rejection, so remove it too instead of
+            // replaying it into a second drop.
+            save(settleReplayedOp(load(), followUp, { status: 'dropped' }));
+            settledEarly = true;
+            break;
           }
         }
       }
       applied += 1;
-      save(settleReplayedOp(load(), op, { status: 'applied', realId }));
+      if (!settledEarly) save(settleReplayedOp(load(), op, { status: 'applied', realId }));
     } catch (error) {
       if (isRetryable(error)) break;
       dropped.push(op);

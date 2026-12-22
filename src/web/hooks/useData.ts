@@ -53,6 +53,7 @@ interface QueuedOp {
   path: string;
   method: string;
   body?: string;
+  ownerId?: string;
 }
 
 function buildDefaultScale(): GradeScaleEntry[] {
@@ -213,9 +214,10 @@ async function apiRequest(path: string, options: RequestInit = {}) {
     },
   });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    const err = new Error(body?.error || 'Request failed') as Error & { status?: number };
+    const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
+    const err = new Error(body?.error || 'Request failed') as Error & { status?: number; code?: string };
     err.status = response.status;
+    err.code = body?.code;
     throw err;
   }
   return response.status === 204 ? null : response.json();
@@ -248,9 +250,10 @@ export function useData(userId: string | null) {
   const currentUserRef = useRef<string | null>(userId);
   currentUserRef.current = userId;
 
-  const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
+  const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id' | 'ownerId'>) => {
     const current = loadQueue(uid);
-    current.push({ id: uuidv4(), ...op });
+    // Bind the entry to its owner (see task/plan queues).
+    current.push({ id: uuidv4(), ...op, ownerId: uid });
     saveQueue(uid, current);
   }, []);
 
@@ -258,6 +261,13 @@ export function useData(userId: string | null) {
     const existing = syncingByOwnerRef.current.get(uid);
     if (existing) return existing;
     const run = (async () => {
+      // Entries stamped for another account return to that owner's
+      // quarantined queue — held, never sent under this account.
+      const foreign = loadQueue(uid).filter((op) => op.ownerId && op.ownerId !== uid);
+      if (foreign.length) {
+        saveQueue(uid, loadQueue(uid).filter((op) => !op.ownerId || op.ownerId === uid));
+        for (const op of foreign) saveQueue(op.ownerId!, [...loadQueue(op.ownerId!), op]);
+      }
       while (true) {
         const current = loadQueue(uid);
         if (current.length === 0) break;
@@ -268,6 +278,9 @@ export function useData(userId: string | null) {
         try {
           await apiRequest(next.path, {
             method: next.method,
+            // Name the queue owner: a session that switched accounts
+            // gets 409 owner_mismatch, nothing applied cross-account.
+            headers: { 'X-StudentHub-Owner-Id': uid },
             ...(next.body !== undefined ? { body: next.body } : {}),
           });
           // Remove only the synced op from a fresh load, so edits
@@ -275,7 +288,11 @@ export function useData(userId: string | null) {
           saveQueue(uid, loadQueue(uid).filter((item) => item.id !== next.id));
         } catch (err: unknown) {
           const status = (err as { status?: number })?.status;
-          if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+          if ((err as { code?: string })?.code === 'owner_mismatch') {
+            // Belongs to another account: keep it quarantined for
+            // its owner, never drop it as a genuine 4xx.
+            break;
+          } else if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
             // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked.
             // 401 (session expired), 408 and 429 are retryable: keep them queued
             // so edits survive until the user signs in again / limit clears.

@@ -24,7 +24,7 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
   return (
     <Card compact dense className="exam-surface mt-2 border">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#7f5d22]">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#172235]">
         <Icon name="calendar" className="h-4 w-4" />
         Next exam · {examDaysLabel(nextExam.date)}
       </h2>

@@ -30,6 +30,7 @@ export default function PaperViewer({
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [retryCount, setRetryCount] = useState(0);
   const [zoom, setZoom] = useState(1); // 1 = 100%
   const zoomOut = () => setZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)));
   const zoomIn = () => setZoom((z) => Math.min(2.5, +(z + 0.25).toFixed(2)));
@@ -86,8 +87,22 @@ export default function PaperViewer({
             page.cleanup();
             if (!cancelled) slot.replaceChildren(canvas);
           } catch {
-            // Destroyed/cancelled mid-render, or one bad page: keep
-            // the placeholder instead of failing the whole paper.
+            // One bad page must not sit blank: say so in its slot
+            // with a retry (whole-paper failures use status below).
+            if (!cancelled) {
+              const box = document.createElement('div');
+              box.className = 'flex h-full flex-col items-center justify-center gap-2 p-4 text-center';
+              const msg = document.createElement('p');
+              msg.className = 'text-sm font-semibold text-[#172235]';
+              msg.textContent = `Page ${pageNo} could not be rendered.`;
+              const retry = document.createElement('button');
+              retry.type = 'button';
+              retry.textContent = 'Retry';
+              retry.className = 'min-h-11 rounded-full bg-[#16336d] px-5 text-sm font-bold text-white';
+              retry.onclick = () => { box.remove(); void renderPage(slot, pageNo); };
+              box.appendChild(msg); box.appendChild(retry);
+              slot.replaceChildren(box);
+            }
           } finally {
             const next = queue.shift();
             if (next) next();
@@ -127,7 +142,7 @@ export default function PaperViewer({
       if (loadingTask) void loadingTask.destroy().catch(() => undefined);
       if (containerRef.current) containerRef.current.innerHTML = '';
     };
-  }, [fileUrl, paper.id, userId]);
+  }, [fileUrl, paper.id, userId, retryCount]);
 
   const share = async () => {
     const url = `${window.location.origin}${fileUrl}`;
@@ -146,7 +161,7 @@ export default function PaperViewer({
           type="button"
           onClick={onBack}
           aria-label="Back to past papers"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="back" className="h-5 w-5" />
         </button>
@@ -160,7 +175,7 @@ export default function PaperViewer({
               setBookmarked(on);
               showToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
             }}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-lg shadow-sm ${bookmarked ? 'text-amber-500' : 'text-[#98a2b3]'}`}
           >
             <Icon name="bookmark" className={`h-[18px] w-[18px] ${bookmarked ? 'fill-current' : ''}`} />
           </button>
@@ -169,7 +184,7 @@ export default function PaperViewer({
           type="button"
           onClick={share}
           aria-label="Share paper"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="share" className="h-5 w-5" />
         </button>
@@ -177,7 +192,7 @@ export default function PaperViewer({
           href={fileUrl}
           download={`${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
           aria-label="Download paper"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="download" className="h-5 w-5" />
         </a>
@@ -192,7 +207,7 @@ export default function PaperViewer({
                 onClick={zoomOut}
                 disabled={zoom <= 0.75}
                 aria-label="Zoom out"
-                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 −
               </button>
@@ -200,7 +215,7 @@ export default function PaperViewer({
                 type="button"
                 onClick={() => setZoom(1)}
                 title="Reset zoom"
-                className="!h-7 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
+                className="!h-9 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
               >
                 {Math.round(zoom * 100)}%
               </button>
@@ -209,7 +224,7 @@ export default function PaperViewer({
                 onClick={zoomIn}
                 disabled={zoom >= 2.5}
                 aria-label="Zoom in"
-                className="flex !h-7 !min-h-0 !w-7 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
+                className="flex !h-9 !min-h-0 !w-9 items-center justify-center rounded-full !p-0 text-sm font-bold text-[#172235] transition hover:bg-black/5 active:scale-95 disabled:opacity-35"
               >
                 +
               </button>
@@ -243,12 +258,17 @@ export default function PaperViewer({
         )}
 
         {status === 'error' && (
-          <p className="py-10 text-center text-sm text-[#667085]">
-            Could not render this paper.{' '}
-            <a href={fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#16336d] underline">
+          <div role="alert" className="mx-auto max-w-sm py-10 text-center">
+            <p className="text-base font-bold text-[#172235]">Could not render this paper</p>
+            <p className="mt-1 text-sm text-[#667085]">Check your connection, then try again.</p>
+            <button type="button" onClick={() => setRetryCount((n) => n + 1)}
+              className="mt-4 min-h-12 w-full rounded-full bg-[#16336d] px-6 text-sm font-bold text-white">
+              Retry
+            </button>
+            <a href={fileUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center font-semibold text-[#16336d] underline">
               Open the PDF directly
             </a>
-          </p>
+          </div>
         )}
       </div>
 

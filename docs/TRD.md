@@ -13,16 +13,9 @@
 - Local persistence: `localStorage` for guest data, user cache, schedule/profile caches, and queued/pending edits.
 - PWA shell: `public/sw.js` caches the app shell and navigational fallback. It deliberately bypasses `/api/*`; API/offline behavior is handled by local caches.
 
-### Admin
-
-- Separate React + TypeScript + Vite frontend and Hono Worker in the `admin_cuisb` repository.
-- `admin_cuisb/wrangler.jsonc` binds the same named D1 database as the GPA/StudentHub Worker.
-- Admin uses a Bearer token held in `sessionStorage`; its API middleware verifies a stored password hash or configured `ADMIN_SECRET`.
-- Do not couple StudentHub client code to admin-only APIs. Shared D1 tables are data boundaries, not a shared frontend API contract.
-
 ## 2. Data and cache boundaries
 
-- Shared academic source: `course_templates` and `routine_slots`, maintained by admin.
+- Shared academic source: `course_templates` and `routine_slots`, centrally maintained.
 - User profile: current `users.program`, `users.semester`, and `users.section`, with local per-user cache.
 - User removed-course preferences: `user_removed_courses` keyed by user and normalized course code; `localStorage` is a cache/pending-sync layer, not the source of truth when an authenticated sync succeeds.
 - Guest GPA data remains local and is not an authenticated user record.
@@ -71,31 +64,13 @@ The paths below are current contracts only where noted. Planned discovery/auth c
 - Progressive onboarding needs a discovery contract that returns only configured program/semester choices and the exact sections for a selected program/semester. Current fixed enums are insufficient.
 - No new attendance, papers, tasks, focus, or resources endpoints are in v1.
 
-## 4. `admin_cuisb` API surface
-
-Mounted by `admin_cuisb/src/index.ts` and protected by its Bearer-password middleware:
-
-| Method and path | Purpose |
-|---|---|
-| `POST /api/auth/password` | Change the admin password. |
-| `GET /api/stats` | Admin overview counts. |
-| `GET/POST /api/courses`, `GET /api/courses/presets`, `PATCH /api/courses/:id`, `DELETE /api/courses/:code` | Manage preset/course records. |
-| `GET /api/users`, `GET /api/users/:id`, `DELETE /api/users/:id` | Search, inspect, and delete accounts. |
-| `POST /api/users/:id/reset-password`, `DELETE /api/users/:userId/semesters/:semesterId` | User support operations. |
-| `GET /api/messages`, `DELETE /api/messages/:id` | Review/delete contact messages. |
-| `GET/POST /api/course-templates`, `DELETE /api/course-templates/:id` | Maintain shared templates. |
-| `GET /api/timetable`, `POST /api/timetable`, `POST /api/timetable/import`, `DELETE /api/timetable/:id` | Read/manage/import shared routine slots. |
-
-The frontend also calls `/api/roll-rules`, but the inspected admin Worker entry point does not import or mount `rollRuleRoutes`. Resolve this mismatch before counting roll-rule UI as supported.
-
-## 5. Safe JSON and error handling
+## 4. Safe JSON and error handling
 
 The StudentHub API client currently defines `parseJsonResponse(response, fallbackMessage)`: read response text once, parse JSON inside a guarded block, include a bounded non-JSON/status diagnostic, check `response.ok`, and reject invalid success payloads.
 
 Standardize this pattern across:
 
 - Main app authentication/session calls, `useData` requests, profile/export, and course preset calls.
-- Admin `api<T>` success and failure paths.
 - JSON imports (which should continue to validate their domain-specific shape separately).
 
 Requirements:
@@ -105,7 +80,7 @@ Requirements:
 - Preserve cached data and show the sync/API failure state.
 - Validate the expected response shape after parsing; a valid JSON object is not automatically a valid schedule/profile.
 
-## 6. Authentication and security
+## 5. Authentication and security
 
 ### Current StudentHub session
 
@@ -122,9 +97,8 @@ Requirements:
 - Keep session secrets out of localStorage. Do not put credentials/OTP/passwords in cache or logs.
 - Validate all user-controlled route/body fields at the Worker boundary and scope D1 writes with `user.id`.
 - Removed-course queries and updates must always bind to the authenticated user; never accept a client-supplied user id as the owner.
-- Admin authorization remains separate from student session authorization. Avoid treating the shared admin password as a student role.
 
-## 7. Data source and D1 caveats
+## 6. Data source and D1 caveats
 
 - Schema details and exact current migration definitions are in [Schema](./Schema.md).
 - Files `0002_academic_profile.sql`, `0003_program_schedule.sql`, and `0004_user_removed_courses.sql` exist in the inspected worktree but are untracked. The remote D1 migration ledger was not queried; their live status is unknown.

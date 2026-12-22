@@ -89,7 +89,7 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
     case 'calendar':
       return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>;
     case 'wifi-off':
-      return <svg {...common}><path d="m2 2 20 20" /><path d="M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 3.2-2.2m7.6 0A10 10 0 0 1 19 13M1.4 9a15 15 0 0 1 5-3.6m11.2 0A15 15 0 0 1 22.6 9" /><path d="M12 20h.01" /></svg>;
+      return <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden={true}><path d="M4.22185,3.22185 C4.58233,2.86136077 5.14956503,2.83363083 5.5418535,3.13866018 L5.63606,3.22185 L8.03135,5.61714 C9.28249,5.21642 10.6161,5 11.9999,5 C15.5895,5 18.8409,6.45617 21.1923,8.80761 C21.5828,9.19814 21.5828,9.8313 21.1923,10.2218 C20.8018,10.6123 20.1686,10.6123 19.7781,10.2218 C17.7864,8.23012 15.0378,7 11.9999,7 C11.3583,7 10.729564,7.05488 10.1181157,7.16022656 L9.66284,7.24863 L11.4319,9.01766 C11.6197,9.00594 11.8091,9 11.9999,9 C14.4849,9 16.7363,10.0085 18.3639,11.636 C18.7544,12.0266 18.7544,12.6597 18.3639,13.0503 C17.9734,13.4408 17.3402,13.4408 16.9497,13.0503 C16.1120077,12.2126077 15.0645355,11.5869107 13.8926216,11.2587044 L13.5971,11.1829 L19.7782,17.364 C20.1687,17.7545 20.1687,18.3877 19.7782,18.7782 C19.4177385,19.1386615 18.8504793,19.1663893 18.4582027,18.8613834 L18.364,18.7782 L4.22185,4.63606 C3.83132,4.24554 3.83132,3.61237 4.22185,3.22185 Z M12,17 L12.1166239,17.0067275 C12.613973,17.0644908 13,17.48715 13,18 C13,18.5523 12.5523,19 12,19 C11.4477153,19 11,18.5522847 11,18 C11,17.4871642 11.3860402,17.0644928 11.8833789,17.0067277 L12,17 Z M10.7528,13.157 L12.671,15.0752 C12.4553,15.026 12.2307,15 11.9999,15 C11.1712,15 10.4226,15.3347 9.87861,15.8787 C9.48809,16.2692 8.85492,16.2692 8.4644,15.8787 C8.07387,15.4882 8.07387,14.855 8.4644,14.4645 C9.024119,13.90479 9.7171964,13.476624 10.491691,13.231761 L10.7528,13.157 Z M7.6921,10.0963 L9.18469,11.5889 C8.38365,11.9411 7.6611,12.4393 7.05018,13.0503 C6.65966,13.4408 6.02649,13.4408 5.63597,13.0503 C5.24544,12.6597 5.24544,12.0266 5.63597,11.636 C6.24166,11.0303 6.93374,10.5104 7.6921,10.0963 Z M4.78216,7.18633 L6.22911,8.63328 C5.4991,9.08407 4.82564,9.61794 4.22176,10.2218 C3.83123,10.6123 3.19807,10.6123 2.80754,10.2218 C2.41702,9.8313 2.41702,9.19814 2.80754,8.80761 C3.40985,8.2053 4.07121,7.66173 4.78216,7.18633 Z" /></svg>;
     case 'grid':
       return <svg {...common}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>;
     case 'compass':
@@ -123,11 +123,11 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
     case 'arrow':
       return <svg {...common}><path d="M5 12h14M13 6l6 6-6 6" /></svg>;
     case 'back':
-      return <svg {...common} strokeWidth={strokeWidth ?? 3} className={`${className} text-green-600`}><path d="M19 12H5m6-7-7 7 7 7" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 3} ><path d="M19 12H5m6-7-7 7 7 7" /></svg>;
     case 'chevron':
       return <svg {...common}><path d="m9 18 6-6-6-6" /></svg>;
     case 'close':
-      return <svg {...common} strokeWidth={strokeWidth ?? 3} className={`${className} text-red-600`}><path d="m6 6 12 12M18 6 6 18" /></svg>;
+      return <svg {...common} strokeWidth={strokeWidth ?? 3} ><path d="m6 6 12 12M18 6 6 18" /></svg>;
     case 'download':
       return <svg {...common}><path d="M12 3v12m-5-5 5 5 5-5" /><path d="M5 17v3h14v-3" /></svg>;
     case 'star':
@@ -232,7 +232,7 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
       return (
         <svg viewBox="0 0 64 64" className={className} aria-hidden={true}>
           <circle cx="32" cy="32" r={r} fill="none" stroke="#e8edf7" strokeWidth="7" />
-          <circle cx="32" cy="32" r={r} fill="none" stroke="#059669" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - percent / 100)} />
+          <circle cx="32" cy="32" r={r} fill="none" stroke="#16336d" strokeWidth="7" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - percent / 100)} />
         </svg>
       );
     }
@@ -268,7 +268,7 @@ type BackButtonProps = { 'aria-label': string } & (
 );
 
 export function BackButton(props: BackButtonProps) {
-  const className = 'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-transparent text-green-600 transition hover:bg-green-50';
+  const className = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-transparent text-[#16336d] transition hover:bg-[#eef2fa]';
   const icon = <Icon name="back" className="h-[22px] w-[22px]" />;
 
   if (props.to !== undefined) {

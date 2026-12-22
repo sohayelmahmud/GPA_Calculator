@@ -92,6 +92,8 @@ export default function TodayTab({
   schedule,
   scheduleLoading,
   scheduleError,
+  loadError = '',
+  onRetry,
   exams,
   nextExamPapers,
   paperCount,
@@ -119,6 +121,8 @@ export default function TodayTab({
   schedule: StudentHubSchedule;
   scheduleLoading: boolean;
   scheduleError: string;
+  loadError?: string;
+  onRetry?: () => void;
   exams: StudentHubExam[];
   nextExamPapers?: { courseCode: string; days: number; papers: number } | null;
   paperCount: number;
@@ -304,7 +308,9 @@ export default function TodayTab({
           ) : (
             <div className="mt-2">
               <h2 className="text-base font-semibold">
-                {scheduleLoading
+                {loadError
+                  ? 'Could not load your day'
+                  : scheduleLoading
                   ? 'Loading your schedule…'
                   : upcomingSlot
                     ? `${upcomingSlot.slot.course_code} - ${upcomingSlot.slot.course?.name ??
@@ -314,7 +320,7 @@ export default function TodayTab({
                     : 'You’re all caught up'}
               </h2>
               <p className="mt-1 text-xs text-white/75">
-                {scheduleError ||
+                {loadError || (scheduleLoading ? 'Checking your timetable…' : scheduleError) ||
                   (upcomingSlot
                     ? `${todaySlots.length ? 'No classes remain today. ' : ''}Next: ${upcomingLabel}${upcomingSlot.slot.room ? ` · ${upcomingSlot.slot.room}` : ''
                     }${upcomingSlot.slot.teacher_name ? ` · ${upcomingSlot.slot.teacher_name}` : ''}`
@@ -337,6 +343,18 @@ export default function TodayTab({
         </div>
       </section>
 
+
+      {loadError && (
+        <Card compact dense className="mt-2" >
+          <p role="alert" className="text-sm font-semibold text-[#172235]">Something failed to load</p>
+          <p className="mt-1 text-xs text-[#667085]">{loadError} This does not mean you have no classes or deadlines.</p>
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="mt-3 min-h-11 w-full rounded-full bg-[#16336d] px-4 text-sm font-bold text-white">
+              Retry
+            </button>
+          )}
+        </Card>
+      )}
 
       {restSlots.length > 0 && (
         <Card compact dense className="mt-2">
@@ -436,7 +454,7 @@ export default function TodayTab({
       ) : (
         <>
           <ExamCard exams={exams} nextExamPapers={nextExamPapers} onOpenPapers={onOpenPapers} />
-          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} />
+          <TasksCard tasks={tasks} courses={schedule.courses} onOpen={onOpenTimetable} onOpenTasks={onOpenTasks} onToggle={onToggleTask} loadError={loadError} />
           <PlansCard userId={userId} onOpenPlans={onOpenPlans} />
         </>
       )}

@@ -681,7 +681,7 @@ export default function YouTab({
           onClick={() => openSubpage('courses')}
           className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
         >
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#f5f1e7] text-[#7f5d22]">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="book" />
           </span>
           <span className="mt-2.5 block text-sm font-semibold text-[#172235]">Visible courses</span>

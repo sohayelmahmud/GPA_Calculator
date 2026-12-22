@@ -283,6 +283,9 @@ export default function StudentHub({
   const [coursePreferenceError, setCoursePreferenceError] = useState('');
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
+  const [homeRetry, setHomeRetry] = useState(0);
+  const [tasksError, setTasksError] = useState('');
+  const [examsError, setExamsError] = useState('');
   const [availablePrograms, setAvailablePrograms] = useState<string[]>([]);
   const [hasConfiguredAvailability, setHasConfiguredAvailability] = useState(false);
   const [profileAvailability, setProfileAvailability] = useState<{
@@ -563,8 +566,8 @@ export default function StudentHub({
     if (cached) setExams(cached);
     const refresh = () => {
       void fetchStudentHubExams(currentProgram, currentSemester, currentSection ?? null)
-        .then((list) => { if (!cancelled) setExams(list); })
-        .catch(() => { /* cached list stays */ });
+        .then((list) => { if (!cancelled) { setExams(list); setExamsError(''); } })
+        .catch(() => { if (!cancelled && !cached) setExamsError('Could not load your exams.'); });
     };
     refresh();
     window.addEventListener('online', refresh);
@@ -572,7 +575,7 @@ export default function StudentHub({
       cancelled = true;
       window.removeEventListener('online', refresh);
     };
-  }, [currentProgram, currentSemester, currentSection]);
+  }, [currentProgram, currentSemester, currentSection, homeRetry]);
 
   const visibleSlotIds = visibleSchedule.slots.map((slot) => slot.id);
   const visibleSlotIdsKey = visibleSlotIds.join(',');
@@ -638,8 +641,11 @@ export default function StudentHub({
       void replayTaskQueue(user.id)
         .catch(() => null)
         .then(() => fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : []))
-        .then((data) => { if (!cancelled) applyTasksData(data); })
-        .catch(() => { setTasksLoaded(true); /* cached tasks stay on screen */ });
+        .then((data) => { if (!cancelled) { applyTasksData(data); setTasksError(''); } })
+        .catch(() => {
+          setTasksLoaded(true); /* cached tasks stay on screen */
+          if (!cancelled && !cached) setTasksError('Could not load your deadlines and tasks.');
+        });
     };
     refresh();
     window.addEventListener('online', refresh);
@@ -648,7 +654,7 @@ export default function StudentHub({
       window.removeEventListener('online', refresh);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
+  }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey, homeRetry]);
 
   // Re-read tasks/tags when entering Tasks: a tag created in
   // Plan settings writes the same task_tags table, but this
@@ -674,7 +680,14 @@ export default function StudentHub({
         setTasks((cur) => cur.map((x) => result.idMap[x.id] ? { ...x, id: result.idMap[x.id] } : x));
       }
       // A genuine rejection dropped an op: revert optimistic state
-      // to server truth (remaining queued ops re-apply on top).
+      // to server truth (remaining queued ops re-apply on top). A
+      // dropped create is confirmed never to have existed, so its
+      // optimistic ghost leaves state (and the cache that follows
+      // state) at once — a failed refresh must not keep it alive.
+      const droppedTempIds = result.dropped.flatMap((dropped) => dropped.kind === 'create' ? [dropped.tempId] : []);
+      if (droppedTempIds.length) {
+        setTasks((cur) => cur.filter((x) => !droppedTempIds.includes(x.id)));
+      }
       if (result.dropped.length) void refreshTasks().catch(() => {});
     }).catch(() => {});
   };
@@ -888,7 +901,7 @@ export default function StudentHub({
       cancelled = true;
       window.removeEventListener('online', refresh);
     };
-  }, [currentProgram, currentSemester, currentSection, user?.id]);
+  }, [currentProgram, currentSemester, currentSection, user?.id, homeRetry]);
 
   const todayDate = pktToday(clock); // campus date, not device-local
   const todayDay = weekdayOfDate(todayDate) as typeof studentHubWeekDays[number];
@@ -1218,9 +1231,10 @@ export default function StudentHub({
         if (hasPendingThemeSync(ownerId)) return;
         const themeAtStart = loadTheme();
         const modeAtStart = loadMode();
-        // Guest seen migrates up only when no account owns it yet.
-        const onboardingAtStart = loadOnboardingSeen(ownerId)
-          || (loadOnboardingOwner() === null && loadOnboardingSeen(null));
+        // Guest preferences never adopt silently: guest theme /
+        // onboarding move only through the explicit guest-merge
+        // choice (GuestMergePrompt), never here.
+        const onboardingAtStart = loadOnboardingSeen(ownerId);
         const semesterAtStart = loadActiveSemesterId(ownerId);
         const prefs = await fetchPreferences(ownerId);
         if (cancelled || userIdRef.current !== ownerId) return;
@@ -1235,16 +1249,14 @@ export default function StudentHub({
           saveThemeOwner(ownerId);
           // Settings/Home toggles re-read on this event.
           window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
-        } else if (loadThemeOwner() === null || loadThemeOwner() === ownerId) {
-          if (loadThemeOwner() === null) {
-            // First account on this device adopts the guest theme.
-            saveTheme(loadTheme(null), { silent: true });
-            saveMode(loadMode(null), { silent: true });
-            window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
-          }
+        } else if (loadThemeOwner() === ownerId) {
+          // This account's own local copy, not yet on the server.
           setPendingThemeSync(ownerId, true);
           await syncTheme(ownerId);
         } else {
+          // No account theme saved: defaults, not the guest theme.
+          // Guest theme stays guest-scoped until the explicit
+          // guest-merge choice adopts it.
           saveTheme('glass', { silent: true });
           saveMode('light', { silent: true });
           saveThemeOwner(ownerId);
@@ -1260,7 +1272,7 @@ export default function StudentHub({
             saveOnboardingSeen(Boolean(prefs.onboardingSeen), ownerId);
           }
         } else if (onboardingAtStart
-          && (loadOnboardingOwner() === null || loadOnboardingOwner() === ownerId)) {
+          && loadOnboardingOwner() === ownerId) {
           saveOnboardingSeen(true, ownerId);
           await syncOnboardingSeen(ownerId, true);
         } else if (loadOnboardingOwner() !== null && loadOnboardingOwner() !== ownerId) {
@@ -1377,6 +1389,8 @@ export default function StudentHub({
           schedule={timetableSchedule}
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
+          loadError={scheduleError || tasksError || examsError}
+          onRetry={() => setHomeRetry((n) => n + 1)}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           nextExamPapers={(() => {
             const upcoming = exams

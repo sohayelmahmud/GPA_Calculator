@@ -19,6 +19,15 @@ export function serverErrorOf(parsed: unknown): string {
     : '';
 }
 
+/** Machine-readable error code from a failure body (e.g.
+ *  owner_mismatch, plan_conflict), '' when the backend sent none. */
+export function serverCodeOf(parsed: unknown): string {
+  return typeof parsed === 'object' && parsed !== null
+    && typeof (parsed as { code?: unknown }).code === 'string'
+    ? (parsed as { code: string }).code
+    : '';
+}
+
 /** User-facing message for a failed request. Always says whether
  *  retrying can help; never implies the save went through. */
 export function apiErrorMessage(status: number, serverError: string, fallback: string): string {

@@ -87,3 +87,30 @@ export function isDeletedAccountKey(key: string, userId: string): boolean {
   if (key.split(':').some((segment) => segment === encoded || segment === userId)) return true;
   return key.endsWith(`_${userId}`) || key.endsWith(`_${encoded}`);
 }
+
+/** Queue entries carry their owner. Entries stamped for another
+ *  account are never sent under this one: replay moves them back to
+ *  their owner's quarantined queue (hold, not drop). Legacy entries
+ *  without a stamp belong to the queue they were found in. */
+export function partitionByOwner<T extends { ownerId?: string }>(
+  items: T[], ownerId: string,
+): { mine: T[]; foreign: T[] } {
+  const mine: T[] = [];
+  const foreign: T[] = [];
+  for (const item of items) {
+    if (item.ownerId && item.ownerId !== ownerId) foreign.push(item);
+    else mine.push(item);
+  }
+  return { mine, foreign };
+}
+
+/** Opened-paper files are public catalogue PDFs (the file route is
+ *  not account-bound), so guest -> login keeps the offline cache:
+ *  same person continuing, nothing account-derived to leak. Logout
+ *  or account A -> B still clears it, so which papers one account
+ *  opened never lingers for the next person on a shared phone. */
+export function shouldClearPapersCache(
+  previousOwner: string | null, nextOwner: string | null,
+): boolean {
+  return previousOwner !== null && previousOwner !== nextOwner;
+}

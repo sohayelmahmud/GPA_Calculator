@@ -124,7 +124,7 @@ function fakeDb() {
     run: async () => {
       if (sql.startsWith('INSERT INTO tasks')) state.inserts.push(args);
       if (sql.startsWith('UPDATE tasks SET')) state.updates.push(args);
-      return { meta: { last_row_id: 42 } };
+      return { meta: { last_row_id: 42, changes: 1 } };
     },
   });
   return { db: { prepare: (sql: string) => stmt(sql), batch: async () => [] }, state };

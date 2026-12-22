@@ -1,9 +1,11 @@
-const CACHE_NAME = 'studenthub-shell-v63';
+const CACHE_NAME = 'studenthub-shell-v64';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 // Opened papers stay available offline, but the cache is bounded:
 // at most this many papers, oldest evicted first. The whole cache
-// is deleted on logout/account change (activeAccount.ts), so papers
-// opened by one account never linger for the next on a shared phone.
+// is kept across guest -> login (public catalogue PDFs) and deleted
+// on logout or an account-to-account switch (activeAccount.ts), so
+// papers opened by one account never linger for the next account on
+// a shared phone.
 const PAPERS_CACHE_MAX = 20;
 const APP_SHELL = [
   '/',

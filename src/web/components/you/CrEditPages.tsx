@@ -1128,6 +1128,14 @@ export function CrMakeupPage(props: PageProps) {
 interface ExamDraft {
   originalCourseCode: string | null;
   originalDate: string | null;
+  // Section the exam currently lives in (captured when the edit
+  // form opens) and the move destination, same section by default.
+  originalProgram: string | null;
+  originalSemester: number | null;
+  originalSection: string | null;
+  moveProgram: string;
+  moveSemester: number;
+  moveSection: string;
   courseCode: string;
   courseName: string;
   date: string;
@@ -1168,10 +1176,11 @@ export function CrExamsPage(props: PageProps) {
     }
     setSaving(true);
     setError('');
+    const editing = Boolean(draft.originalCourseCode && draft.originalDate);
     const input = {
-      program: target.program,
-      semester: target.semester,
-      section: target.section,
+      program: editing ? draft.moveProgram : target.program,
+      semester: editing ? draft.moveSemester : target.semester,
+      section: editing ? draft.moveSection : target.section,
       courseCode: draft.courseCode.trim().toUpperCase(),
       date: draft.date,
       start: draft.start,
@@ -1181,7 +1190,19 @@ export function CrExamsPage(props: PageProps) {
     };
     try {
       if (draft.originalCourseCode && draft.originalDate) {
-        await updateCrExam({ ...input, originalCourseCode: draft.originalCourseCode, originalDate: draft.originalDate });
+        await updateCrExam({
+          ...input,
+          originalCourseCode: draft.originalCourseCode, originalDate: draft.originalDate,
+          // Name the section it moves from; unchanged section sends
+          // the same values, which the server treats as in-place.
+          ...(draft.originalProgram && draft.originalSemester && draft.originalSection
+            ? {
+              originalProgram: draft.originalProgram,
+              originalSemester: draft.originalSemester,
+              originalSection: draft.originalSection,
+            }
+            : {}),
+        });
       } else {
         await createCrExam(input);
       }
@@ -1232,8 +1253,12 @@ export function CrExamsPage(props: PageProps) {
       </div>
       <PencilButton
         label={`Edit ${exam.courseCode} exam`}
-        onClick={() => setDraft({
+        onClick={() => target && setDraft({
           originalCourseCode: exam.courseCode, originalDate: exam.date,
+          originalProgram: target.program, originalSemester: target.semester,
+          originalSection: target.section,
+          moveProgram: target.program, moveSemester: target.semester,
+          moveSection: target.section,
           courseCode: exam.courseCode, courseName: exam.courseTitle, date: exam.date,
           start: exam.startTime, end: exam.endTime,
           rooms: exam.rooms.join(', '), teacher: exam.teacher,
@@ -1285,6 +1310,42 @@ export function CrExamsPage(props: PageProps) {
               Teacher
               <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
             </label>
+            {draft.originalCourseCode && (
+              props.isOwner ? (
+                <div>
+                  <p className={labelClass}>Section (change to move this exam)</p>
+                  <div className="mt-1.5">
+                    <OwnerSectionPicker
+                      value={{ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection }}
+                      onChange={(next) => setDraft({
+                        ...draft,
+                        moveProgram: next.program,
+                        moveSemester: next.semester,
+                        moveSection: next.section ?? String(next.semester),
+                      })}
+                    />
+                  </div>
+                </div>
+              ) : options.length > 1 ? (
+                <OverlayPicker
+                  label="Section (change to move this exam)"
+                  placeholder="Select section"
+                  value={crSectionLabel({ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection })}
+                  options={options.map((option) => ({ value: crSectionLabel(option), label: crSectionLabel(option) }))}
+                  onChange={(label) => {
+                    const next = options.find((option) => crSectionLabel(option) === label);
+                    if (next) setDraft({ ...draft, moveProgram: next.program, moveSemester: next.semester, moveSection: next.section });
+                  }}
+                />
+              ) : (
+                <p className={labelClass}>
+                  Section
+                  <span className="mt-1.5 block text-sm font-semibold text-[#172235]">
+                    {crSectionLabel({ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection })}
+                  </span>
+                </p>
+              )
+            )}
             <div className="flex gap-4">
               <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
                 {saving ? 'Saving…' : 'Save'}
@@ -1295,7 +1356,10 @@ export function CrExamsPage(props: PageProps) {
       )}
       {target && !draft && (
         <AddFab label="Add exam" onClick={() => setDraft({
-          originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
+          originalCourseCode: null, originalDate: null,
+          originalProgram: null, originalSemester: null, originalSection: null,
+          moveProgram: target.program, moveSemester: target.semester, moveSection: target.section,
+          courseCode: '', courseName: '',
           date: pktToday(), start: '08:30', end: '11:30',
           rooms: '', teacher: '',
         })} />

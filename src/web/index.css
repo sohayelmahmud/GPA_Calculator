@@ -235,6 +235,10 @@ html[data-theme="glass"][data-mode="dark"] [class*="bg-[#f3f4f1]"]:not([class*="
 html[data-theme="glass"] [class*="bg-[#f3f4f1]"]:not([class*="hover:bg-[#f3f4f1]"]) { background-color: transparent !important; }
 html[data-mode="dark"] [class*="bg-gray-50"]:not([class*="hover:bg-gray-50"]), html[data-mode="dark"] [class*="bg-gray-100"]:not([class*="hover:bg-gray-100"]) { background-color: rgba(255,255,255,.07) !important; }
 html[data-mode="dark"] [class*="text-gray-"] { color: #c3ccd9 !important; }
+html[data-mode="dark"] [class*="text-slate-"] { color: #9aa6b8 !important; }
+html[data-mode="dark"] [class*="text-slate-9"], html[data-mode="dark"] [class*="text-slate-8"] { color: #e6ebf2 !important; }
+html[data-mode="dark"] [class*="bg-slate-"]:not([class*="hover:bg-slate-"]) { background-color: rgba(255,255,255,.07) !important; }
+html[data-mode="dark"] [class*="border-slate-"] { border-color: #2a3345 !important; }
 html[data-mode="dark"] [class*="border-gray-"] { border-color: #2a3345 !important; }
 html[data-theme="glass"] .sheet-dialog {
   background: rgba(248, 249, 247, 0.92) !important;
@@ -519,6 +523,8 @@ html[data-mode="dark"] [class*="text-red-800"] { color: #fca5a5 !important; }
 html[data-mode="dark"] [class*="text-slate-500"],
 html[data-mode="dark"] [class*="text-slate-600"],
 html[data-mode="dark"] [class*="text-slate-800"] { color: #c3ccd9 !important; }
+html[data-mode="dark"] [class*="text-slate-900"],
+html[data-mode="dark"] [class*="text-slate-950"] { color: #e6ebf2 !important; }
 html[data-mode="dark"] [class*="hover:bg-[#f7f8f5]"]:hover,
 html[data-mode="dark"] [class*="hover:bg-[#fafbf9]"]:hover,
 html[data-mode="dark"] [class*="hover:bg-[#f8f9f6]"]:hover,

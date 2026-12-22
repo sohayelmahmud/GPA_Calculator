@@ -57,7 +57,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const circle = onToggle && (
     <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'}
       onClick={(e) => { e.stopPropagation(); onToggle(task); }}
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-[#16336d] bg-[#16336d] text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 36, minWidth: 36 }}>
       <Icon name="check" className="h-4 w-4" />
     </button>
   );
@@ -122,7 +122,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         )}
         {onToggle && (
           <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-[#16336d] bg-[#16336d] text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 36, minWidth: 36 }}>
             <Icon name="check" className="h-4 w-4" />
           </button>
         )}
@@ -132,8 +132,8 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
     </div>
   );
 }
-export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggle }: {
-  tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onOpenTasks?: () => void; onToggle?: (t: StudentHubTask) => void;
+export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggle, loadError = '' }: {
+  tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onOpenTasks?: () => void; onToggle?: (t: StudentHubTask) => void; loadError?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
   const { settings } = useTaskSettings(getActiveAccountOwner());
@@ -179,7 +179,9 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
       {hasAny ? <>
         {group('Next 24 hours', next24, 'text-red-700')}
         {group('Upcoming', shownUpcoming, 'text-[#667085]')}
-      </> : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
+      </> : loadError
+        ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">Deadlines could not be loaded — this is not an all-clear.</p>
+        : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
     </Card>
     {settings.showOnHome && (own.today.length > 0 || own.upcoming.length > 0) && (
       <Card compact dense className="mt-2">

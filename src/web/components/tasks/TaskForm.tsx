@@ -286,8 +286,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 </button>
               )}
               <span className="flex items-center gap-5">
-                <button type="button" onClick={cancelDatePanel} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                <button type="button" onClick={() => setOpenPanel(null)} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Done</button>
+                <button type="button" onClick={cancelDatePanel} className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>Cancel</button>
+                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
               </span>
             </div>
           </div>
@@ -342,7 +342,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 )}
                 <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
                   {(['AM', 'PM'] as const).map((ap) => (
-                    <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#e44332] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>
+                    <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#16336d] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>
                   ))}
                 </div>
               </div>
@@ -356,7 +356,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 {timeMode === 'dial' && (
                   <>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
-                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
+                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#16336d] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
                     {vals.map((v, i) => {
                       const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
                       const x = 50 + 38 * Math.cos(a), y = 50 + 38 * Math.sin(a);
@@ -371,8 +371,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                         </span>
                       );
                     })}
-                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }} />
-                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
+                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#16336d] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }} />
+                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#16336d]" />
                   </>
                 )}
               </div>
@@ -389,8 +389,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                     : <Icon name="clock-outline" className="h-6 w-6" strokeWidth={2} />}
                 </button>
                 <div className="flex items-center gap-5">
-                  <button type="button" onClick={cancelTime} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                  <button type="button" onClick={() => { setTimeSet(true); setOpenPanel('date'); }} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Ok</button>
+                  <button type="button" onClick={cancelTime} className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>Cancel</button>
+                  <button type="button" onClick={() => { setTimeSet(true); setOpenPanel('date'); }} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Ok</button>
                 </div>
               </div>
             </div>

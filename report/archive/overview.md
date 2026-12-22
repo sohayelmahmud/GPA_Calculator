@@ -7,7 +7,6 @@ Explored 12 Dec 2026 as guest and signed in with the test account, then read aga
 - Single Cloudflare Worker (`src/worker/index.ts`, Hono) serving the React SPA and `/api/*`. D1 database `gpa-db`, binding `gpa_db`.
 - Routes: `/` StudentHub shell (Today / Timetable / Explore / You tabs, in-memory tab state), `/gpa` calculator, `/profile` legacy GPA profile, `/auth`. `/settings`, `/contact`, `/privacy`, `/terms` redirect into the You tab. Unknown paths redirect to `/`.
 - No landing page. Guests land straight in the app and can use almost everything, including schedule and course removal — broader than the v1 target in `docs/PRD.md` §3.4.
-- `admin_cuisb` is a separate app on the same D1 database (not in this repo).
 
 ## What works well
 

@@ -89,6 +89,5 @@ test('deleted account keys purge, guest and other accounts survive', () => {
 
   for (const path of [
     '../src/web/components/settings/AccountSecurityView.tsx',
-    '../src/web/components/gpa/Profile.tsx',
   ]) assert.match(read(path), /clearDeletedAccountCaches\(/, path);
 });

@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
-import Layout from '@/components/shared/Layout';
 import Dashboard from '@/pages/Dashboard';
 import GpaPage from '@/pages/GpaPage';
-import Profile from '@/pages/Profile';
 import Auth from '@/pages/Auth';
 import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
@@ -14,7 +12,7 @@ import AttendancePage from '@/components/attendance/AttendancePage';
 import '@/lib/studentHubApi';
 import { setActiveAccountOwner } from '@/lib/activeAccount';
 import GuestMergePrompt from '@/components/shared/GuestMergePrompt';
-import ErrorPage from '@/pages/ErrorPage';
+import ErrorPage, { type ErrorKind } from '@/pages/ErrorPage';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
 
@@ -33,6 +31,36 @@ function loadCachedUser(): AuthUser | null {
 
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(() => loadCachedUser());
+  // Full-page error gate: offline (dismissable — cached pages work),
+  // maintenance (API 503 saying maintenance), 403 (session check).
+  // Feature-level 403s stay inline where they are handled.
+  const [gateError, setGateError] = useState<ErrorKind | null>(
+    () => (typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : null),
+  );
+  useEffect(() => {
+    const goOffline = () => setGateError((prev) => prev ?? 'offline');
+    const goOnline = () => setGateError((prev) => (prev === 'offline' ? null : prev));
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args: Parameters<typeof fetch>) => {
+      const response = await originalFetch(...args);
+      try {
+        const url = typeof args[0] === 'string' ? args[0] : args[0] instanceof URL ? args[0].href : args[0].url;
+        if (url.includes('/api/auth/me') && response.status === 403) setGateError('403');
+        else if (url.includes('/api/') && response.status === 503) {
+          const body = await response.clone().text().catch(() => '');
+          if (/maintenance/i.test(body)) setGateError('maintenance');
+        }
+      } catch { /* gate is best-effort; the caller still gets its response */ }
+      return response;
+    };
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+      window.fetch = originalFetch;
+    };
+  }, []);
   const [authLoading, setAuthLoading] = useState(() => !loadCachedUser());
   const dataHook = useData(user?.id ?? null);
   const navigate = useNavigate();
@@ -76,6 +104,23 @@ export default function App() {
     };
   }, []);
 
+  // Another tab signed in/out: swap the rendered user to match the
+  // session cookie this tab now shares, instead of showing (and
+  // queueing work as) the stale cached account. activeAccount's own
+  // storage listener holds the previous account's queued work.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== CACHED_USER_KEY && event.key !== null) return;
+      const nextUser = loadCachedUser();
+      authGenerationRef.current += 1;
+      setActiveAccountOwner(nextUser?.id ?? null);
+      setUser(nextUser);
+      setAuthLoading(false);
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const handleAuthenticated = (authenticatedUser: AuthUser) => {
     authGenerationRef.current += 1;
     setActiveAccountOwner(authenticatedUser.id);
@@ -104,6 +149,16 @@ export default function App() {
     setUser(null);
     navigate('/auth', { replace: true });
   };
+
+  if (gateError) {
+    return (
+      <ErrorPage
+        kind={gateError}
+        onBack={gateError === 'offline' ? () => setGateError(null) : undefined}
+        backLabel={gateError === 'offline' ? 'Continue offline' : undefined}
+      />
+    );
+  }
 
   if (authLoading) {
     return (
@@ -164,19 +219,8 @@ export default function App() {
       {/* Plans is a major navbar page now (Jim, 20 Dec 2026);
           the old route lands on that tab. */}
       <Route path="/study-plans" element={<Navigate to="/" replace state={{ activeTab: 'Plans' }} />} />
-      <Route
-        path="/profile"
-        element={
-          <Layout user={user}>
-            <Profile
-              {...dataHook}
-              user={user}
-              onUserUpdate={handleUserUpdate}
-              onLogout={handleLogout}
-            />
-          </Layout>
-        }
-      />
+      {/* Legacy /profile: account work lives in Settings now. */}
+      <Route path="/profile" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'accountSecurity' }} />} />
       <Route
         path="/auth"
         element={

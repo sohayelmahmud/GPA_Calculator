@@ -175,7 +175,7 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
         <PaperThumb paper={paper} />
         <span className="block px-2 py-1.5">
           <span className="flex items-center justify-between gap-1">
-            <span className="truncate text-[13px] font-bold text-[#172235]">
+            <span className="min-w-0 break-words text-[13px] font-bold leading-snug text-[#172235]">
               {showCourse ? paper.courseCode : paper.term}{paper.title && !/solution|solved|solve|lab/i.test(paper.title) ? ` · ${paper.title}` : ''}
             </span>
             <span className="flex shrink-0 gap-1">
@@ -190,8 +190,8 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
       </button>
       <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
       {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
-        className={`absolute right-0.5 top-0.5 flex h-7 w-7 items-center justify-center bg-transparent text-sm drop-shadow ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
-        style={{ minHeight: 0 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} /></button>}
+        className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center bg-transparent text-sm drop-shadow ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
+        style={{ minHeight: 40, minWidth: 40 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} /></button>}
     </div>
   );
 }
@@ -273,7 +273,7 @@ function CourseCard({
           <Icon name="book" className="h-5 w-5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-sm font-semibold ${expanded ? 'text-white' : 'text-[#172235]'}`}>
+          <span className={`block break-words text-sm font-semibold leading-snug ${expanded ? 'text-white' : 'text-[#172235]'}`}>
             {code}
             {name ? <span className={`font-normal ${expanded ? 'text-white/85' : 'text-[#667085]'}`}> · {name}</span> : null}
           </span>

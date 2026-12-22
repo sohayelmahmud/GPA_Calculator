@@ -380,3 +380,16 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (gridFavourites) prefs.gridFavourites = gridFavourites;
   return prefs;
 }
+
+/** Wire body for a preference save: the PATCH only, plus the base
+ *  version it was made against when known. Never a stale full copy
+ *  of every key — that overwrote newer keys saved by another
+ *  device/tab. The server merges the patch (CAS on its version);
+ *  on a 409 the client re-sends the same patch over the newest
+ *  server copy. */
+export function preferencePatchBody(
+  patch: UserPreferences,
+  version: string | number | undefined,
+): { preferences: UserPreferences; version?: string | number } {
+  return { preferences: patch, ...(version !== undefined ? { version } : {}) };
+}

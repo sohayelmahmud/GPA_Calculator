@@ -82,6 +82,24 @@ app.use('/api/*', async (c, next) => {
     await next();
 });
 app.use('/api/*', requireAuth);
+// Owner-mismatch guard for queued/offline replay: a client replaying
+// work queued under account A while signed in as account B (shared
+// phone, cross-tab switch, stale cache) sends the queue owner's id
+// in X-StudentHub-Owner-Id. If it does not match the session user,
+// the write is rejected 409 owner_mismatch and nothing is applied
+// under the wrong account; the client keeps the op quarantined for
+// its owner. Requests without the header are unaffected.
+app.use('/api/*', async (c, next) => {
+    const ownerId = c.req.header('X-StudentHub-Owner-Id');
+    const userId = (c.get('user') as any)?.id as string | undefined;
+    if (ownerId && c.req.method !== 'GET' && userId && ownerId !== userId) {
+        return c.json({
+            error: 'This change belongs to another account and was not applied.',
+            code: 'owner_mismatch',
+        }, 409);
+    }
+    await next();
+});
 // After auth so signed-in limits key on the account, not the
 // shared campus IP (see rateLimit.ts).
 app.use('/api/*', apiRateLimit);
