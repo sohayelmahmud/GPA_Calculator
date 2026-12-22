@@ -298,7 +298,7 @@ test('[R1-FAIL] OTP is purpose-bound: register code cannot be used to reset pass
     const misuse = await call(app, db, 'POST', '/api/auth/reset-password', { email: 'new@x.test', otp: code, newPassword: 'brand-new-pass-1' });
     assert.equal(misuse.status, 400, 'wrong-purpose code must be rejected as invalid, not accepted then 404');
     // One wrong-purpose attempt must not burn the legitimate code.
-    const register = await call(app, db, 'POST', '/api/auth/register', { name: 'New', email: 'new@x.test', otp: code, password: 'correct-horse-1' });
+    const register = await call(app, db, 'POST', '/api/auth/register', { name: 'New', email: 'new@x.test', otp: code, password: 'correct-horse-1', consent: true });
     assert.equal(register.status, 201, await register.clone().text());
     assert.equal(state.users.length, 1);
   } finally { mock.restore(); }

@@ -383,7 +383,7 @@ test('register end-to-end: send-otp captures code, register creates user+session
     assert.equal(state.otps[0].user_id, null);
 
     const res = await call(app, db, 'POST', '/api/auth/register', {
-      name: 'New User', email: 'new@x.test', otp: mock.sent[0].otp, password: 'correct-horse-1',
+      name: 'New User', email: 'new@x.test', otp: mock.sent[0].otp, password: 'correct-horse-1', consent: true,
     });
     assert.equal(res.status, 201, await res.clone().text());
     const cookie = sessionCookie(res);
@@ -410,20 +410,20 @@ test('register rejects wrong OTP, expired OTP and duplicate email', async () => 
   const app = makeApp();
   await seedOtp(state, 'dup@x.test');
   const wrong = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'dup@x.test', otp: '000000', password: 'correct-horse-1',
+    name: 'Dup', email: 'dup@x.test', otp: '000000', password: 'correct-horse-1', consent: true,
   });
   assert.equal(wrong.status, 400);
 
   await seedUser(state, { email: 'dup@x.test' });
   const dup = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'dup@x.test', otp: '123456', password: 'correct-horse-1',
+    name: 'Dup', email: 'dup@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
   });
   assert.equal(dup.status, 409);
   assert.equal(state.otps.length, 0, 'correct code is consumed even when registration then conflicts');
 
   await seedOtp(state, 'other@x.test', '123456', -1);
   const expired = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'other@x.test', otp: '123456', password: 'correct-horse-1',
+    name: 'Dup', email: 'other@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
   });
   assert.equal(expired.status, 400);
 });
@@ -431,7 +431,7 @@ test('register rejects wrong OTP, expired OTP and duplicate email', async () => 
 test('register validation caps: short/long password, long name, bad email, OTP length', async () => {
   const { db } = fakeDb();
   const app = makeApp();
-  const base = { name: 'Ok Name', email: 'v@x.test', otp: '123456', password: 'correct-horse-1' };
+  const base = { name: 'Ok Name', email: 'v@x.test', otp: '123456', password: 'correct-horse-1', consent: true };
   for (const body of [
     { ...base, password: 'short' },
     { ...base, password: 'x'.repeat(129) },
@@ -844,7 +844,7 @@ test('OTP is purpose-bound: a reset code cannot register, and trying does not bu
   await seedUser(state);
   await seedOtp(state, 'user@x.test', '123456', 15 * 60_000, 'reset', 'u1');
   const misuse = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Copy', email: 'user@x.test', otp: '123456', password: 'correct-horse-1',
+    name: 'Copy', email: 'user@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
   });
   assert.equal(misuse.status, 400);
   assert.equal(state.otps[0].attempts, 0, 'wrong-purpose guess must not spend the code budget');

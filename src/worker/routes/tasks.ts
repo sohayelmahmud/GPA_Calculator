@@ -187,6 +187,47 @@ function clean(body: any) {
   if (!title || !dueAt || Number.isNaN(Date.parse(dueAt))) return null;
   return { scope, kind, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
 }
+// Durable row caps (Round 4): the rate limiter brakes bursts, these
+// bound total growth per account/section. Far above real use — a
+// student with 2,000 personal tasks or a section with 1,000
+// deadlines has a runaway client, not a busy semester.
+export const MAX_PERSONAL_TASKS = 2000;
+export const MAX_SECTION_TASKS = 1000;
+export const MAX_TAGS = 200;
+
+async function countRows(c: any, sql: string, binds: unknown[]): Promise<number> {
+  const row = await c.env.gpa_db.prepare(sql).bind(...binds).first().catch(() => null);
+  return Number(row?.n ?? 0);
+}
+function sectionClause(p: any): { sql: string; binds: unknown[] } {
+  const variants = sectionVariants(p);
+  if (!variants.length) return { sql: 'section IS NULL', binds: [] };
+  const marks = variants.map(() => '?').join(',');
+  return { sql: `(UPPER(section) IN (${marks}) OR section IS NULL)`, binds: variants };
+}
+async function taskCapReached(c: any, v: any, p: any, userId: string): Promise<boolean> {
+  if (v.scope === 'personal') {
+    return await countRows(c,
+      "SELECT COUNT(*) AS n FROM tasks WHERE scope='personal' AND created_by=?",
+      [userId]) >= MAX_PERSONAL_TASKS;
+  }
+  const section = sectionClause(p);
+  return await countRows(c,
+    `SELECT COUNT(*) AS n FROM tasks WHERE scope='section' AND program=? AND semester=? AND ${section.sql}`,
+    [p.program, p.semester, ...section.binds]) >= MAX_SECTION_TASKS;
+}
+async function tagCapReached(c: any, scope: string, p: any, userId: string): Promise<boolean> {
+  if (scope === 'personal') {
+    return await countRows(c,
+      "SELECT COUNT(*) AS n FROM task_tags WHERE scope='personal' AND created_by=? AND deleted=0",
+      [userId]) >= MAX_TAGS;
+  }
+  const section = sectionClause(p);
+  return await countRows(c,
+    `SELECT COUNT(*) AS n FROM task_tags WHERE scope='section' AND program=? AND semester=? AND deleted=0 AND ${section.sql}`,
+    [p.program, p.semester, ...section.binds]) >= MAX_TAGS;
+}
+
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
   return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], slotWarning: slotWarningFor(r.scope, r.course_code, parseSlotIds(r.slot_ids_json)), scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
@@ -321,6 +362,23 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   if (rawClientId !== undefined && rawClientId !== null && !clientId) {
     return c.json({ error: 'Invalid clientId' }, 400);
   }
+  // Replay of an already-created task returns it even at the cap:
+  // the offline queue must be able to drain, not retry forever.
+  if (clientId) {
+    const existing = await c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at
+       FROM tasks t LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE t.created_by=? AND t.client_id=?`)
+      .bind(user.id, user.id, clientId).first().catch(() => null);
+    if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
+  }
+  if (await taskCapReached(c, v, p, user.id)) {
+    return c.json({
+      error: v.scope === 'section'
+        ? 'This section already has the maximum number of deadlines. Delete old ones first.'
+        : 'You already have the maximum number of tasks. Delete old ones first.',
+    }, 409);
+  }
   const insertSql = clientId
     ? `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
     : `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
@@ -434,6 +492,16 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   if (scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
   const p = target ?? profile(c, body);
   if (scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tags for that section' }, 403);
+  // Re-creating an existing tag is a no-op (INSERT OR IGNORE), so
+  // it stays allowed at the cap; only a genuinely new tag counts.
+  const existingTag = scope === 'personal'
+    ? await c.env.gpa_db.prepare("SELECT id FROM task_tags WHERE scope='personal' AND created_by=? AND lower(title)=lower(?)")
+      .bind(user.id, title).first().catch(() => null)
+    : await c.env.gpa_db.prepare("SELECT id FROM task_tags WHERE scope='section' AND program=? AND semester=? AND section IS ? AND created_by=? AND lower(title)=lower(?)")
+      .bind(p.program, p.semester, p.section, user.id, title).first().catch(() => null);
+  if (!existingTag && await tagCapReached(c, scope, p, user.id)) {
+    return c.json({ error: 'Tag limit reached. Delete unused tags first.' }, 409);
+  }
   await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_tags (scope,program,semester,section,title,color,created_by) VALUES (?,?,?,?,?,?,?)')
     .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id).run();
   return c.json({ ok: true }, 201);
@@ -505,6 +573,8 @@ async function upsertTag(c: any, body: any, remove: boolean) {
   }
   if (existing) {
     await c.env.gpa_db.prepare('UPDATE task_tags SET title=?,color=?,deleted=0 WHERE id=?').bind(title, color, existing.id).run();
+  } else if (await tagCapReached(c, scope, p, user.id)) {
+    return { error: 'Tag limit reached. Delete unused tags first.', status: 409 };
   } else {
     await c.env.gpa_db.prepare('INSERT INTO task_tags (scope,program,semester,section,title,color,created_by,base_title,deleted) VALUES (?,?,?,?,?,?,?,?,0)')
       .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id, baseTitle).run();

@@ -569,6 +569,9 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
         ? await getSectionChoices(c.env.gpa_db, term, requestedProgram, requestedSemester)
         : [];
 
+    // Public catalogue data, identical for every student (unlike
+    // /schedule below, which merges personal overrides).
+    c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
     return c.json({
         programs: availablePrograms,
         semesters,

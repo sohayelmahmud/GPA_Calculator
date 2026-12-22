@@ -9,6 +9,7 @@ export type Env = {
     GOOGLE_CLIENT_SECRET?: string;
     FORMSPREE_URL?: string;
     TURNSTILE_SECRET_KEY?: string;
+    MAINTENANCE_MODE?: string;
 };
 
 export type UserRow = {

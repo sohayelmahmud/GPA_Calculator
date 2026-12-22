@@ -56,10 +56,89 @@ function normalizeType(type: string): string {
 const TYPE_BADGE: Record<string, string> = {
   Quiz: 'bg-emerald-100 text-emerald-800', Mid: 'bg-blue-100 text-blue-800', Final: 'bg-purple-100 text-purple-800',
 };
+// Thumbnails are capped three ways so scrolling a long papers list
+// cannot download/render everything at once on a phone: at most 2
+// renders in flight, at most 60 JPEGs kept (oldest evicted), and the
+// fetch is no-store so the service worker does not permanently cache
+// a full PDF just because its thumbnail scrolled past. Only opening
+// a paper caches the file (bounded, cleared on logout/account change).
+const THUMB_CACHE_MAX = 60;
+const THUMB_CONCURRENCY = 2;
 const thumbCache = new Map<number, string>();
+const thumbInflight = new Map<number, Promise<string | null>>();
+let thumbActive = 0;
+const thumbWaiters: Array<() => void> = [];
 if (typeof window !== 'undefined') {
   window.addEventListener(ACCOUNT_CHANGE_EVENT, () => thumbCache.clear());
 }
+
+function cacheThumb(id: number, url: string) {
+  thumbCache.delete(id);
+  thumbCache.set(id, url);
+  while (thumbCache.size > THUMB_CACHE_MAX) {
+    const oldest = thumbCache.keys().next().value;
+    if (oldest === undefined) break;
+    thumbCache.delete(oldest);
+  }
+}
+
+async function thumbSlot(): Promise<() => void> {
+  if (thumbActive < THUMB_CONCURRENCY) {
+    thumbActive += 1;
+  } else {
+    // Slot is handed over on release, so the count stays the same.
+    await new Promise<void>((resolve) => thumbWaiters.push(resolve));
+  }
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const next = thumbWaiters.shift();
+    if (next) next();
+    else thumbActive -= 1;
+  };
+}
+
+function loadThumb(id: number): Promise<string | null> {
+  const cached = thumbCache.get(id);
+  if (cached) return Promise.resolve(cached);
+  const existing = thumbInflight.get(id);
+  if (existing) return existing;
+  const task = (async (): Promise<string | null> => {
+    const release = await thumbSlot();
+    let loadingTask: { destroy: () => Promise<void> } | null = null;
+    try {
+      const pdfjs = await import('pdfjs-dist');
+      const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+      pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+      const response = await fetch(`/api/studenthub/papers/${id}/file`, { cache: 'no-store' });
+      if (!response.ok) return null;
+      const data = await response.arrayBuffer();
+      const task = pdfjs.getDocument({ data });
+      loadingTask = task;
+      const doc = await task.promise;
+      const page = await doc.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 236 / base.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width; canvas.height = viewport.height;
+      await page.render({ canvas, viewport }).promise;
+      page.cleanup();
+      const url = canvas.toDataURL('image/jpeg', 0.72);
+      cacheThumb(id, url);
+      return url;
+    } catch {
+      return null; // keep icon fallback
+    } finally {
+      if (loadingTask) void loadingTask.destroy().catch(() => undefined);
+      release();
+      thumbInflight.delete(id);
+    }
+  })();
+  thumbInflight.set(id, task);
+  return task;
+}
+
 function PaperThumb({ paper }: { paper: StudentHubPaper }) {
   const ref = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string | null>(thumbCache.get(paper.id) ?? null);
@@ -69,24 +148,9 @@ function PaperThumb({ paper }: { paper: StudentHubPaper }) {
     const io = new IntersectionObserver((entries) => {
       if (!entries[0].isIntersecting) return;
       io.disconnect();
-      (async () => {
-        try {
-          const pdfjs = await import('pdfjs-dist');
-          const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-          pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
-          const data = await (await fetch(`/api/studenthub/papers/${paper.id}/file`)).arrayBuffer();
-          const doc = await pdfjs.getDocument({ data }).promise;
-          const page = await doc.getPage(1);
-          const base = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({ scale: 236 / base.width });
-          const canvas = document.createElement('canvas');
-          canvas.width = viewport.width; canvas.height = viewport.height;
-          await page.render({ canvas, viewport }).promise;
-          const url = canvas.toDataURL('image/jpeg', 0.72);
-          thumbCache.set(paper.id, url);
-          if (!cancelled) setSrc(url);
-        } catch { /* keep icon fallback */ }
-      })();
+      void loadThumb(paper.id).then((url) => {
+        if (!cancelled && url) setSrc(url);
+      });
     }, { rootMargin: '200px' });
     io.observe(ref.current);
     return () => { cancelled = true; io.disconnect(); };

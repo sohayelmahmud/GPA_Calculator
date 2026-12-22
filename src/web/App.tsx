@@ -14,6 +14,7 @@ import AttendancePage from '@/components/attendance/AttendancePage';
 import '@/lib/studentHubApi';
 import { setActiveAccountOwner } from '@/lib/activeAccount';
 import GuestMergePrompt from '@/components/shared/GuestMergePrompt';
+import ErrorPage from '@/pages/ErrorPage';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
 
@@ -186,7 +187,11 @@ export default function App() {
       <Route path="/contact" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'contact' }} />} />
       <Route path="/privacy" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'privacy' }} />} />
       <Route path="/terms" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="/403" element={<ErrorPage kind="403" />} />
+      <Route path="/500" element={<ErrorPage kind="500" />} />
+      <Route path="/offline" element={<ErrorPage kind="offline" />} />
+      <Route path="/maintenance" element={<ErrorPage kind="maintenance" />} />
+      <Route path="*" element={<ErrorPage kind="404" />} />
     </Routes>
     </>
   );

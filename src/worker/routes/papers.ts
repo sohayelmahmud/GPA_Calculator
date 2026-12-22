@@ -39,6 +39,9 @@ paperRoutes.get('/api/studenthub/papers', async (c) => {
                 sizeBytes: r.size_bytes,
             }));
         }
+        // Public catalogue data. Saved papers (below) are personal
+        // and stay no-store via the security middleware.
+        c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
         return c.json({
             papers,
             allCourses: all.results.map((r) => ({ courseCode: r.course_code, count: r.n })),
@@ -141,11 +144,30 @@ paperRoutes.post('/api/studenthub/papers/:id/report', async (c) => {
         .prepare('SELECT course_code, term, type FROM papers WHERE id = ?').bind(id)
         .first<{ course_code: string; term: string; type: string }>();
     if (!row) return c.json({ error: 'Not found' }, 404);
-    await c.env.gpa_db
-        .prepare('INSERT INTO messages (id, user_id, name, email, message, created_at) VALUES (?, NULL, ?, NULL, ?, ?)')
-        .bind(crypto.randomUUID(), 'Paper report',
-            `${reason}: ${row.course_code} ${row.term} ${row.type} (paper ${id})`, new Date().toISOString())
-        .run();
+    const message = `${reason}: ${row.course_code} ${row.term} ${row.type} (paper ${id})`;
+    // Anyone can report, so rows must stay bounded without an
+    // account to key on: one identical report per day is enough
+    // signal for the owner, repeats answer ok without inserting.
+    // (Report rows store ISO created_at; the IP rate limit in
+    // rateLimit.ts is the first brake, this is the durable one.)
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const duplicate = await c.env.gpa_db
+        .prepare(
+            `SELECT id FROM messages
+             WHERE name = 'Paper report' AND message = ? AND created_at > ? LIMIT 1`,
+        )
+        .bind(message, since)
+        .first()
+        .catch(() => null);
+    if (!duplicate) {
+        // email '' not NULL: messages.email is NOT NULL in the
+        // migration schema, so the old NULL insert failed with a
+        // constraint error on a fresh database.
+        await c.env.gpa_db
+            .prepare("INSERT INTO messages (id, user_id, name, email, message, created_at) VALUES (?, NULL, ?, '', ?, ?)")
+            .bind(crypto.randomUUID(), 'Paper report', message, new Date().toISOString())
+            .run();
+    }
     return c.json({ ok: true });
 });
 

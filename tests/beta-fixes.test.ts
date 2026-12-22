@@ -82,3 +82,75 @@ test('GPA/Target are top-level pages, Attendance keeps back header', () => {
   assert.match(app, /<GpaPage title="Target GPA" topLevel>/);
   assert.match(app, /<GpaPage title="Attendance" backTab="Today">/);
 });
+
+test('custom error pages cover 404 403 500 offline maintenance', () => {
+  const app = read('src/web/App.tsx');
+  const page = read('src/web/pages/ErrorPage.tsx');
+  const worker = read('src/worker/index.ts');
+  for (const kind of ['404', '403', '500', 'offline', 'maintenance']) assert.match(page, new RegExp(kind));
+  assert.match(app, /path="\*" element=\{<ErrorPage kind="404"/);
+  assert.match(worker, /app\.all\('\/api\/\*'.*Not found.*404/);
+  assert.match(worker, /MAINTENANCE_MODE/);
+});
+
+test('signup consent checkbox above Create Account with terms/privacy links', () => {
+  const auth = read('src/web/pages/Auth.tsx');
+  const button = auth.indexOf("'Create Account'");
+  const consent = auth.indexOf('I agree to the');
+  assert.ok(button >= 0 && consent >= 0 && consent < button, 'consent gate sits above the Create Account button');
+  assert.match(auth, /type="checkbox"[\s\S]{0,200}checked=\{consent\}/);
+  assert.match(auth, /consent: true,/);
+  assert.match(auth, /<Link to="\/terms"[^>]*>Terms of Service<\/Link>/);
+  assert.match(auth, /<Link to="\/privacy"[^>]*>Privacy Policy<\/Link>/);
+  assert.match(auth, /<Link to="\/privacy"[^>]*>essential cookies<\/Link>\./);
+});
+
+test('paper thumbnails are concurrency/cache capped and never SW-cache full PDFs', () => {
+  const page = read('src/web/components/papers/PapersPage.tsx');
+  assert.match(page, /const THUMB_CACHE_MAX = 60;/);
+  assert.match(page, /const THUMB_CONCURRENCY = 2;/);
+  assert.match(page, /while \(thumbCache\.size > THUMB_CACHE_MAX\)/);
+  assert.match(page, /cache: 'no-store'/);
+  assert.match(page, /if \(!response\.ok\) return null;/);
+  assert.match(page, /loadingTask\.destroy\(\)/);
+  assert.match(page, /ACCOUNT_CHANGE_EVENT, \(\) => thumbCache\.clear\(\)/);
+});
+
+test('paper viewer renders pages lazily and destroys its document', () => {
+  const viewer = read('src/web/components/papers/PaperViewer.tsx');
+  assert.match(viewer, /new IntersectionObserver/);
+  assert.match(viewer, /rootMargin: '800px 0px'/);
+  assert.match(viewer, /if \(rendering >= 2\)/);
+  assert.match(viewer, /slot\.style\.aspectRatio/);
+  assert.match(viewer, /if \(!response\.ok\) throw/);
+  assert.match(viewer, /loadingTask\.destroy\(\)/);
+  assert.match(viewer, /abort\.abort\(\)/);
+});
+
+test('papers SW cache is bounded, best-effort and cleared on logout', () => {
+  const sw = read('public/sw.js');
+  assert.match(sw, /const PAPERS_CACHE_MAX = 20;/);
+  assert.match(sw, /trimPapersCache/);
+  assert.match(sw, /request\.cache !== 'no-store'/);
+  // Quota failure is caught, never rejects the paper fetch.
+  assert.match(sw, /catch \{ \/\* offline copy is a bonus/);
+  const active = read('src/web/lib/activeAccount.ts');
+  assert.match(active, /caches\.delete\('studenthub-papers-v1'\)/);
+  assert.match(read('src/web/App.tsx'), /setActiveAccountOwner\(null\)/);
+});
+
+test('SW shell install is independent and only recognizable shells are cached', () => {
+  const sw = read('public/sw.js');
+  assert.match(sw, /Promise\.allSettled\(APP_SHELL\.map/);
+  assert.doesNotMatch(sw, /cache\.addAll\(/);
+  assert.match(sw, /html\.includes\('id="root"'\) && html\.includes\('\/assets\/'\)/);
+  assert.doesNotMatch(sw, /cache\.put\(request, response\.clone\(\)\)\.catch/);
+});
+
+test('SW update reload waits for dirty forms', () => {
+  const main = read('src/web/main.tsx');
+  assert.match(main, /editedFields/);
+  assert.match(main, /hasDirtyForm/);
+  assert.match(main, /if \(!hasDirtyForm\(\)\) \{\s*window\.location\.reload\(\);/);
+  assert.match(main, /setTimeout\(reloadWhenClean, 3000\)/);
+});

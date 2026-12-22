@@ -94,7 +94,7 @@ test('[R1-PASS] guest GPA clear already waits for sync success or explicit opt-o
   // Moved from the Auth register checkbox to the central prompt:
   // guest GPA clears only on a successful /api/sync-guest response
   // (or the confirmed discard), never on decline/failure.
-  assert.match(prompt, /if \(response\?\.ok && isActiveAccountOwner\(userId\)\) clearGuestData\(\)/);
+  assert.match(prompt, /if \(response\?\.ok && (!isFailureBody\(body\) && )?isActiveAccountOwner\(userId\)\) clearGuestData\(\)/);
 });
 
 test('[R1-PASS] guest plans/bookmarks live under guest keys distinct from account keys', () => {

@@ -122,11 +122,17 @@ export async function logMcpActivity(
             'INSERT INTO mcp_activity (id, token_id, user_id, tool, ok, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         ).bind(crypto.randomUUID(), tokenId, userId, tool.slice(0, 80), ok ? 1 : 0,
             detail ? detail.slice(0, 200) : null, Date.now()).run();
-        await db.prepare(
-            `DELETE FROM mcp_activity WHERE token_id = ? AND id NOT IN (
-                SELECT id FROM mcp_activity WHERE token_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200
-            )`,
-        ).bind(tokenId, tokenId).run();
+        // Prune sampled, not per call: the DELETE ... NOT IN scan
+        // on every tool call was pure write amplification (Round
+        // 4). One call in twenty still keeps the table at ~200
+        // rows per token, give or take a burst.
+        if (Math.random() < 0.05) {
+            await db.prepare(
+                `DELETE FROM mcp_activity WHERE token_id = ? AND id NOT IN (
+                    SELECT id FROM mcp_activity WHERE token_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 200
+                )`,
+            ).bind(tokenId, tokenId).run();
+        }
     } catch { /* activity is a record, not a gate */ }
 }
 
@@ -145,15 +151,21 @@ export async function authenticateMcpToken(db: D1Database, token: string): Promi
     if (!token.startsWith('sh_mcp_') || token.length < 20 || token.length > 200) return null;
     await ensureMcpTables(db);
     const row = await db.prepare(
-        `SELECT t.id AS token_id, t.scopes_json, t.expires_at, t.revoked_at,
+        `SELECT t.id AS token_id, t.scopes_json, t.expires_at, t.revoked_at, t.last_used_at,
                 u.id, u.name, u.roll, u.email, u.program, u.semester, u.section, u.password_hash
          FROM mcp_tokens t JOIN users u ON u.id = t.user_id
          WHERE t.token_hash = ?`,
     ).bind(await hashMcpToken(token)).first<any>().catch(() => null);
     if (!row || row.revoked_at) return null;
     if (row.expires_at && row.expires_at <= Date.now()) return null;
-    await db.prepare('UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?')
-        .bind(Date.now(), row.token_id).run().catch(() => undefined);
+    // Touch last_used_at at most every 5 minutes: it is a display
+    // field, and updating it on every call (plus the internal
+    // dispatch re-authenticating) doubled MCP write volume.
+    const now = Date.now();
+    if (!row.last_used_at || now - Number(row.last_used_at) > 5 * 60 * 1000) {
+        await db.prepare('UPDATE mcp_tokens SET last_used_at = ? WHERE id = ?')
+            .bind(now, row.token_id).run().catch(() => undefined);
+    }
     return {
         tokenId: row.token_id,
         scopes: parseStoredScopes(row.scopes_json),

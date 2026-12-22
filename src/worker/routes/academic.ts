@@ -898,24 +898,120 @@ academicRoutes.post('/api/sync-guest', async (c) => {
 
 // ─── Export & Delete Account ───
 
+// Complete account export (Round 4: was GPA-only). Every personal
+// table from the account-deletion matrix in auth.ts, so "export my
+// data" and "delete my data" cover the same ground. Secrets are
+// never included: no password hash/salt, no session ids, no OTP
+// codes, no MCP token hashes (metadata + hint only, like the AI
+// access page), no CR screenshot keys. Runtime tables may not
+// exist yet on a fresh database: those sections export empty
+// instead of failing the whole download.
 academicRoutes.get('/api/export', async (c) => {
     const user = c.get('user');
-    const [semestersRes, coursesRes, marksRes, gradeScaleRes, prevSemRes] = await c.env.gpa_db.batch([
-        c.env.gpa_db.prepare('SELECT * FROM semesters WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('SELECT * FROM courses WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('SELECT * FROM marks WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('SELECT * FROM grade_scale WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('SELECT * FROM previous_semesters WHERE user_id = ?').bind(user.id),
+    const db = c.env.gpa_db;
+    const rows = async (sql: string, ...binds: unknown[]): Promise<any[]> => {
+        try {
+            const result = await db.prepare(sql).bind(...binds).all();
+            return result.results ?? [];
+        } catch {
+            return [];
+        }
+    };
+    const email = (user.email ?? '').toLowerCase();
+    const [
+        semesters, courses, marks, gradeScale, previousSemesters,
+        preferencesRow, hiddenCourses, removedCourses,
+        tasks, taskTags, taskDone, studyPlans, studyPlanItems,
+        savedPapers, routineOverrides, messages,
+        mcpTokens, crApplications, crPermissions,
+    ] = await Promise.all([
+        rows('SELECT * FROM semesters WHERE user_id = ?', user.id),
+        rows('SELECT * FROM courses WHERE user_id = ?', user.id),
+        rows('SELECT * FROM marks WHERE user_id = ?', user.id),
+        rows('SELECT * FROM grade_scale WHERE user_id = ?', user.id),
+        rows('SELECT * FROM previous_semesters WHERE user_id = ?', user.id),
+        rows('SELECT prefs_json, updated_at, version FROM user_preferences WHERE user_id = ?', user.id),
+        rows('SELECT course_code FROM user_hidden_courses WHERE user_id = ? ORDER BY course_code', user.id),
+        rows('SELECT course_code FROM user_removed_courses WHERE user_id = ? ORDER BY course_code', user.id),
+        // Own personal tasks plus section deadlines this account
+        // created as CR (shared section content by other CRs is
+        // the section's data, not this account's export).
+        rows('SELECT * FROM tasks WHERE created_by = ? ORDER BY due_at', user.id),
+        rows('SELECT * FROM task_tags WHERE created_by = ?', user.id),
+        rows('SELECT task_id, done_at FROM task_done WHERE user_id = ?', user.id),
+        rows('SELECT * FROM study_plans WHERE user_id = ?', user.id),
+        rows(
+            `SELECT i.* FROM study_plan_items i
+             JOIN study_plans p ON p.id = i.plan_id WHERE p.user_id = ?`,
+            user.id,
+        ),
+        rows(
+            `SELECT s.paper_id, s.created_at, p.course_code, p.term, p.type, p.title
+             FROM user_saved_papers s LEFT JOIN papers p ON p.id = s.paper_id
+             WHERE s.user_id = ? ORDER BY s.created_at DESC`,
+            user.id,
+        ),
+        rows('SELECT * FROM user_routine_overrides WHERE user_id = ?', user.id),
+        rows(
+            'SELECT id, name, email, message, created_at FROM messages WHERE user_id = ?',
+            user.id,
+        ),
+        rows(
+            `SELECT id, name, token_hint, scopes_json, expires_at,
+                    last_used_at, revoked_at, created_at
+             FROM mcp_tokens WHERE user_id = ? ORDER BY created_at DESC`,
+            user.id,
+        ),
+        rows(
+            `SELECT id, program, semester, section, message, status, created_at
+             FROM cr_applications WHERE user_id = ? OR LOWER(email) = ?`,
+            user.id, email,
+        ),
+        rows(
+            `SELECT program, semester, section, created_at FROM cr_permissions
+             WHERE user_id = ? OR LOWER(email) = ?`,
+            user.id, email,
+        ),
     ]);
+
+    let preferences: unknown = null;
+    if (preferencesRow[0]?.prefs_json) {
+        try { preferences = JSON.parse(preferencesRow[0].prefs_json); } catch { preferences = null; }
+    }
 
     return c.json({
         exportedAt: new Date().toISOString(),
+        exportVersion: 2,
         user,
-        semesters: semestersRes.results,
-        courses: coursesRes.results,
-        marks: marksRes.results,
-        gradeScale: gradeScaleRes.results,
-        previousSemesters: prevSemRes.results,
+        semesters,
+        courses,
+        marks,
+        gradeScale,
+        previousSemesters,
+        preferences,
+        hiddenCourses: hiddenCourses.map((row) => row.course_code),
+        removedCourses: removedCourses.map((row) => row.course_code),
+        tasks,
+        taskTags,
+        taskDone,
+        studyPlans,
+        studyPlanItems,
+        savedPapers,
+        routineOverrides,
+        messages,
+        mcpTokens: mcpTokens.map((row) => ({
+            ...row,
+            scopes: (() => {
+                try { return JSON.parse(row.scopes_json || '[]'); } catch { return []; }
+            })(),
+            scopes_json: undefined,
+        })),
+        crApplications,
+        crPermissions,
+        excluded: [
+            'password hash and salt', 'session ids', 'one-time codes',
+            'AI access token secrets (hashes)', 'CR verification screenshots',
+        ],
     });
 });
 

@@ -44,6 +44,42 @@ async function authorize(c: any, target: Target): Promise<boolean> {
     return isAppointed(await getCrSections(c), target.program, target.semester, target.section);
 }
 
+// Durable per-section row caps (Round 4). A real section has tens
+// of weekly slots and a handful of exams; these bounds only stop a
+// runaway client or a compromised CR account filling the tables
+// every student reads. Section deadlines/tags are capped in
+// tasks.ts; CR applications are rate-limited in rateLimit.ts.
+export const MAX_SECTION_SLOTS = 300;
+export const MAX_SECTION_EXAMS = 200;
+export const MAX_SECTION_MAKEUP = 500;
+export const MAX_SECTION_EXCEPTIONS = 1000;
+
+async function sectionRowCount(
+    c: any, table: string, target: Target,
+): Promise<number> {
+    // Makeup/exceptions store the canonical section ("2B"), slots
+    // keep the caller's spelling ("B") or null for single-section
+    // programmes: count every spelling of this section.
+    const canon = canonSection(target.section, target.semester);
+    const variants = [...new Set(
+        [target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean),
+    )] as string[];
+    const marks = variants.map(() => '?').join(',');
+    const row = await c.env.gpa_db
+        .prepare(
+            `SELECT COUNT(*) AS n FROM ${table}
+             WHERE UPPER(program) = ? AND semester = ?
+               AND (${variants.length ? `UPPER(section) IN (${marks}) OR ` : ''}section IS NULL)`,
+        )
+        .bind(target.program, target.semester, ...variants)
+        .first()
+        .catch(() => null);
+    return Number(row?.n ?? 0);
+}
+const capError = (what: string) => ({
+    error: `This section already has the maximum number of ${what}. Delete old ones first.`,
+});
+
 async function presetCourse(c: any, code: string) {
     const row = await c.env.gpa_db
         .prepare('SELECT code, name, credits FROM preset_courses WHERE UPPER(code) = ?')
@@ -534,6 +570,9 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             .catch(() => null);
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
+    if (await sectionRowCount(c, 'routine_slots', slot.target) >= MAX_SECTION_SLOTS) {
+        return c.json(capError('timetable classes'), 409);
+    }
     const id = crypto.randomUUID();
     await c.env.gpa_db
         .prepare(
@@ -758,6 +797,29 @@ crRoutes.post('/api/studenthub/cr/exams', async (c) => {
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
+    // The insert upserts on (term, section, course, date): editing
+    // an existing exam stays allowed at the cap, only a new row
+    // counts against it.
+    const existingExam = await c.env.gpa_db
+        .prepare(
+            `SELECT course_code FROM exam_slots
+             WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+        )
+        .bind(term, sectionShort(exam.target), exam.courseCode, exam.date)
+        .first()
+        .catch(() => null);
+    if (!existingExam) {
+        const row = await c.env.gpa_db
+            .prepare(
+                'SELECT COUNT(*) AS n FROM exam_slots WHERE term = ? AND section_short = ?',
+            )
+            .bind(term, sectionShort(exam.target))
+            .first()
+            .catch(() => null);
+        if (Number(row?.n ?? 0) >= MAX_SECTION_EXAMS) {
+            return c.json(capError('exams'), 409);
+        }
+    }
     const course = await presetCourse(c, exam.courseCode);
     await c.env.gpa_db
         .prepare(
@@ -968,6 +1030,9 @@ crRoutes.post('/api/studenthub/cr/makeup', async (c) => {
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
     await ensureCrTables(c.env.gpa_db);
+    if (await sectionRowCount(c, 'makeup_classes', makeup.target) >= MAX_SECTION_MAKEUP) {
+        return c.json(capError('makeup classes'), 409);
+    }
     const id = crypto.randomUUID();
     await c.env.gpa_db
         .prepare(
@@ -1168,6 +1233,9 @@ crRoutes.post('/api/studenthub/cr/class-exceptions/bulk', async (c) => {
         && (row.end_date ?? null) === fields.endDate
         && (Number(row.permanent ?? 0) === 1) === fields.permanent);
     const fresh = slots.filter((slot) => !isDuplicate(slot));
+    if (existing.length + fresh.length > MAX_SECTION_EXCEPTIONS) {
+        return c.json(capError('class changes'), 409);
+    }
     const groupId = crypto.randomUUID();
     const now = new Date().toISOString();
     if (fresh.length) {
@@ -1246,6 +1314,9 @@ crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {
     if (!exception) return c.json({ error: 'Pick a class, a change type and valid dates.' }, 400);
     if (!(await authorize(c, exception.target))) return c.json({ error: 'Forbidden' }, 403);
     await ensureCrTables(c.env.gpa_db);
+    if (await sectionRowCount(c, 'class_exceptions', exception.target) >= MAX_SECTION_EXCEPTIONS) {
+        return c.json(capError('class changes'), 409);
+    }
     const id = crypto.randomUUID();
     await c.env.gpa_db
         .prepare(

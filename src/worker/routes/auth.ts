@@ -597,6 +597,7 @@ const registerSchema = z.object({
     name: z.string().trim().min(1).max(100),
     email: z.string().trim().toLowerCase().email(),
     otp: z.string().trim().length(6),
+    consent: z.boolean().optional(),
     password: z.string().min(PASSWORD_MIN_LENGTH).max(128),
 });
 
@@ -616,7 +617,12 @@ authRoutes.post('/api/auth/register', async (c) => {
         return c.json({ error: 'Please fill all fields correctly (including 6-digit OTP).' }, 400);
     }
 
-    const { name, email, otp, password } = parsed.data;
+    const { name, email, otp, password, consent } = parsed.data;
+    // Consent gate first: rejecting here must not burn the OTP, so
+    // ticking the box and retrying with the same code still works.
+    if (consent !== true) {
+        return c.json({ error: 'Please agree to the Terms of Service and Privacy Policy to create your account.' }, 400);
+    }
     const extractedRoll = extractRollFromEmail(email);
     const now = Date.now();
 
