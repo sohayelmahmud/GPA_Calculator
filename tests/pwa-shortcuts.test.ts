@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 const manifest = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8'));
 
 test('PWA shortcuts open Tasks, Calendar, Papers and GPA tabs with icons', () => {
+  // Home is 5th on purpose: launcher cuts the last shortcut when Site settings appears,
+  // so Home gets cut and Tasks/Calendar/Papers/GPA all stay.
   assert.deepEqual(
     manifest.shortcuts.map((s: any) => [s.name, s.url]),
     [
@@ -12,6 +14,7 @@ test('PWA shortcuts open Tasks, Calendar, Papers and GPA tabs with icons', () =>
       ['Calendar', '/?tab=calendar'],
       ['Papers', '/?tab=papers'],
       ['GPA', '/?tab=gpa'],
+      ['Home', '/'],
     ],
   );
   for (const shortcut of manifest.shortcuts) {

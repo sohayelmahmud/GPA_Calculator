@@ -108,6 +108,26 @@
           "purpose": "any"
         }
       ]
+    },
+    {
+      "name": "Home",
+      "short_name": "Home",
+      "description": "Open StudentHub home",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/icons/shortcut-home.svg",
+          "sizes": "any",
+          "type": "image/svg+xml",
+          "purpose": "any"
+        },
+        {
+          "src": "/icons/studenthub-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     }
   ]
 }
