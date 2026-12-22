@@ -325,7 +325,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                   onClick={() => updatePlanSettings({ [key]: !planSettings[key] })}
                   className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${planSettings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                   style={{ minHeight: 0, minWidth: 0 }}>
-                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${planSettings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                  <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${planSettings[key] ? 'translate-x-5' : 'translate-x-0'}`} />
                 </button>
               </div>
             ))}

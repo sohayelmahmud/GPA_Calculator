@@ -809,7 +809,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
                   onClick={() => updateTaskSettings({ [key]: !settings[key] })}
                   className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                   style={{ minHeight: 0, minWidth: 0 }}>
-                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                  <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings[key] ? 'translate-x-5' : 'translate-x-0'}`} />
                 </button>
               </div>
             ))}
@@ -830,7 +830,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
                     onClick={() => updateTaskSettings({ showOnHome: !settings.showOnHome })}
                     className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnHome ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                     style={{ minHeight: 0, minWidth: 0 }}>
-                    <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnHome ? 'left-[22px]' : 'left-0.5'}`} />
+                    <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings.showOnHome ? 'translate-x-5' : 'translate-x-0'}`} />
                   </button>
                 </div>
                 <div className="relative flex items-center justify-between py-2.5">
@@ -866,7 +866,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
                 onClick={() => updateTaskSettings({ showOnCalendar: !settings.showOnCalendar })}
                 className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnCalendar ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnCalendar ? 'left-[22px]' : 'left-0.5'}`} />
+                <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings.showOnCalendar ? 'translate-x-5' : 'translate-x-0'}`} />
               </button>
             </div>
             <div aria-hidden className="h-5" />

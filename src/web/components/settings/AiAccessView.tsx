@@ -1,24 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type McpScope } from '@shared/mcpScopes';
+import {
+  cacheableMcpTokens, parseCachedMcpTokens, validateMcpTokens,
+  type McpTokenSummary,
+} from '@shared/mcpTokenCache';
+import { ownerScopedKey } from '@shared/accountScope';
 import { historyStateWith, settingsFromSearch, settingsSearch } from '@shared/backNavigation';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
+import { getActiveAccountOwner, isActiveAccountOwner } from '../../lib/activeAccount';
 
 // MCP Server page: standard clean layout, not the stylish cards.
 // Active tokens first, tap an entry to manage it (permissions,
 // activity, revoke inside), revoked/expired collapse into History.
 
-type Token = {
-  id: string;
-  name: string;
-  hint: string;
-  scopes: McpScope[];
-  expiresAt: number | null;
-  lastUsedAt: number | null;
-  revokedAt: number | null;
-  createdAt: number;
-};
+type Token = McpTokenSummary;
+
+// Brief owner-scoped cache of the last server-confirmed list: it
+// renders instantly on reopen while the background fetch replaces
+// it with server truth. Account A's list never renders under
+// account B (owner-scoped key, read only for the active owner),
+// and create/revoke/edit never touch it before the server confirms.
+const TOKEN_CACHE_KEY = 'studenthub_mcp_tokens_v1';
+
+function readCachedTokens(owner: string | null): Token[] | null {
+  if (!owner) return null;
+  try {
+    const key = ownerScopedKey(TOKEN_CACHE_KEY, owner);
+    const raw = localStorage.getItem(key);
+    const cached = raw ? parseCachedMcpTokens(JSON.parse(raw), Date.now()) : null;
+    if (raw && !cached) localStorage.removeItem(key); // expired/malformed
+    return cached;
+  } catch { return null; }
+}
+
+function writeCachedTokens(owner: string | null, tokens: Token[]) {
+  if (!owner || !isActiveAccountOwner(owner)) return;
+  try {
+    localStorage.setItem(
+      ownerScopedKey(TOKEN_CACHE_KEY, owner),
+      JSON.stringify(cacheableMcpTokens(tokens, Date.now())),
+    );
+  } catch { /* cache only */ }
+}
 
 type Activity = { id: string; tool: string; ok: boolean; detail: string | null; createdAt: number };
 
@@ -164,8 +189,16 @@ export default function AiAccessView({ onBack, showCr: showCrProp }: {
   // does not refetch /cr/status just to show CR scope rows.
   showCr?: boolean;
 }) {
-  const [tokens, setTokens] = useState<Token[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Cached list (this account only, minutes old at most) renders
+  // instantly; the mount fetch below always refreshes from the
+  // server in the background and replaces it.
+  const [cachedTokens] = useState<Token[] | null>(() => readCachedTokens(getActiveAccountOwner()));
+  const [tokens, setTokens] = useState<Token[]>(cachedTokens ?? []);
+  const [loading, setLoading] = useState(cachedTokens === null);
+  // Deep-link restore waits for the first server answer, not the
+  // cache: a token created on another device is not in the cache.
+  const [serverLoaded, setServerLoaded] = useState(false);
+  const shownRef = useRef(cachedTokens !== null);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -187,19 +220,35 @@ export default function AiAccessView({ onBack, showCr: showCrProp }: {
   const showCr = showCrProp ?? showCrFetched;
 
   const loadStartedRef = useRef(false);
+  // Server truth wins over the cache on every load. A failed
+  // background refresh keeps the cached list on screen (no scary
+  // error over a usable list); a forced refresh after a confirmed
+  // create/revoke/edit still surfaces its failure.
   const load = useCallback(async (force = false) => {
     if (!force && loadStartedRef.current) return;
     loadStartedRef.current = true;
+    const owner = getActiveAccountOwner();
     try {
       const res = await fetch('/api/user/mcp-tokens', { credentials: 'include' });
       if (!res.ok) throw new Error('load failed');
-      const data = await res.json() as { tokens: Token[] };
-      setTokens(data.tokens);
+      const data = await res.json() as { tokens?: unknown };
+      const fresh = validateMcpTokens(data.tokens);
+      if (!fresh) throw new Error('load failed');
+      if (owner && !isActiveAccountOwner(owner)) return; // account switched mid-load
+      setTokens(fresh);
+      shownRef.current = true;
+      writeCachedTokens(owner, fresh);
       setError('');
     } catch {
-      setError('Could not load your tokens. Check your connection and reopen this page.');
+      if (owner && !isActiveAccountOwner(owner)) return;
+      if (force || !shownRef.current) {
+        setError('Could not load your tokens. Check your connection and reopen this page.');
+      }
     } finally {
-      setLoading(false);
+      if (!owner || isActiveAccountOwner(owner)) {
+        setLoading(false);
+        setServerLoaded(true);
+      }
     }
   }, []);
 
@@ -259,15 +308,18 @@ export default function AiAccessView({ onBack, showCr: showCrProp }: {
   // Refresh inside a token entry: ?token= in the URL restores it.
   const restoredRef = useRef(false);
   useEffect(() => {
-    if (restoredRef.current || loading) return;
+    if (restoredRef.current || !serverLoaded) return;
     restoredRef.current = true;
     const tokenId = settingsFromSearch(window.location.search).token;
     if (tokenId && tokens.some((t) => t.id === tokenId)) {
       setSelectedId(tokenId);
       fetchActivity(tokenId);
     }
-  }, [loading, tokens, fetchActivity]);
+  }, [serverLoaded, tokens, fetchActivity]);
 
+  // Create/edit/revoke update the list and its cache only after
+  // the server confirms (load(true) below each success check) —
+  // never optimistically, so a failed request changes nothing.
   const create = async () => {
     if (!name.trim()) { setError('Give the token a name first.'); return; }
     setBusy(true);

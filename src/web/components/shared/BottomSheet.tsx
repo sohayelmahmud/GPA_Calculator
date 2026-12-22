@@ -114,20 +114,26 @@ export default function BottomSheet({ label, onClose, children }: {
 
   return (
     <div
-      className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center overflow-hidden"
-      style={{
-        paddingBottom: keyboardInset,
-        opacity: shown ? 1 : 0,
-        transition: 'opacity 240ms ease',
-      }}
-      onClick={requestClose}
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden"
+      style={{ paddingBottom: keyboardInset }}
     >
+      {/* Backdrop is its own layer: fading/blurring the parent
+          faded the sheet too and re-blurred the full screen on
+          every slide frame. Blur is off while sliding
+          (data-animating), exact settled blur returns after. */}
+      <div
+        aria-hidden
+        data-animating={!settled}
+        className="app-popup-backdrop absolute inset-0"
+        style={{ opacity: shown ? 1 : 0, transition: 'opacity 240ms ease' }}
+        onClick={requestClose}
+      />
       <div
         ref={sheetRef}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="task-popup bottom-sheet w-full max-w-md overflow-y-auto rounded-t-[24px] px-4 pt-2 shadow-xl"
+        className="task-popup bottom-sheet relative w-full max-w-md overflow-y-auto rounded-t-[24px] px-4 pt-2 shadow-xl"
         style={{
           maxHeight: keyboardInset ? `calc(100dvh - ${keyboardInset + 12}px)` : '92dvh',
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
@@ -137,7 +143,9 @@ export default function BottomSheet({ label, onClose, children }: {
           // dialogs inside the sheet box (Jim, 20 Dec 2026:
           // calendar stuck at the bottom, truncated).
           willChange: settled ? 'auto' : 'transform',
+          boxShadow: settled ? undefined : 'none',
         }}
+        onTransitionEnd={(event) => { if (event.target === event.currentTarget && event.propertyName === 'transform' && shown) setSettled(true); }}
         onClick={(event) => event.stopPropagation()}
       >
         <div aria-hidden className="mx-auto mb-2 h-1 w-10 rounded-full bg-[#98a2b3]/50" />

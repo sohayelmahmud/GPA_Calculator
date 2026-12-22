@@ -212,7 +212,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest targets stay on this device. Sign in to sync targets.</p>}
       {projection && projection.projectedSgpa !== null && (
         <div aria-hidden={!heroOut}
-          className={`fixed left-1/2 top-1.5 z-30 w-[calc(100%-1.5rem)] max-w-[26.5rem] -translate-x-1/2 rounded-2xl bg-[#16336d] px-5 py-2.5 text-white shadow-lg transition-all duration-300 ${heroOut ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-3 opacity-0'}`}>
+          className={`fixed left-1/2 top-1.5 z-30 w-[calc(100%-1.5rem)] max-w-[26.5rem] -translate-x-1/2 rounded-2xl bg-[#16336d] px-5 py-2.5 text-white shadow-lg transition-[translate,opacity] duration-300 ${heroOut ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-3 opacity-0'}`}>
           <div className="flex items-start justify-between gap-3 text-center">
             <div className="min-w-0">
               <p className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wide text-[#cbd8f2]">Projected</p>

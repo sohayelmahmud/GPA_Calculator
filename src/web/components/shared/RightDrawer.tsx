@@ -60,22 +60,31 @@ export default function RightDrawer({ label, onClose, children }: {
   }, []);
 
   return (
-    <div
-      className="app-popup-backdrop fixed inset-0 z-50 flex justify-end overflow-hidden"
-      style={{ opacity: shown ? 1 : 0, transition: 'opacity 220ms ease' }}
-      onClick={requestClose}
-    >
+    <div className="fixed inset-0 z-50 flex justify-end overflow-hidden">
+      {/* Backdrop is its own layer: fading/blurring the parent
+          faded the panel too and re-blurred the full screen on
+          every slide frame. Blur is off while sliding
+          (data-animating), exact settled blur returns after. */}
+      <div
+        aria-hidden
+        data-animating={!settled}
+        className="app-popup-backdrop absolute inset-0"
+        style={{ opacity: shown ? 1 : 0, transition: 'opacity 220ms ease' }}
+        onClick={requestClose}
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="task-popup right-drawer h-full w-[84vw] max-w-[340px] overflow-y-auto rounded-l-[18px] px-4 pt-4 shadow-xl"
+        className="task-popup right-drawer relative h-full w-[84vw] max-w-[340px] overflow-y-auto rounded-l-[18px] px-4 pt-4 shadow-xl"
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
           transform: settled ? 'none' : shown ? 'translateX(0)' : 'translateX(100%)',
           transition: 'transform 300ms cubic-bezier(0.2, 0, 0, 1)',
           willChange: settled ? 'auto' : 'transform',
+          boxShadow: settled ? undefined : 'none',
         }}
+        onTransitionEnd={(event) => { if (event.target === event.currentTarget && event.propertyName === 'transform' && shown) setSettled(true); }}
         onClick={(event) => event.stopPropagation()}
       >
         {children}

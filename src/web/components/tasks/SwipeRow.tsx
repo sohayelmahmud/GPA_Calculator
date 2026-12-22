@@ -107,7 +107,7 @@ export default function SwipeRow({ children, position, lifted, shift, showHandle
         willChange: lifted || shift ? 'transform' : undefined,
         zIndex: lifted ? 10 : undefined,
         boxShadow: lifted ? '0 12px 28px rgba(0,0,0,0.22)' : undefined,
-        transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
+        transition: lifted ? 'transform 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
         style={{

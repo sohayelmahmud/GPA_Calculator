@@ -791,7 +791,7 @@ export default function TimetableTab({
                 {expandedWeeks.map((days, row) => (
                   <div
                     key={dateKey(days[0])}
-                    className={`grid grid-cols-[repeat(7,minmax(0,1fr))] transition duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
+                    className={`grid grid-cols-[repeat(7,minmax(0,1fr))] transition-[translate,opacity] duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
                     style={{ gap: cellGap, transitionDelay: reducedMotion ? '0ms' : `${calendarExpanded ? row * 35 : (expandedWeeks.length - 1 - row) * 25}ms` }}
                   >
                     {days.map((date) => renderDateCell(date, days[0]))}

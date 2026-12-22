@@ -1,5 +1,7 @@
 import type { PendingSaved } from '../../../shared/savedPapers';
 import { isActiveAccountOwner } from '../../lib/activeAccount.ts';
+import { ownerScopedKey } from '../../../shared/accountScope.ts';
+import type { StudentHubPaper } from '../../lib/studentHubApi.ts';
 const BOOKMARK_KEY = 'studenthub_bookmarked_papers_v1';
 const PAGES_KEY = 'studenthub_paper_pages_v1';
 /** Bookmarks are per account: scope = user id, null = guest (legacy keys).
@@ -120,4 +122,29 @@ export function applyBookmarkToggle(id: number, scope: BookmarkScope, currentlyO
     });
   }
   return on;
+}
+
+const RECENT_KEY = 'studenthub_recent_papers_v1';
+
+// Recent papers are owner-scoped: what account A opened must not
+// show under account B or a guest on a shared phone. Lives here
+// (not PapersPage) so the Papers tab can lazy-load.
+export function loadRecentPapers(ownerId: string | null = null): StudentHubPaper[] {
+  try {
+    const raw = localStorage.getItem(ownerScopedKey(RECENT_KEY, ownerId));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberRecentPaper(paper: StudentHubPaper, ownerId: string | null = null): StudentHubPaper[] {
+  const next = [paper, ...loadRecentPapers(ownerId).filter((p) => p.id !== paper.id)].slice(0, 10);
+  try {
+    localStorage.setItem(ownerScopedKey(RECENT_KEY, ownerId), JSON.stringify(next));
+  } catch {
+    // storage full/blocked: recent list just won't persist
+  }
+  return next;
 }

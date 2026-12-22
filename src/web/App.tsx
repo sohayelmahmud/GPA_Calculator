@@ -1,13 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
-import Dashboard from '@/pages/Dashboard';
 import GpaPage from '@/pages/GpaPage';
 import Auth from '@/pages/Auth';
 import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
-import TargetGpaPage from '@/components/gpa/TargetGpaPage';
-import AttendancePage from '@/components/attendance/AttendancePage';
+
+// GPA/Target/Attendance are route pages, not Home: load on first
+// open (idle-prefetched below) instead of parsing them with Home.
+const loadDashboard = () => import('@/pages/Dashboard');
+const loadTargetGpaPage = () => import('@/components/gpa/TargetGpaPage');
+const loadAttendancePage = () => import('@/components/attendance/AttendancePage');
+const Dashboard = lazy(loadDashboard);
+const TargetGpaPage = lazy(loadTargetGpaPage);
+const AttendancePage = lazy(loadAttendancePage);
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 import { setActiveAccountOwner } from '@/lib/activeAccount';
@@ -63,6 +69,15 @@ export default function App() {
   }, []);
   const [authLoading, setAuthLoading] = useState(() => !loadCachedUser());
   const dataHook = useData(user?.id ?? null);
+  useEffect(() => {
+    const warm = () => { void loadDashboard(); void loadTargetGpaPage(); void loadAttendancePage(); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
   const navigate = useNavigate();
   const authGenerationRef = useRef(0);
 
@@ -196,7 +211,7 @@ export default function App() {
         path="/gpa"
         element={
           <GpaPage topLevel>
-            <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
+            <Suspense fallback={null}><Dashboard {...dataHook} program={user?.program} userId={user?.id} /></Suspense>
           </GpaPage>
         }
       />
@@ -204,7 +219,7 @@ export default function App() {
         path="/target-gpa"
         element={
           <GpaPage title="Target GPA" topLevel>
-            <TargetGpaPage data={dataHook.data} userId={user?.id ?? null} />
+            <Suspense fallback={null}><TargetGpaPage data={dataHook.data} userId={user?.id ?? null} /></Suspense>
           </GpaPage>
         }
       />
@@ -212,7 +227,7 @@ export default function App() {
         path="/attendance"
         element={
           <GpaPage title="Attendance" backTab="Today">
-            <AttendancePage user={user} />
+            <Suspense fallback={null}><AttendancePage user={user} /></Suspense>
           </GpaPage>
         }
       />

@@ -246,15 +246,16 @@ export default function PaperViewer({
           ref={containerRef}
           style={{
             // No minWidth: it silently cancelled zoom below 100%.
-            // Auto margins centre a narrower page and compute to 0
-            // when zoomed wider than the viewport, so the whole
-            // page stays reachable by horizontal scrolling.
+            // Centre only at/below 100%: auto margins on a wider
+            // box centre the overflow, clipping an edge the
+            // scroller cannot reach. Wider than viewport = left
+            // aligned, whole page reachable by scrolling right.
             width: `${zoom * 100}%`,
-            marginInline: 'auto',
+            marginInline: zoom > 1 ? 0 : 'auto',
             paddingInline: 8,
             boxSizing: 'border-box',
           }}
-          className="origin-top-left transition-[width] duration-150"
+          className="origin-top-left"
         />
 
         {status === 'loading' && (

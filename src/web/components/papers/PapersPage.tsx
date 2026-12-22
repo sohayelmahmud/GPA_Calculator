@@ -6,34 +6,11 @@ import {
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
 import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
-import { ownerScopedKey } from '@shared/accountScope';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 
-const RECENT_KEY = 'studenthub_recent_papers_v1';
-
-// Recent papers are owner-scoped: what account A opened must not
-// show under account B or a guest on a shared phone.
-export function loadRecentPapers(ownerId: string | null = null): StudentHubPaper[] {
-  try {
-    const raw = localStorage.getItem(ownerScopedKey(RECENT_KEY, ownerId));
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberRecentPaper(paper: StudentHubPaper, ownerId: string | null = null): StudentHubPaper[] {
-  const next = [paper, ...loadRecentPapers(ownerId).filter((p) => p.id !== paper.id)].slice(0, 10);
-  try {
-    localStorage.setItem(ownerScopedKey(RECENT_KEY, ownerId), JSON.stringify(next));
-  } catch {
-    // storage full/blocked: recent list just won't persist
-  }
-  return next;
-}
+export { loadRecentPapers, rememberRecentPaper } from './paperStore';
 
 function formatSize(bytes: number | null): string {
   if (!bytes) return '';
@@ -283,7 +260,7 @@ function CourseCard({
         type="button"
         aria-expanded={expanded}
         onClick={onToggle}
-        className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-all duration-300 ${expanded ? 'bg-[#16336d] text-white' : 'hover:bg-[#fafbf9]'}`}
+        className={`flex w-full items-center gap-3 px-3 py-3 text-left transition-colors duration-300 ${expanded ? 'bg-[#16336d] text-white' : 'hover:bg-[#fafbf9]'}`}
       >
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#e8edf7] text-[#16336d]">
           <Icon name="book" className="h-5 w-5" />

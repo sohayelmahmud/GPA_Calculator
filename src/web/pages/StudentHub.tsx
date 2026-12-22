@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
@@ -11,15 +11,29 @@ import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { PairToggleMode } from '@shared/secondaryNav';
-import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
-import TasksPage from '@/components/tasks/TasksPage';
-import StudyPlansPage from '@/components/study/StudyPlansPage';
-import PaperViewer from '@/components/papers/PaperViewer';
+import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
-import TimetableTab from '@/components/schedule/TimetableTab';
 import TodayTab from '@/components/schedule/TodayTab';
-import YouTab from '@/components/you/YouTab';
+import { Skeleton } from '@/components/shared';
+
+// Heavy tabs load on first open, not with Home: parsing every tab
+// (Tasks/Papers/Plans/You/CR editors) up front was the main-thread
+// jank behind tab/drawer animation on phones. Idle-prefetched
+// below, so taps stay instant and offline tabs still work after
+// the first visit (service worker caches each chunk on fetch).
+const loadTimetableTab = () => import('@/components/schedule/TimetableTab');
+const loadPapersPage = () => import('@/components/papers/PapersPage');
+const loadTasksPage = () => import('@/components/tasks/TasksPage');
+const loadStudyPlansPage = () => import('@/components/study/StudyPlansPage');
+const loadPaperViewer = () => import('@/components/papers/PaperViewer');
+const loadYouTab = () => import('@/components/you/YouTab');
+const TimetableTab = lazy(loadTimetableTab);
+const PapersPage = lazy(loadPapersPage);
+const TasksPage = lazy(loadTasksPage);
+const StudyPlansPage = lazy(loadStudyPlansPage);
+const PaperViewer = lazy(loadPaperViewer);
+const YouTab = lazy(loadYouTab);
 import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
@@ -792,6 +806,21 @@ export default function StudentHub({
     return () => window.clearInterval(timer);
   }, []);
 
+  // Warm the lazy tab chunks once Home is idle: first paint stays
+  // light, later taps (and offline revisits) hit a cached chunk.
+  useEffect(() => {
+    const warm = () => {
+      void loadTimetableTab(); void loadPapersPage(); void loadTasksPage();
+      void loadStudyPlansPage(); void loadPaperViewer(); void loadYouTab();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 4000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(warm, 1500);
+    return () => window.clearTimeout(id);
+  }, []);
+
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
     const ownerId = user?.id ?? null;
     const request = droppedCourseSyncRef.current.then(async () => {
@@ -1381,6 +1410,7 @@ export default function StudentHub({
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
+      <Suspense fallback={<Skeleton rows={4} card />}>
       {/* Top-right trio lives on Home only (TodayTab header); other
           pages keep their original headers (Jim, 20 Dec 2026). */}
       {activeTab === 'Today' && (
@@ -1626,6 +1656,7 @@ export default function StudentHub({
           onSetSection={openSectionSetup}
         />
       )}
+      </Suspense>
       </ErrorBoundary>
       {!isYouSubpage && (
         <BottomNavBar

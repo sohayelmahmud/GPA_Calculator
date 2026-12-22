@@ -46,6 +46,9 @@ input[type="radio"] {
 }
 
 :where(button, a[href], input, select, textarea) {
+  /* Transform/opacity only: no property list meant "all", so every
+     hover/focus colour, shadow and size change repainted. */
+  transition-property: transform, opacity;
   transition-duration: 150ms;
   transition-timing-function: ease-out;
 }
@@ -304,7 +307,12 @@ html[data-mode="dark"] .app-bottom-nav .nav-active-line { background-color: #a9c
 @media (prefers-reduced-motion: reduce) {
   .tab-jiggle { animation: none; }
 }
-body, section, button, header, nav { transition: background-color .35s ease, color .35s ease, border-color .35s ease; }
+/* Removed 22 Dec 2026 (animation lag): every section/button/header
+   transitioned colours for .35s on any class change, repainting the
+   whole page behind tab/drawer motion. Theme/mode changes already
+   animate via the circular view transition; without it they apply
+   instantly instead of fading.
+   body, section, button, header, nav { transition: background-color .35s ease, color .35s ease, border-color .35s ease; } */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 2; }
@@ -335,7 +343,7 @@ html[data-mode="dark"] [class*="bg-red-100"]:not([class*="hover:bg-red-100"]) { 
 html[data-mode="dark"] [class*="bg-violet-100"]:not([class*="hover:bg-violet-100"]) { background-color: #4c1d95 !important; color: #ddd6fe !important; }
 
 @keyframes task-popup{from{opacity:0;transform:scale(.6) translate(30%,30%)}to{opacity:1;transform:scale(1) translate(0,0)}}
-.task-popup{animation:task-popup .28s cubic-bezier(.2,.9,.3,1.2);transform-origin:bottom right}
+.task-popup{animation:task-popup .28s cubic-bezier(.2,.9,.3,1.2);transform-origin:bottom right;will-change:transform,opacity}
 /* Bottom sheet / right drawer slide via inline transform, not the popup pop
    (pop scale+translate fought the slide and clipped the drawer mid-open) */
 .bottom-sheet,.right-drawer{animation:none}
@@ -355,6 +363,11 @@ html[data-mode="dark"] .task-popup input { background-color: #1a2130 !important;
 
 /* All popups: solid opaque theme background, blurred unreadable backdrop */
 .app-popup-backdrop { background: rgba(23,34,53,.45) !important; backdrop-filter: blur(18px) saturate(120%); -webkit-backdrop-filter: blur(18px) saturate(120%); }
+/* While a sheet/drawer slides, its backdrop layer carries no blur:
+   a full-screen backdrop-filter re-blurs every frame the panel
+   moves over it (the lag/clipping Jim saw). Slightly deeper tint
+   covers the missing blur; settled state is exactly as before. */
+.app-popup-backdrop[data-animating="true"] { background: rgba(23,34,53,.55) !important; backdrop-filter: none; -webkit-backdrop-filter: none; }
 html body .app-popup.app-popup, html[data-theme="glass"] body .app-popup.app-popup, html[data-theme="glass"] body section.app-popup.app-popup {
   background-color: #f7f8f5 !important; color: #172235;
   backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
@@ -419,7 +432,7 @@ html[data-mode="dark"] body .picker-overlay > button.text-red-600:active { backg
 
 /* Themed confirm/alert/prompt dialog (ConfirmDialog.tsx) */
 @keyframes confirm-pop{from{opacity:0;transform:scale(.92) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
-.confirm-pop{animation:confirm-pop .2s cubic-bezier(.2,.9,.3,1.15)}
+.confirm-pop{animation:confirm-pop .2s cubic-bezier(.2,.9,.3,1.15);will-change:transform,opacity}
 html[data-mode="dark"] .app-popup input { background-color: #1a2130 !important; color: #e6ebf2 !important; border-color: #2a3345 !important; }
 html[data-mode="dark"] .confirm-pop button[class*="border-[#dce4f2]"] { border-color: #2a3345 !important; }
 
@@ -619,7 +632,7 @@ html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [clas
    Easing/duration match main's old nav-active-line. */
 .app-bottom-nav .nav-slider {
   background: #e8edf7;
-  transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease, background-color 350ms ease;
+  transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
 }
 html[data-theme="glass"] .app-bottom-nav .nav-slider { background: rgba(255, 255, 255, 0.55); }
 html[data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.16); }

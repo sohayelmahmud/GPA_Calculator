@@ -39,7 +39,7 @@ test('paper viewer zoom container: zooming below 100% actually shrinks and stays
   // clamped back to the full scrollport while the label said 75%.
   assert.doesNotMatch(container, /minWidth:\s*'100%'/,
     'zoom container must not clamp width back to 100%');
-  assert.match(container, /mx-auto|marginInline:\s*'auto'|margin:\s*'0 auto'/,
+  assert.match(container, /marginInline: zoom > 1 \? 0 : 'auto'/,
     'a sub-100% page column stays centred, not stuck to the left edge');
 });
 

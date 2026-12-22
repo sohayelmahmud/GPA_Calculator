@@ -43,7 +43,7 @@ test('papers header counts your courses; other cards show count and name', () =>
 test('paper viewer zoom has no min-width cancelling zoom-out and no scroller padding clip', () => {
   const src = read('src/web/components/papers/PaperViewer.tsx');
   assert.doesNotMatch(src, /minWidth: '100%'/);
-  assert.match(src, /marginInline: 'auto'/);
+  assert.match(src, /marginInline: zoom > 1 \? 0 : 'auto'/);
   assert.match(src, /paddingInline: 8/);
   assert.match(src, /overflow-auto py-2 pb-20/);
   assert.match(src, /const resetZoom = \(\) => \{[\s\S]*?scrollLeft = 0;/);
