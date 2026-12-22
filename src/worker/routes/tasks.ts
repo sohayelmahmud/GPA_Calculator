@@ -16,22 +16,78 @@ function isAdmin(c: any): boolean {
 let ensured = false;
 async function ensure(c: any): Promise<void> {
   if (ensured) return;
-  try { await ensureTables(c); ensured = true; }
+  try { await ensureTasksSchema(c.env.gpa_db); ensured = true; }
   catch (e) { console.error('tasks ensure failed', e); }
 }
-async function ensureTables(c: any) {
+// created_by is nullable: when a CR deletes their account, section
+// deadlines/tags stay for the section with a null (ownerless)
+// creator instead of cascade-deleting with the account. Personal
+// rows are deleted explicitly by account deletion, so no cascade
+// is relied on anywhere. Recorded in migration 0025.
+export async function ensureTasksSchema(db: D1Database): Promise<void> {
   for (const sql of [
-    `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT, created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`,
-    `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`,
-  ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+    `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT, UNIQUE(scope,program,semester,section,title,created_by))`,
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
   for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT",
     // client_id: stable idempotency key for offline-queue create
     // replay (see POST /tasks). Unique per creator, so a replayed
     // create returns the original task instead of a duplicate.
     "ALTER TABLE tasks ADD COLUMN client_id TEXT",
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL",
-  ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
+  await makeCreatorNullable(db);
+}
+
+// One-time rebuild for databases created before created_by became
+// nullable (migration 0016 / the old runtime CREATE both had
+// NOT NULL + ON DELETE CASCADE). SQLite cannot drop a NOT NULL in
+// place, so the table is copied into the new shape in one batch
+// (one transaction: a failure leaves the old table untouched).
+// Dropping tasks would cascade-delete task_done (its FK points at
+// tasks), so done marks are backed up and restored in the same batch.
+async function makeCreatorNullable(db: D1Database): Promise<void> {
+  const rebuilds: Array<{ table: string; create: string; columns: string; indexes: string[] }> = [
+    {
+      table: 'tasks',
+      create: `CREATE TABLE tasks_ownerless (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT, created_at TEXT NOT NULL, tags_json TEXT, course_code TEXT, slot_ids_json TEXT, kind TEXT, client_id TEXT)`,
+      columns: 'id, scope, program, semester, section, title, tag, tag_color, due_at, place, created_by, created_at, tags_json, course_code, slot_ids_json, kind, client_id',
+      indexes: [
+        'CREATE INDEX IF NOT EXISTS idx_tasks_section ON tasks(scope, program, semester, section, due_at)',
+        'CREATE INDEX IF NOT EXISTS idx_tasks_personal ON tasks(scope, created_by, due_at)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL',
+      ],
+    },
+    {
+      table: 'task_tags',
+      create: `CREATE TABLE task_tags_ownerless (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT, base_title TEXT, deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(scope, program, semester, section, title, created_by))`,
+      columns: 'id, scope, program, semester, section, title, color, created_by, base_title, deleted',
+      indexes: [],
+    },
+  ];
+  for (const rebuild of rebuilds) {
+    const cols = await db.prepare(`PRAGMA table_info(${rebuild.table})`).all<any>();
+    const creator = (cols.results ?? []).find((col: any) => col.name === 'created_by');
+    if (!creator || !creator.notnull) continue;
+    const preserveDone = rebuild.table === 'tasks';
+    await db.batch([
+      ...(preserveDone ? [
+        db.prepare('DROP TABLE IF EXISTS task_done_ownerless_backup'),
+        db.prepare('CREATE TABLE task_done_ownerless_backup AS SELECT * FROM task_done'),
+      ] : []),
+      db.prepare(`DROP TABLE IF EXISTS ${rebuild.table}_ownerless`),
+      db.prepare(rebuild.create),
+      db.prepare(`INSERT INTO ${rebuild.table}_ownerless (${rebuild.columns}) SELECT ${rebuild.columns} FROM ${rebuild.table}`),
+      db.prepare(`DROP TABLE ${rebuild.table}`),
+      db.prepare(`ALTER TABLE ${rebuild.table}_ownerless RENAME TO ${rebuild.table}`),
+      ...rebuild.indexes.map((sql) => db.prepare(sql)),
+      ...(preserveDone ? [
+        db.prepare('INSERT OR IGNORE INTO task_done SELECT * FROM task_done_ownerless_backup'),
+        db.prepare('DROP TABLE task_done_ownerless_backup'),
+      ] : []),
+    ]);
+  }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {

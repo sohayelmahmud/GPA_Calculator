@@ -108,8 +108,12 @@ async function activeOptionTerm(c: any): Promise<string | null> {
             .bind(term.name)
             .first();
         return count && Number(count.n) > 0 ? String(term.name) : null;
-    } catch {
-        return null;
+    } catch (error) {
+        // Missing tables = legacy mode, no mirror needed. Any other
+        // failure must not silently skip the mirror and report a
+        // success students cannot see.
+        if (/no such table/i.test(error instanceof Error ? error.message : '')) return null;
+        throw error;
     }
 }
 
@@ -542,7 +546,18 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
         )
         .run();
-    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
+    try {
+        await mirrorSlot(c, id, slot);
+    } catch (error) {
+        // The legacy row exists but students on the imported term
+        // cannot see it yet. Say so (with the id, so the client can
+        // retry the same slot via PUT) instead of false success.
+        console.error('cr slot mirror failed', error);
+        return c.json({
+            error: 'Class saved but could not be published to the timetable. Please retry.',
+            code: 'mirror_failed', id,
+        }, 502);
+    }
     return c.json({ ok: true, id }, 201);
 });
 
@@ -612,7 +627,15 @@ crRoutes.put('/api/studenthub/cr/slots/:id', async (c) => {
             )
             .run();
     }
-    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
+    try {
+        await mirrorSlot(c, id, slot);
+    } catch (error) {
+        console.error('cr slot mirror failed', error);
+        return c.json({
+            error: 'Class saved but could not be published to the timetable. Please retry.',
+            code: 'mirror_failed', id,
+        }, 502);
+    }
     return c.json({ ok: true });
 });
 
@@ -627,13 +650,24 @@ crRoutes.delete('/api/studenthub/cr/slots/:id', async (c) => {
         .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
         .bind(id)
         .first()
-        .catch(() => null);
-    await c.env.gpa_db.batch([
-        c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id),
-        c.env.gpa_db.prepare('DELETE FROM routine_option_slots WHERE id = ?').bind(id),
-    ]).catch(async () => {
-        await c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id).run();
-    });
+        .catch((error: unknown) => {
+            if (/no such table/i.test(error instanceof Error ? error.message : '')) return null;
+            throw error;
+        });
+    // Delete both copies or neither: the old fallback deleted only
+    // the legacy row and still reported success while the imported
+    // slot stayed visible to students. Legacy mode (no imported
+    // tables) deletes the one row that exists.
+    const deletes = [c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id)];
+    if (optionSlot || !existing.legacy) {
+        deletes.push(c.env.gpa_db.prepare('DELETE FROM routine_option_slots WHERE id = ?').bind(id));
+    }
+    try {
+        await c.env.gpa_db.batch(deletes);
+    } catch (error) {
+        if (!/no such table/i.test(error instanceof Error ? error.message : '')) throw error;
+        await deletes[0].run();
+    }
     if (optionSlot) {
         try { await refreshOptionCount(c, String(optionSlot.option_id)); } catch { /* option already gone */ }
     }
@@ -752,6 +786,19 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
     const exam = parseExamBody(body);
     if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
+    // Moving an exam to another section: the client names where it
+    // currently lives (originalProgram/Semester/Section); without
+    // them the edit is in place. Both ends need CR rights, and the
+    // row's program/semester/section actually move — the old code
+    // looked the row up in the destination section and never
+    // updated those columns, so a move 404'd or hit the wrong exam.
+    const originalTarget = parseTarget({
+        program: body?.originalProgram ?? exam.target.program,
+        semester: body?.originalSemester ?? exam.target.semester,
+        section: body?.originalSection ?? exam.target.section,
+    });
+    if (!originalTarget) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, originalTarget))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
     const originalCode = norm(body?.originalCourseCode)?.toUpperCase() ?? exam.courseCode;
@@ -760,14 +807,18 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
     try {
         const result = await c.env.gpa_db
             .prepare(
-                `UPDATE exam_slots SET course_code = ?, course_title = ?, teacher = ?,
+                `UPDATE exam_slots SET program = ?, semester_no = ?, section_short = ?,
+                   course_code = ?, course_title = ?, teacher = ?,
                    date = ?, start_time = ?, end_time = ?, rooms_json = ?
-                 WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+                 WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+                   AND section_short = ? AND course_code = ? AND date = ?`,
             )
             .bind(
+                exam.target.program, exam.target.semester, sectionShort(exam.target),
                 exam.courseCode, course?.name ?? exam.courseTitle ?? exam.courseCode,
                 exam.teacher, exam.date, exam.start, exam.end, JSON.stringify(exam.rooms),
-                term, sectionShort(exam.target), originalCode, originalDate,
+                term, originalTarget.program, originalTarget.semester,
+                sectionShort(originalTarget), originalCode, originalDate,
             )
             .run();
         if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
@@ -1147,23 +1198,45 @@ crRoutes.delete('/api/studenthub/cr/class-exceptions/bulk/:groupId', async (c) =
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     const groupId = c.req.param('groupId');
     await ensureCrTables(c.env.gpa_db);
-    const row = await c.env.gpa_db
-        .prepare('SELECT * FROM class_exceptions WHERE group_id = ? LIMIT 1')
+    const rows = await c.env.gpa_db
+        .prepare('SELECT * FROM class_exceptions WHERE group_id = ?')
         .bind(groupId)
-        .first()
-        .catch(() => null);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    const target = {
-        program: String(row.program).toUpperCase(),
-        semester: Number(row.semester),
-        section: row.section ?? null,
-    } as Target;
-    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
-    const result = await c.env.gpa_db
-        .prepare('DELETE FROM class_exceptions WHERE group_id = ?')
-        .bind(groupId)
-        .run();
-    return c.json({ ok: true, deleted: Number(result?.meta?.changes ?? 0) });
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    if (!rows.results.length) return c.json({ error: 'Not found' }, 404);
+    // Delete only rows in sections this CR manages: a row moved
+    // to another section keeps its group_id, and deleting the
+    // group must not take that section's change with it — but it
+    // also must not block deleting the CR's own rows.
+    const targets = new Map<string, Target>();
+    for (const row of rows.results as any[]) {
+        const target = {
+            program: String(row.program).toUpperCase(),
+            semester: Number(row.semester),
+            section: row.section ?? null,
+        } as Target;
+        targets.set(`${target.program}|${target.semester}|${canonSection(target.section, target.semester)}`, target);
+    }
+    const mine = new Set<string>();
+    for (const [key, target] of targets) {
+        if (await authorize(c, target)) mine.add(key);
+    }
+    if (!mine.size) return c.json({ error: 'Forbidden' }, 403);
+    const ids = (rows.results as any[])
+        .filter((row) => mine.has(
+            `${String(row.program).toUpperCase()}|${Number(row.semester)}|${canonSection(row.section ?? null, Number(row.semester))}`,
+        ))
+        .map((row) => String(row.id));
+    let deleted = 0;
+    for (let i = 0; i < ids.length; i += 400) {
+        const chunk = ids.slice(i, i + 400);
+        const result = await c.env.gpa_db
+            .prepare(`DELETE FROM class_exceptions WHERE id IN (${chunk.map(() => '?').join(',')})`)
+            .bind(...chunk)
+            .run();
+        deleted += Number(result?.meta?.changes ?? 0);
+    }
+    return c.json({ ok: true, deleted });
 });
 
 crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {

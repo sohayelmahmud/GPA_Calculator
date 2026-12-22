@@ -7,6 +7,7 @@ import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
 import TurnstileWidget from '../shared/TurnstileWidget';
 import { firstErrorField, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
+import { clearDeletedAccountCaches } from '@/lib/activeAccount';
 
 interface Props {
   data: AppData;
@@ -214,10 +215,11 @@ export default function Profile({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(proof),
       });
-      if (!response.ok) {
-        const result = (await response.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(result?.error || 'Unable to delete account');
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!response.ok || result?.ok === false) {
+        throw new Error(result?.error || 'Unable to delete account. Please try again.');
       }
+      if (user?.id) clearDeletedAccountCaches(user.id);
       resetData();
       onLogout();
     } catch (requestError) {

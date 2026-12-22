@@ -48,19 +48,30 @@ test('fixed navbar wiring: no editor card/popup, no order/default prefs', () => 
 
 function fakeDb() {
   const prefs = new Map<string, string>();
+  const versions = new Map<string, number>();
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a),
     first: async () => {
       if (sql.includes('FROM user_preferences')) {
         const value = prefs.get(args[0]);
-        return value ? { prefs_json: value } : null;
+        return value ? { prefs_json: value, version: versions.get(args[0]) ?? 0 } : null;
       }
       return null;
     },
-    all: async () => ({ results: [] }),
+    all: async () => ({ results: sql.startsWith('PRAGMA') ? [{ name: 'version' }] : [] }),
     run: async () => {
-      if (sql.includes('INSERT INTO user_preferences')) prefs.set(args[0], args[1]);
-      return {};
+      // Version compare-and-swap writes (Round 3 preference merge).
+      if (sql.includes('INSERT INTO user_preferences')) {
+        if (prefs.has(args[0])) return { meta: { changes: 0 } };
+        prefs.set(args[0], args[1]); versions.set(args[0], 1);
+        return { meta: { changes: 1 } };
+      }
+      if (sql.includes('UPDATE user_preferences')) {
+        if ((versions.get(args[2]) ?? 0) !== args[3]) return { meta: { changes: 0 } };
+        prefs.set(args[2], args[0]); versions.set(args[2], args[3] + 1);
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 1 } };
     },
   });
   return { prepare: (sql: string) => stmt(sql), batch: async () => [], prefs };
@@ -114,7 +125,7 @@ test('preferences: PUT merges keys, stale navbar keys never stored', async () =>
     body: JSON.stringify({ preferences }),
   }, e);
   let res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
   res = await putPrefs({ theme: 'primary', mode: 'dark', navTabs: ['Papers'], navDefaults: { tasks: 'plans' } });
   assert.equal(res.status, 200);
   assert.deepEqual((await res.json()).preferences, { theme: 'primary', mode: 'dark' });
@@ -127,7 +138,7 @@ test('preferences: PUT merges keys, stale navbar keys never stored', async () =>
   res = await putPrefs({});
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
 });
 
 test('nav-tabs endpoint removed; stored stale keys dropped on read + next write', async () => {
@@ -143,7 +154,7 @@ test('nav-tabs endpoint removed; stored stale keys dropped on read + next write'
   }, e);
   assert.equal(res.status, 404);
   res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: { theme: 'primary' } });
+  assert.deepEqual(await res.json(), { preferences: { theme: 'primary' }, version: 0 });
   res = await app.request('/api/user/preferences', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ preferences: { mode: 'dark' } }),
@@ -170,7 +181,7 @@ test('preferences: onboardingSeen + activeSemesterId merge without wiping, per u
   res = await putPrefs({ onboardingSeen: 'yes' });
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
 });
 
 test('toggle circle page change reuses dark circular spread, reduced-motion fallback', () => {

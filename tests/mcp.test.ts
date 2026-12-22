@@ -135,7 +135,7 @@ function fakeDb() {
       return null;
     },
     all: async () => {
-      if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }] };
+      if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }, { name: 'group_id' }, { name: 'scope' }, { name: 'version' }] };
       if (sql.includes('FROM mcp_activity')) {
         return { results: state.activity
           .map((a, i) => ({ a, i }))
@@ -314,10 +314,12 @@ function fakeDb() {
         state.makeups = state.makeups.filter((x) => x.id !== args[0]);
         changes = before - state.makeups.length;
       } else if (sql.startsWith('UPDATE exam_slots SET')) {
-        const exam = state.exams.find((x) => x.term === args[7] && x.section_short === args[8]
-          && x.course_code === args[9] && x.date === args[10]);
+        const exam = state.exams.find((x) => x.term === args[10] && x.program === args[11]
+          && x.semester_no === args[12] && x.section_short === args[13]
+          && x.course_code === args[14] && x.date === args[15]);
         if (exam) {
-          [exam.course_code, exam.course_title, exam.teacher, exam.date,
+          [exam.program, exam.semester_no, exam.section_short, exam.course_code,
+            exam.course_title, exam.teacher, exam.date,
             exam.start_time, exam.end_time, exam.rooms_json] = args;
         } else changes = 0;
       } else if (sql.startsWith('DELETE FROM exam_slots')) {
@@ -368,18 +370,31 @@ function fakeDb() {
         const row = state.marks.find((x) => x.id === args[3] && x.user_id === args[4]);
         if (row) { row.label = args[0]; row.obtained = args[1]; row.max = args[2]; } else changes = 0;
       } else if (sql.startsWith('INSERT INTO user_preferences')) {
+        // ON CONFLICT DO NOTHING: first-write only, version starts at 1.
         const row = state.preferences.find((r) => r.user_id === args[0]);
-        if (row) { row.prefs_json = args[1]; row.updated_at = args[2]; }
-        else state.preferences.push({ user_id: args[0], prefs_json: args[1], updated_at: args[2] });
+        if (row) changes = 0;
+        else state.preferences.push({ user_id: args[0], prefs_json: args[1], updated_at: args[2], version: 1 });
+      } else if (sql.startsWith('UPDATE user_preferences')) {
+        // Compare-and-swap on version.
+        const row = state.preferences.find((r) => r.user_id === args[2]);
+        if (row && (row.version ?? 0) === args[3]) {
+          row.prefs_json = args[0]; row.updated_at = args[1]; row.version = args[3] + 1;
+        } else changes = 0;
       } else if (sql.startsWith('INSERT INTO study_plans')) {
         const row = { id: args[0], user_id: args[1], name: args[2], target_date: args[3], course_code: args[4], topics_per_day: args[5], rest_days_json: args[6], revision_buffer_days: args[7], tags_json: args[8], archived: args[9], created_at: args[10], updated_at: args[11] };
         const existing = state.studyPlans.findIndex((r) => r.id === row.id);
-        if (existing >= 0) state.studyPlans[existing] = { ...state.studyPlans[existing], ...row, created_at: state.studyPlans[existing].created_at };
+        if (existing >= 0 && state.studyPlans[existing].user_id !== row.user_id) changes = 0;
+        else if (existing >= 0) state.studyPlans[existing] = { ...state.studyPlans[existing], ...row, created_at: state.studyPlans[existing].created_at };
         else state.studyPlans.push(row);
       } else if (sql.startsWith('DELETE FROM study_plan_items')) {
         if (sql.includes('SELECT id FROM study_plans')) {
-          const owned = state.studyPlans.some((r) => r.id === args[0] && r.user_id === args[1]);
+          // Guarded replace binds (planId, planId, userId); the
+          // delete-plan route binds (planId, userId).
+          const owned = sql.includes('EXISTS')
+            ? state.studyPlans.some((r) => r.id === args[1] && r.user_id === args[2])
+            : state.studyPlans.some((r) => r.id === args[0] && r.user_id === args[1]);
           if (owned) state.studyPlanItems = state.studyPlanItems.filter((r) => r.plan_id !== args[0]);
+          else changes = 0;
         } else state.studyPlanItems = state.studyPlanItems.filter((r) => r.plan_id !== args[0]);
       } else if (sql.startsWith('INSERT INTO study_plan_items')) {
         state.studyPlanItems.push({ id: args[0], plan_id: args[1], title: args[2], sort_order: args[3], scheduled_date: args[4], done: args[5], done_at: args[6] });

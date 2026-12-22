@@ -73,3 +73,17 @@ export function guestWorkFingerprint(parts: {
 export function guestMergeDecisionKey(userId: string): string {
   return `studenthub_guest_merge_decision_v1:${encodeURIComponent(userId)}`;
 }
+
+/** Keys belonging to ONE account, for account deletion. Unlike
+ *  logout (owner-scoped data stays quarantined for re-login), a
+ *  deleted account will never sign in again, so its scoped caches,
+ *  queues and pending-sync flags must go too — otherwise the next
+ *  guest/account on this phone inherits leftovers. Guest work keys
+ *  and other accounts' keys never match: the owner id must be a
+ *  whole `:` segment or a whole `_`-suffix, not a substring. */
+export function isDeletedAccountKey(key: string, userId: string): boolean {
+  if (!userId || isGuestWorkKey(key)) return false;
+  const encoded = encodeURIComponent(userId);
+  if (key.split(':').some((segment) => segment === encoded || segment === userId)) return true;
+  return key.endsWith(`_${userId}`) || key.endsWith(`_${encoded}`);
+}

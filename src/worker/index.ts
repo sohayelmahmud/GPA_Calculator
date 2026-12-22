@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { bodyLimit } from 'hono/body-limit';
+import { apiBodyLimit, mcpBodyLimit } from './bodyLimits.ts';
 import type { AppContext } from './types';
 import { requireAuth } from './middleware/auth';
 import { authRoutes } from './routes/auth';
@@ -34,13 +34,8 @@ const securityHeaders = async (c: any, next: any) => {
 app.use('/api/*', securityHeaders);
 app.use('/mcp', securityHeaders);
 
-// Auth middleware for protected /api/* routes
-app.use('/api/admin/papers/upload', bodyLimit({ maxSize: 12 * 1024 * 1024 }));
-app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/admin/papers/upload') return next();
-    return bodyLimit({ maxSize: 256 * 1024 })(c, next);
-});
-app.use('/mcp', bodyLimit({ maxSize: 256 * 1024 }));
+app.use('/api/*', apiBodyLimit);
+app.use('/mcp', mcpBodyLimit);
 app.use('/api/*', requireAuth);
 
 // Mount modular routes

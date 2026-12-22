@@ -9,6 +9,7 @@ import {
 } from '@/components/papers/paperStore';
 import { guestMergeDecisionKey, guestWorkFingerprint } from '@shared/accountScope';
 import { GUEST_MERGED_EVENT, isActiveAccountOwner } from '@/lib/activeAccount';
+import { isFailureBody } from '@shared/apiErrors';
 
 // Explicit guest merge choice. Guest plans/bookmarks/GPA used to
 // merge silently into whichever account signed in next on a shared
@@ -137,22 +138,48 @@ export default function GuestMergePrompt({
       // failed merge keeps the only copy and asks again.
       if (hasGuestData()) {
         const guest = loadGuestData();
-        const response = await fetch('/api/sync-guest', {
+        const payload = {
+          semesters: guest.semesters,
+          courses: guest.courses,
+          marks: guest.marks,
+          previousSemesters: guest.previousSemesters,
+          gradeScale: guest.gradeScale.map(({ min_percent, grade_point, letter }) => ({
+            min_percent, grade_point, letter,
+          })),
+        };
+        const post = (body: unknown) => fetch('/api/sync-guest', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            semesters: guest.semesters,
-            courses: guest.courses,
-            marks: guest.marks,
-            previousSemesters: guest.previousSemesters,
-            gradeScale: guest.gradeScale.map(({ min_percent, grade_point, letter }) => ({
-              min_percent, grade_point, letter,
-            })),
-          }),
+          body: JSON.stringify(body),
         }).catch(() => null);
-        if (response?.ok && isActiveAccountOwner(userId)) clearGuestData();
-        else failures.push('GPA data could not be added yet — it is still saved as guest data on this device.');
+        let response = await post(payload);
+        let body: any = response ? await response.clone().json().catch(() => null) : null;
+        // Ids already owned by another account: mint fresh ids for
+        // the conflicting rows (and references to them) and retry
+        // once, instead of attaching guest rows across accounts.
+        if (response?.status === 409 && body?.conflicts) {
+          const remap = new Map<string, string>();
+          for (const ids of Object.values(body.conflicts) as string[][]) {
+            for (const id of ids) remap.set(id, crypto.randomUUID());
+          }
+          const swap = (id: string) => remap.get(id) ?? id;
+          response = await post({
+            ...payload,
+            semesters: payload.semesters.map((s) => ({ ...s, id: swap(s.id) })),
+            courses: payload.courses.map((c) => ({
+              ...c, id: swap(c.id), semester_id: swap(c.semester_id),
+            })),
+            marks: payload.marks.map((m) => ({
+              ...m, id: swap(m.id), course_id: swap(m.course_id),
+            })),
+            previousSemesters: payload.previousSemesters.map((p) => ({ ...p, id: swap(p.id) })),
+          });
+          body = response ? await response.json().catch(() => null) : null;
+        }
+        if (response?.ok && !isFailureBody(body) && isActiveAccountOwner(userId)) clearGuestData();
+        else if (response?.status === 413) failures.push('GPA data is too large to add in one go — nothing was added, and it is still saved as guest data on this device. Please try again.');
+        else failures.push('GPA data could not be added yet — it is still saved as guest data on this device. Please try again.');
       }
     } catch {
       failures.push('Some guest work could not be added yet. It is still on this device.');

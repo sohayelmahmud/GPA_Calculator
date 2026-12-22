@@ -86,6 +86,21 @@ function fakeDb() {
         throw new Error(`fakeDb first() unhandled: ${sql}`);
       },
       all: async () => {
+        if (sql.startsWith('PRAGMA table_info')) {
+          return { results: [{ name: 'created_by', notnull: 0 }] };
+        }
+        if (sql.includes('FROM sqlite_master')) {
+          return { results: [
+            'users', 'sessions', 'otp_codes', 'login_attempts', 'messages',
+            'user_preferences', 'user_nav_tabs', 'marks', 'courses', 'semesters',
+            'grade_scale', 'previous_semesters', 'user_removed_courses',
+            'user_hidden_courses', 'user_routine_overrides', 'user_saved_papers',
+            'tasks', 'task_tags', 'task_done', 'study_plans', 'study_plan_items',
+            'makeup_classes', 'class_exceptions', 'mcp_tokens', 'mcp_activity',
+            'cr_applications', 'cr_permissions',
+          ].map((name) => ({ name })) };
+        }
+        if (sql.includes('FROM cr_applications')) return { results: [] };
         if (sql.includes('SELECT DISTINCT program')) return { results: [{ program: 'BCS' }] };
         if (sql.startsWith('SELECT code FROM programs')) return { results: [{ code: 'BCS' }] };
         if (sql.includes('GROUP BY course_code')) {
@@ -99,7 +114,9 @@ function fakeDb() {
       },
       run: async () => {
         let changes = 1;
-        if (sql.startsWith('ALTER TABLE') || sql.startsWith('CREATE TABLE')) {
+        if (sql.startsWith('ALTER TABLE') || sql.startsWith('CREATE TABLE')
+          || sql.startsWith('CREATE INDEX') || sql.startsWith('CREATE UNIQUE INDEX')
+          || sql.startsWith('PRAGMA')) {
           // runtime table/column guards: no-op
         } else if (sql.startsWith('INSERT INTO users')) {
           const cols = sql.match(/\(([^)]+)\)/)![1].split(',').map((s) => s.trim());
@@ -188,11 +205,15 @@ function fakeDb() {
             state.savedPapers.push({ user_id: args[0], paper_id: args[1], created_at: args[2] });
           }
         } else if (sql.startsWith('DELETE FROM user_saved_papers')) {
-          state.savedPapers = state.savedPapers.filter((r) => !(r.user_id === args[0] && r.paper_id === args[1]));
+          state.savedPapers = state.savedPapers.filter((r) => !(r.user_id === args[0]
+            && (args[1] === undefined || r.paper_id === args[1])));
         } else if (sql.startsWith('DELETE FROM users WHERE id')) {
           state.users = state.users.filter((u) => u.id !== args[0]);
+        } else if (sql.startsWith('UPDATE') && sql.includes('SET created_by = NULL')) {
+          // account deletion leaves shared section content ownerless;
+          // those tables aren't modeled here (see round3 real-SQLite tests)
         } else if (sql.startsWith('DELETE FROM')) {
-          // account-deletion cascade tables we don't model
+          // account-deletion matrix tables we don't model
         } else {
           throw new Error(`fakeDb run() unhandled: ${sql}`);
         }

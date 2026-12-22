@@ -12,6 +12,7 @@ import {
     sendBrevoOtpEmail,
     verifyTurnstile,
 } from '../utils/crypto.ts';
+import { ensureTasksSchema } from './tasks.ts';
 
 export const authRoutes = new Hono<AppContext>();
 
@@ -880,32 +881,107 @@ authRoutes.delete('/api/account', async (c) => {
         'delete-account',
     );
     if (reauthError) return c.json({ error: reauthError }, 401);
-    await c.env.gpa_db.prepare(
-        `CREATE TABLE IF NOT EXISTS user_preferences (
-            user_id TEXT PRIMARY KEY, prefs_json TEXT NOT NULL, updated_at INTEGER NOT NULL
-        )`,
-    ).run();
-    await c.env.gpa_db.prepare('DELETE FROM user_nav_tabs WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
-    await c.env.gpa_db.prepare('DELETE FROM mcp_activity WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
-    await c.env.gpa_db.prepare('DELETE FROM mcp_tokens WHERE user_id = ?').bind(user.id).run().catch(() => undefined);
-    await c.env.gpa_db.batch([
-        c.env.gpa_db.prepare('DELETE FROM user_preferences WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM marks WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM courses WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM user_removed_courses WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM user_routine_overrides WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM grade_scale WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM previous_semesters WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM semesters WHERE user_id = ?').bind(user.id),
-        // Codes bound to this account (any address) and its login
-        // throttle counters go too; the daily send cap for the
-        // email stays, so delete-and-recreate cannot spam codes.
-        c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE user_id = ? OR email = ?').bind(user.id, (accountRow.email ?? '').toLowerCase()),
-        c.env.gpa_db.prepare('DELETE FROM login_attempts WHERE key LIKE ?').bind(`user:${user.id}|%`),
-        c.env.gpa_db.prepare('DELETE FROM messages WHERE user_id = ? OR LOWER(email) = ?').bind(user.id, (user.email ?? '').toLowerCase()),
-        c.env.gpa_db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
-    ]);
+
+    // Deletion matrix, explicit per table and independent of FK
+    // cascades (migration-created tables cascade, runtime-created
+    // ones do not — relying on either orphans personal data or
+    // deletes shared section content):
+    // - Personal rows are deleted: GPA, preferences, sessions,
+    //   personal tasks/tags, task done marks, study plans + items,
+    //   saved papers, hidden/removed courses, routine overrides,
+    //   MCP tokens/activity, messages, OTP codes, login counters,
+    //   CR application(s) and their screenshot objects, and CR
+    //   permissions (by user id AND by email, so re-registering
+    //   with the same email inherits no CR authority).
+    // - Shared section content stays ownerless (creator set to
+    //   null, never cascade-deleted): section deadlines, section
+    //   tags, makeup classes, class exceptions. The next CR or the
+    //   owner can still edit them by section rights.
+    // - Shared catalogue/timetable/exam/paper tables have no
+    //   per-user rows and are untouched. otp_send_limits keeps the
+    //   email's daily cap so delete-and-recreate cannot spam codes.
+    // - Owner authority comes from the ADMIN_EMAILS env var, not
+    //   the database: deleting that account does not revoke it.
+    //   Re-registering with an ADMIN_EMAILS address is owner again
+    //   until the address is removed from the env var.
+    const db = c.env.gpa_db;
+    const email = (accountRow.email ?? user.email ?? '').toLowerCase();
+    // Section deadlines/tags need a nullable creator before they
+    // can be left ownerless (one-time rebuild on old schemas).
+    await ensureTasksSchema(db);
+    const tableRows = await db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all<{ name: string }>();
+    const tables = new Set((tableRows.results ?? []).map((row) => row.name));
+
+    // CR screenshot objects first: if KV deletion fails, abort
+    // with the account intact so the student can retry, instead
+    // of deleting the account and orphaning verification images.
+    if (tables.has('cr_applications') && c.env.PAPERS) {
+        const applications = await db
+            .prepare('SELECT id, screenshots FROM cr_applications WHERE user_id = ? OR LOWER(email) = ?')
+            .bind(user.id, email)
+            .all<{ id: number; screenshots: string | null }>();
+        const keys = new Set<string>();
+        for (const application of applications.results ?? []) {
+            try {
+                const stored: unknown = application.screenshots ? JSON.parse(application.screenshots) : [];
+                if (Array.isArray(stored)) {
+                    for (const key of stored) if (typeof key === 'string') keys.add(key);
+                }
+            } catch { /* fall through to the prefix listing */ }
+            // Stored keys can be missing (upload interrupted); the
+            // application id prefix is the authoritative sweep.
+            const listed = await c.env.PAPERS.list({ prefix: `cr-verify/${application.id}/` })
+                .catch(() => null);
+            if (!listed) {
+                return c.json({ error: 'Could not delete verification screenshots. Please retry.' }, 502);
+            }
+            for (const object of listed?.keys ?? []) keys.add(object.name);
+        }
+        try {
+            await Promise.all([...keys].map((key) => c.env.PAPERS!.delete(key)));
+        } catch {
+            return c.json({ error: 'Could not delete verification screenshots. Please retry.' }, 502);
+        }
+    }
+
+    const statements: D1PreparedStatement[] = [];
+    const add = (table: string, sql: string, ...binds: unknown[]) => {
+        if (tables.has(table)) statements.push(db.prepare(sql).bind(...binds));
+    };
+    // Shared section content: ownerless, not deleted.
+    add('tasks', "UPDATE tasks SET created_by = NULL WHERE scope = 'section' AND created_by = ?", user.id);
+    add('task_tags', "UPDATE task_tags SET created_by = NULL WHERE scope = 'section' AND created_by = ?", user.id);
+    add('makeup_classes', 'UPDATE makeup_classes SET created_by = NULL WHERE created_by = ?', user.id);
+    add('class_exceptions', 'UPDATE class_exceptions SET created_by = NULL WHERE created_by = ?', user.id);
+    // Personal rows.
+    add('study_plan_items', 'DELETE FROM study_plan_items WHERE plan_id IN (SELECT id FROM study_plans WHERE user_id = ?)', user.id);
+    add('study_plans', 'DELETE FROM study_plans WHERE user_id = ?', user.id);
+    add('task_done', 'DELETE FROM task_done WHERE user_id = ?', user.id);
+    add('tasks', "DELETE FROM tasks WHERE scope = 'personal' AND created_by = ?", user.id);
+    add('task_tags', "DELETE FROM task_tags WHERE scope = 'personal' AND created_by = ?", user.id);
+    add('user_saved_papers', 'DELETE FROM user_saved_papers WHERE user_id = ?', user.id);
+    add('user_hidden_courses', 'DELETE FROM user_hidden_courses WHERE user_id = ?', user.id);
+    add('user_removed_courses', 'DELETE FROM user_removed_courses WHERE user_id = ?', user.id);
+    add('user_routine_overrides', 'DELETE FROM user_routine_overrides WHERE user_id = ?', user.id);
+    add('user_preferences', 'DELETE FROM user_preferences WHERE user_id = ?', user.id);
+    add('user_nav_tabs', 'DELETE FROM user_nav_tabs WHERE user_id = ?', user.id);
+    add('marks', 'DELETE FROM marks WHERE user_id = ?', user.id);
+    add('courses', 'DELETE FROM courses WHERE user_id = ?', user.id);
+    add('semesters', 'DELETE FROM semesters WHERE user_id = ?', user.id);
+    add('grade_scale', 'DELETE FROM grade_scale WHERE user_id = ?', user.id);
+    add('previous_semesters', 'DELETE FROM previous_semesters WHERE user_id = ?', user.id);
+    add('mcp_activity', 'DELETE FROM mcp_activity WHERE user_id = ?', user.id);
+    add('mcp_tokens', 'DELETE FROM mcp_tokens WHERE user_id = ?', user.id);
+    add('cr_applications', 'DELETE FROM cr_applications WHERE user_id = ? OR LOWER(email) = ?', user.id, email);
+    add('cr_permissions', 'DELETE FROM cr_permissions WHERE user_id = ? OR LOWER(email) = ?', user.id, email);
+    add('otp_codes', 'DELETE FROM otp_codes WHERE user_id = ? OR email = ?', user.id, email);
+    add('login_attempts', 'DELETE FROM login_attempts WHERE key LIKE ?', `user:${user.id}|%`);
+    add('messages', 'DELETE FROM messages WHERE user_id = ? OR LOWER(email) = ?', user.id, email);
+    add('sessions', 'DELETE FROM sessions WHERE user_id = ?', user.id);
+    statements.push(db.prepare('DELETE FROM users WHERE id = ?').bind(user.id));
+    await db.batch(statements);
     deleteCookie(c, 'session_id', { path: '/' });
     return c.json({ ok: true });
 });

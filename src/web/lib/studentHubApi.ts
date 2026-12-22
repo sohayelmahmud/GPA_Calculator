@@ -19,6 +19,7 @@ export type { UserPreferences } from '@shared/preferences';
 import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type ReplayResult, type TaskQueueOp } from '@shared/offlineQueue';
 import { acquireReplayLease, assertActiveAccountOwner, getActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch } from './activeAccount';
 import { ownerScopedKey } from '@shared/accountScope';
+import { apiErrorMessage, isFailureBody, preferenceVersionOf, serverErrorOf } from '@shared/apiErrors';
 export type { TaskQueueOp, ReplayResult } from '@shared/offlineQueue';
 export { nextTempId } from '@shared/offlineQueue';
 
@@ -53,6 +54,18 @@ export function saveLastStudentHubTab(tab: StudentHubTab): void {
   }
 }
 
+// Latest server preferences + version this device has seen, per
+// owner. Concurrent writers (theme vs attendance vs target…) merge
+// over this instead of overwriting each other's keys; the version
+// is only sent back when the backend provided one.
+const lastKnownPreferences = new Map<string, { prefs: UserPreferences; version?: string | number }>();
+
+function rememberPreferences(ownerId: string | undefined, body: unknown, prefs: UserPreferences): void {
+  const owner = ownerId ?? getActiveAccountOwner();
+  if (!owner) return;
+  lastKnownPreferences.set(owner, { prefs, version: preferenceVersionOf(body) });
+}
+
 /** Account customization, or null when never saved. */
 export async function fetchPreferences(ownerId?: string): Promise<UserPreferences | null> {
   // Owner-bound: a fetch started for account A must not deliver A's
@@ -64,22 +77,69 @@ export async function fetchPreferences(ownerId?: string): Promise<UserPreference
   if (result.preferences === null || result.preferences === undefined) return null;
   const prefs = validatePreferences(result.preferences);
   if (!prefs) throw new Error('The preference response is invalid.');
+  rememberPreferences(ownerId, result, prefs);
   return prefs;
 }
 
-/** Merge a patch (theme/mode/…) into account customization. */
-export async function updatePreferences(patch: UserPreferences, ownerId?: string): Promise<UserPreferences> {
-  if (ownerId) assertActiveAccountOwner(ownerId);
-  const response = await fetch('/api/user/preferences', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ preferences: patch }),
+let preferenceWriteChain: Promise<unknown> = Promise.resolve();
+
+/** Merge a patch (theme/mode/…) into account customization.
+ *  Serialized with other preference writes on this device, merged
+ *  over the latest known server prefs, and retried once on a 409
+ *  version conflict with the server's newest prefs underneath the
+ *  patch — so a concurrent write never silently loses a key. Works
+ *  unchanged against a backend with no version/409 (plain success). */
+export function updatePreferences(patch: UserPreferences, ownerId?: string): Promise<UserPreferences> {
+  const request = preferenceWriteChain.then(async (): Promise<UserPreferences> => {
+    const owner = ownerId ?? getActiveAccountOwner() ?? undefined;
+    const send = async (base: UserPreferences | undefined, version: string | number | undefined) => {
+      if (ownerId) assertActiveAccountOwner(ownerId);
+      const response = await fetch('/api/user/preferences', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preferences: base ? { ...base, ...patch } : patch,
+          ...(version !== undefined ? { version } : {}),
+        }),
+      });
+      const body = await response.json().catch(() => null) as
+        { preferences?: unknown; error?: unknown } | null;
+      return { response, body };
+    };
+    const known = owner ? lastKnownPreferences.get(owner) : undefined;
+    // Merged-over-latest only when a version guards it: without a
+    // version the backend merges the patch itself, and sending a
+    // possibly stale full copy could clobber another device's key.
+    let { response, body } = await send(
+      known?.version !== undefined ? known.prefs : undefined, known?.version,
+    );
+    if (response.status === 409) {
+      // Someone else saved first. Take the newest server prefs
+      // (from the 409 body when present, else a fresh GET), put
+      // our patch on top, and retry exactly once.
+      let latest = validatePreferences(body?.preferences);
+      let version = preferenceVersionOf(body);
+      if (!latest) {
+        latest = await fetchPreferences(ownerId).catch(() => null);
+        version = owner ? lastKnownPreferences.get(owner)?.version : undefined;
+      }
+      ({ response, body } = await send(latest ?? known?.prefs, version));
+    }
+    if (!response.ok || isFailureBody(body)) {
+      const error = new Error(apiErrorMessage(
+        response.status, serverErrorOf(body), 'Unable to save preferences',
+      )) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    const saved = validatePreferences(body?.preferences);
+    if (!saved) throw new Error('The preference response is invalid.');
+    rememberPreferences(ownerId, body, saved);
+    return saved;
   });
-  const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to save preferences');
-  const saved = validatePreferences(result.preferences);
-  if (!saved) throw new Error('The preference response is invalid.');
-  return saved;
+  preferenceWriteChain = request.catch(() => undefined);
+  return request;
 }
 
 
@@ -224,12 +284,13 @@ async function parseJsonResponse<T>(response: Response, fallbackMessage: string)
     }
   }
 
-  if (!response.ok) {
-    const serverError =
-      typeof parsed === 'object' && parsed !== null && 'error' in parsed
-        ? String((parsed as { error: unknown }).error)
-        : '';
-    const error = new Error(serverError || `${fallbackMessage} (HTTP ${response.status})`) as Error & { status?: number };
+  // Non-2xx, or a 2xx body saying ok:false (partial mirror/upload
+  // failure): both are failures. Callers keep the form open and
+  // show this retryable error — never a false success.
+  if (!response.ok || isFailureBody(parsed)) {
+    const error = new Error(apiErrorMessage(
+      response.status, serverErrorOf(parsed), fallbackMessage,
+    )) as Error & { status?: number };
     error.status = response.status;
     throw error;
   }

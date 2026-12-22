@@ -203,8 +203,11 @@ export function isValidTaskQueue(value: unknown): value is TaskQueueOp[] {
 // 4xx are genuine rejections (400 validation, 403 permission gone,
 // 404 task deleted, 409 conflict, 422 unprocessable): retrying can
 // never succeed, so those ops drop instead of blocking the queue.
+// 413 stays queued too (Round 3): route limits can rise, and the
+// queued op is the only copy until the server accepts it.
 export function isRetryableReplayStatus(status: number | undefined): boolean {
-  return !status || status >= 500 || status === 401 || status === 408 || status === 429;
+  return !status || status >= 500 || status === 401 || status === 408
+    || status === 413 || status === 429;
 }
 
 export interface ReplayResult {

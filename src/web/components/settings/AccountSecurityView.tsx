@@ -4,6 +4,7 @@ import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import { BackButton, Card, Icon } from '../shared';
 import { emailError as validateEmail, firstErrorField, otpError, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
+import { clearDeletedAccountCaches } from '@/lib/activeAccount';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -337,6 +338,9 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       });
       const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
       if (!result.ok) throw new Error('The account could not be deleted.');
+      // Deleted, not logged out: purge this account's scoped
+      // caches/queues too, then the logout flow leaves clean guest.
+      clearDeletedAccountCaches(user.id);
       onAccountDeleted();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.');

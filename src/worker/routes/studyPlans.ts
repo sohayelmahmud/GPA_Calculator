@@ -86,7 +86,7 @@ studyPlanRoutes.put('/api/studenthub/study-plans/:id', async (c) => {
     .prepare('SELECT user_id, created_at FROM study_plans WHERE id = ?')
     .bind(plan.id).first<{ user_id: string; created_at: string }>();
   if (existing && existing.user_id !== user.id) {
-    return c.json({ error: 'That plan belongs to another account.' }, 403);
+    return c.json({ error: 'That plan belongs to another account.', code: 'plan_conflict' }, 409);
   }
   if (!existing) {
     const count = await c.env.gpa_db
@@ -97,6 +97,12 @@ studyPlanRoutes.put('/api/studenthub/study-plans/:id', async (c) => {
     }
   }
   const now = new Date().toISOString();
+  // Ownership-guarded upsert: the check above is only the friendly
+  // path. Two accounts first-writing the same client-made id at
+  // once must not overwrite each other, so the UPDATE half only
+  // fires for the owner's row, and the item replace only runs
+  // while the plan row is the caller's — all in one batch.
+  const owned = 'EXISTS (SELECT 1 FROM study_plans WHERE id = ? AND user_id = ?)';
   const statements = [
     c.env.gpa_db.prepare(
       `INSERT INTO study_plans (id, user_id, name, target_date, course_code, topics_per_day, rest_days_json, revision_buffer_days, tags_json, archived, created_at, updated_at)
@@ -104,19 +110,27 @@ studyPlanRoutes.put('/api/studenthub/study-plans/:id', async (c) => {
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, target_date = excluded.target_date,
          course_code = excluded.course_code, topics_per_day = excluded.topics_per_day,
          rest_days_json = excluded.rest_days_json, revision_buffer_days = excluded.revision_buffer_days, tags_json = excluded.tags_json,
-         archived = excluded.archived, updated_at = excluded.updated_at`,
+         archived = excluded.archived, updated_at = excluded.updated_at
+       WHERE study_plans.user_id = excluded.user_id`,
     ).bind(
       plan.id, user.id, plan.name, plan.targetDate, plan.courseCode, plan.topicsPerDay,
       JSON.stringify(plan.restDays), plan.revisionBufferDays, JSON.stringify(plan.tags ?? []), plan.archived ? 1 : 0,
       existing?.created_at ?? plan.createdAt, now,
     ),
-    c.env.gpa_db.prepare('DELETE FROM study_plan_items WHERE plan_id = ?').bind(plan.id),
+    c.env.gpa_db.prepare(
+      `DELETE FROM study_plan_items WHERE plan_id = ? AND ${owned}`,
+    ).bind(plan.id, plan.id, user.id),
     ...plan.items.map((item) => c.env.gpa_db.prepare(
       `INSERT INTO study_plan_items (id, plan_id, title, sort_order, scheduled_date, done, done_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(item.id, plan.id, item.title, item.sortOrder, item.scheduledDate, item.done ? 1 : 0, item.doneAt)),
+       SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${owned}`,
+    ).bind(item.id, plan.id, item.title, item.sortOrder, item.scheduledDate, item.done ? 1 : 0, item.doneAt, plan.id, user.id)),
   ];
-  await c.env.gpa_db.batch(statements);
+  const results = await c.env.gpa_db.batch(statements);
+  if (!results[0]?.meta?.changes) {
+    // Lost the first-write race to another account: nothing of
+    // theirs was touched. The client should mint a fresh id.
+    return c.json({ error: 'That plan belongs to another account.', code: 'plan_conflict' }, 409);
+  }
   return c.json({ ok: true, plan: { ...plan, updatedAt: now } });
 });
 

@@ -21,7 +21,7 @@ import {
   createStudentHubTaskTag, deleteStudentHubTaskTag, updateStudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import {
-  fetchPlans, hasPendingPlanSync, loadCachedPlans,
+  fetchPlans, hasPendingPlanSync, lastPlanSyncError, loadCachedPlans,
   persistPlan, replayPlanQueue, saveCachedPlans,
 } from '@/lib/studyPlans';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
@@ -52,6 +52,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
   const [taskTags, setTaskTags] = useState<PlanTag[]>([]);
   const [tagError, setTagError] = useState('');
+  const [syncError, setSyncError] = useState('');
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
@@ -107,6 +108,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     void (async () => {
       try {
         await replayPlanQueue(userId);
+        if (!cancelled) setSyncError(lastPlanSyncError(userId));
         const server = await fetchPlans(userId);
         if (cancelled) return;
         const local = loadCachedPlans(userId);
@@ -129,7 +131,11 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   }, [userId]);
 
   useEffect(() => {
-    const onOnline = () => { if (userId) void replayPlanQueue(userId).catch(() => undefined); };
+    const onOnline = () => {
+      if (userId) void replayPlanQueue(userId)
+        .then(() => setSyncError(lastPlanSyncError(userId)))
+        .catch(() => undefined);
+    };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [userId]);
@@ -174,9 +180,14 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     } catch (e) { await refreshTaskTags().catch(() => undefined); throw e; }
   };
 
+  const refreshSyncError = () => {
+    if (userId) setSyncError(lastPlanSyncError(userId));
+  };
   const commit = (next: StudyPlan[], op: Parameters<typeof persistPlan>[2]) => {
     setPlans(next);
-    persistPlan(userId, next, op);
+    // Local copy is saved either way; a failed server sync (e.g.
+    // too large) shows a retryable banner, never silent loss.
+    void persistPlan(userId, next, op)?.then(refreshSyncError);
   };
 
   const updatePlan = (plan: StudyPlan) => {
@@ -322,6 +333,16 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         </RightDrawer>
       )}
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest plans stay on this device. Sign in to sync.</p>}
+      {syncError && userId && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+          <p className="min-w-0 flex-1">{syncError}</p>
+          <button type="button" className="shrink-0 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-bold text-white"
+            style={{ minHeight: 0, minWidth: 0 }}
+            onClick={() => void replayPlanQueue(userId).then(refreshSyncError).catch(() => undefined)}>
+            Retry
+          </button>
+        </div>
+      )}
       {openPlan ? (
         <PlanDetail plan={openPlan} today={today} droppedCodes={droppedCodes}
           showDoneSection={planSettings.showDone}

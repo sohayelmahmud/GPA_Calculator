@@ -1,4 +1,4 @@
-import { isGlobalAccountCacheKey, isGuestWorkKey } from '../../shared/accountScope.ts';
+import { isDeletedAccountKey, isGlobalAccountCacheKey, isGuestWorkKey } from '../../shared/accountScope.ts';
 
 // Who the session on this device belongs to right now. Every queued
 // sync/replay captures its owner when the work is created and checks
@@ -67,6 +67,28 @@ export function clearGlobalAccountCaches(): void {
   try {
     if (typeof caches !== 'undefined') void caches.delete('studenthub-papers-v1').catch(() => false);
   } catch { /* ignore */ }
+}
+
+/** Account deletion (not logout): the account will never sign in
+ *  again, so purge its owner-scoped caches/queues/pending flags as
+ *  well as the global ones. Genuine guest work and other accounts'
+ *  quarantined data stay; the guest state left behind is clean of
+ *  the deleted account. Call before the logout flow switches the
+ *  active owner to guest. */
+export function clearDeletedAccountCaches(userId: string): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && isDeletedAccountKey(key, userId)) doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+    // Owner pointers whose VALUE is the deleted account.
+    for (const key of ['studenthub_theme_owner_v1', 'studenthub_onboarding_owner_v1']) {
+      if (localStorage.getItem(key) === userId) localStorage.removeItem(key);
+    }
+  } catch { /* storage unavailable */ }
+  clearGlobalAccountCaches();
 }
 
 /** Record the session owner. Call BEFORE setUser so child effects

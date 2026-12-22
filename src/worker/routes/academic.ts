@@ -104,40 +104,84 @@ async function ensurePreferencesTable(db: D1Database): Promise<void> {
         `CREATE TABLE IF NOT EXISTS user_preferences (
             user_id TEXT PRIMARY KEY,
             prefs_json TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
+            updated_at INTEGER NOT NULL,
+            version INTEGER NOT NULL DEFAULT 0
         )`,
     ).run();
+    // Version column for tables created before it existed
+    // (recorded in migration 0025; guarded so re-runs are no-ops).
+    const cols = await db.prepare('PRAGMA table_info(user_preferences)').all<{ name: string }>();
+    if (!(cols.results ?? []).some((col) => col.name === 'version')) {
+        await db.prepare(
+            'ALTER TABLE user_preferences ADD COLUMN version INTEGER NOT NULL DEFAULT 0',
+        ).run();
+    }
 }
 
-async function writePreferences(db: D1Database, userId: string, prefs: UserPreferences): Promise<void> {
-    await db.prepare(
-        `INSERT INTO user_preferences (user_id, prefs_json, updated_at) VALUES (?, ?, ?)
-         ON CONFLICT(user_id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at`,
-    ).bind(userId, JSON.stringify(prefs), Date.now()).run();
-}
-
-/** Stored prefs, or null when the student never saved any. */
-async function readPreferences(db: D1Database, userId: string): Promise<UserPreferences | null> {
+/** Stored prefs + version, or null when the student never saved any. */
+async function readPreferences(
+    db: D1Database, userId: string,
+): Promise<{ preferences: UserPreferences; version: number } | null> {
     await ensurePreferencesTable(db);
     const row = await db.prepare(
-        'SELECT prefs_json FROM user_preferences WHERE user_id = ?',
-    ).bind(userId).first<{ prefs_json: string }>();
+        'SELECT prefs_json, version FROM user_preferences WHERE user_id = ?',
+    ).bind(userId).first<{ prefs_json: string; version: number }>();
+    if (!row) return null;
     // Stale navbar order/default keys inside prefs_json are
     // dropped by parseStoredPreferences and never written back.
-    return row ? parseStoredPreferences(row.prefs_json) : null;
+    return { preferences: parseStoredPreferences(row.prefs_json), version: Number(row.version ?? 0) };
 }
 
-/** Merge a validated patch into stored prefs, preserving other keys. */
-async function mergePreferences(db: D1Database, userId: string, patch: UserPreferences): Promise<UserPreferences> {
-    const current = (await readPreferences(db, userId)) ?? {};
-    const next = { ...current, ...patch };
-    await writePreferences(db, userId, next);
-    return next;
+/**
+ * Merge a validated patch into stored prefs, preserving other
+ * keys. Compare-and-swap on version: the write only lands if the
+ * row is still the one just read, otherwise re-read and re-merge
+ * the patch onto the freshest copy. Concurrent theme / task /
+ * attendance writes therefore cannot overwrite each other's keys
+ * (the old read-modify-write lost whichever landed first).
+ */
+async function mergePreferences(
+    db: D1Database, userId: string, patch: UserPreferences,
+): Promise<{ preferences: UserPreferences; version: number }> {
+    await ensurePreferencesTable(db);
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const current = await readPreferences(db, userId);
+        const stored = current?.preferences ?? {};
+        const next = { ...stored, ...patch };
+        // Partial settings objects merge per sub-key so concurrent
+        // toggles on two devices keep both; targetGpa/attendance
+        // replace whole (removing a target/entry must stick).
+        for (const key of ['taskSettings', 'planSettings'] as const) {
+            if (patch[key]) next[key] = { ...stored[key], ...patch[key] };
+        }
+        if (!current) {
+            const inserted = await db.prepare(
+                `INSERT INTO user_preferences (user_id, prefs_json, updated_at, version)
+                 VALUES (?, ?, ?, 1) ON CONFLICT(user_id) DO NOTHING`,
+            ).bind(userId, JSON.stringify(next), Date.now()).run();
+            if (inserted.meta.changes === 1) return { preferences: next, version: 1 };
+            continue; // Someone inserted first; merge onto theirs.
+        }
+        const updated = await db.prepare(
+            `UPDATE user_preferences SET prefs_json = ?, updated_at = ?, version = version + 1
+             WHERE user_id = ? AND version = ?`,
+        ).bind(JSON.stringify(next), Date.now(), userId, current.version).run();
+        if (updated.meta.changes === 1) {
+            return { preferences: next, version: current.version + 1 };
+        }
+    }
+    // Eight lost races in a row: surface it instead of silently
+    // dropping the patch. The client keeps its local copy.
+    throw new Error('Preferences changed too many times at once. Please retry.');
 }
 
 academicRoutes.get('/api/user/preferences', async (c) => {
     const user = c.get('user');
-    return c.json({ preferences: await readPreferences(c.env.gpa_db, user.id) });
+    const stored = await readPreferences(c.env.gpa_db, user.id);
+    return c.json({
+        preferences: stored?.preferences ?? null,
+        version: stored?.version ?? 0,
+    });
 });
 
 academicRoutes.put('/api/user/preferences', async (c) => {
@@ -147,8 +191,11 @@ academicRoutes.put('/api/user/preferences', async (c) => {
     if (!patch || Object.keys(patch).length === 0) {
         return c.json({ error: 'Invalid preferences' }, 400);
     }
-    const preferences = await mergePreferences(c.env.gpa_db, user.id, patch);
-    return c.json({ preferences });
+    // Patch semantics: concurrent patches merge server-side, so
+    // there is no version conflict to report — the response
+    // carries the new version for clients that track it.
+    const { preferences, version } = await mergePreferences(c.env.gpa_db, user.id, patch);
+    return c.json({ preferences, version });
 });
 
 academicRoutes.get('/api/user/removed-courses', async (c) => {
@@ -706,21 +753,63 @@ academicRoutes.post('/api/sync-guest', async (c) => {
         if (creditsError) return c.json({ error: creditsError }, 400);
     }
 
+    // Guest ids are client-made. If one already belongs to another
+    // account, plain INSERT OR IGNORE would silently drop the
+    // parent row and attach its children to the other student's
+    // semester/course. Report the conflicting ids (they are the
+    // caller's own guest ids) so the client can mint fresh ones
+    // and re-sync; nothing is written on conflict.
+    const foreignIds = async (table: string, ids: string[]): Promise<string[]> => {
+        const found: string[] = [];
+        for (let i = 0; i < ids.length; i += 400) {
+            const chunk = ids.slice(i, i + 400);
+            const rows = await c.env.gpa_db
+                .prepare(`SELECT id FROM ${table} WHERE user_id <> ? AND id IN (${chunk.map(() => '?').join(',')})`)
+                .bind(user.id, ...chunk)
+                .all<{ id: string }>();
+            found.push(...(rows.results ?? []).map((row) => row.id));
+        }
+        return found;
+    };
+    const findConflicts = async () => ({
+        semesters: await foreignIds('semesters', g.semesters.map((s) => s.id)),
+        courses: await foreignIds('courses', g.courses.map((crs) => crs.id)),
+        marks: await foreignIds('marks', g.marks.map((m) => m.id)),
+        previousSemesters: await foreignIds('previous_semesters', g.previousSemesters.map((ps) => ps.id)),
+    });
+    const conflictResponse = (conflicts: Awaited<ReturnType<typeof findConflicts>>) => c.json({
+        error: 'Some guest items conflict with existing records. Please retry the sync.',
+        code: 'guest_sync_conflict',
+        conflicts,
+    }, 409);
+    const conflicts = await findConflicts();
+    if (Object.values(conflicts).some((ids) => ids.length > 0)) {
+        return conflictResponse(conflicts);
+    }
+
+    // Ownership-guarded inserts as the race backstop: a child row
+    // only lands if its parent row is the caller's, and a row id
+    // only lands if it is still free (re-sync of own rows is a no-op).
     const stmts: D1PreparedStatement[] = [];
 
     for (const s of g.semesters) {
         stmts.push(
             c.env.gpa_db
-                .prepare('INSERT OR IGNORE INTO semesters (id, user_id, name, sort_order) VALUES (?, ?, ?, ?)')
-                .bind(s.id, user.id, s.name, s.sort_order),
+                .prepare(
+                    `INSERT INTO semesters (id, user_id, name, sort_order) SELECT ?, ?, ?, ?
+                     WHERE NOT EXISTS (SELECT 1 FROM semesters WHERE id = ?)`,
+                )
+                .bind(s.id, user.id, s.name, s.sort_order, s.id),
         );
     }
     for (const crs of g.courses) {
         stmts.push(
             c.env.gpa_db
                 .prepare(
-                    `INSERT OR IGNORE INTO courses (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    `INSERT INTO courses (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
+                     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                     WHERE EXISTS (SELECT 1 FROM semesters WHERE id = ? AND user_id = ?)
+                       AND NOT EXISTS (SELECT 1 FROM courses WHERE id = ?)`,
                 )
                 .bind(
                     crs.id,
@@ -733,6 +822,9 @@ academicRoutes.post('/api/sync-guest', async (c) => {
                     crs.theory_credits,
                     crs.lab_credits,
                     JSON.stringify(crs.scheme),
+                    crs.semester_id,
+                    user.id,
+                    crs.id,
                 ),
         );
     }
@@ -740,17 +832,23 @@ academicRoutes.post('/api/sync-guest', async (c) => {
         stmts.push(
             c.env.gpa_db
                 .prepare(
-                    `INSERT OR IGNORE INTO marks (id, user_id, course_id, part, kind, label, obtained, max, sort_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    `INSERT INTO marks (id, user_id, course_id, part, kind, label, obtained, max, sort_order)
+                     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                     WHERE EXISTS (SELECT 1 FROM courses WHERE id = ? AND user_id = ?)
+                       AND NOT EXISTS (SELECT 1 FROM marks WHERE id = ?)`,
                 )
-                .bind(m.id, user.id, m.course_id, m.part, m.kind, m.label, m.obtained, m.max, m.sort_order),
+                .bind(m.id, user.id, m.course_id, m.part, m.kind, m.label, m.obtained, m.max, m.sort_order,
+                    m.course_id, user.id, m.id),
         );
     }
     for (const ps of g.previousSemesters) {
         stmts.push(
             c.env.gpa_db
-                .prepare('INSERT OR IGNORE INTO previous_semesters (id, user_id, name, credits, sgpa) VALUES (?, ?, ?, ?, ?)')
-                .bind(ps.id, user.id, ps.name, ps.credits, ps.sgpa),
+                .prepare(
+                    `INSERT INTO previous_semesters (id, user_id, name, credits, sgpa) SELECT ?, ?, ?, ?, ?
+                     WHERE NOT EXISTS (SELECT 1 FROM previous_semesters WHERE id = ?)`,
+                )
+                .bind(ps.id, user.id, ps.name, ps.credits, ps.sgpa, ps.id),
         );
     }
 
@@ -782,6 +880,17 @@ academicRoutes.post('/api/sync-guest', async (c) => {
 
     if (stmts.length > 0) {
         await c.env.gpa_db.batch(stmts);
+    }
+
+    // Race backstop: another account may have claimed these ids
+    // between the check above and the batch — the guarded inserts
+    // then skipped this caller's rows instead of attaching them
+    // across accounts. Report the conflict (own rows that did
+    // land are idempotent on the client's remapped re-sync)
+    // instead of claiming a success that silently dropped data.
+    const raced = await findConflicts();
+    if (Object.values(raced).some((ids) => ids.length > 0)) {
+        return conflictResponse(raced);
     }
 
     return c.json({ ok: true });

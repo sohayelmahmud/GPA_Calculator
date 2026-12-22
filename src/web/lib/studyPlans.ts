@@ -3,6 +3,7 @@ import {
   type StudyPlan, type StudyPlanQueueOp,
 } from '@shared/studyPlan';
 import { isNetworkError } from './studentHubApi';
+import { apiErrorMessage, isFailureBody, isRetryableSyncStatus, serverErrorOf } from '@shared/apiErrors';
 import {
   acquireReplayLease, assertActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch,
 } from './activeAccount';
@@ -56,10 +57,10 @@ async function planRequest(path: string, init: RequestInit): Promise<Record<stri
     credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init,
   });
   const parsed = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!response.ok) {
-    const error = new Error(
-      typeof parsed?.error === 'string' ? parsed.error : 'Unable to save plan',
-    ) as Error & { status?: number };
+  if (!response.ok || isFailureBody(parsed)) {
+    const error = new Error(apiErrorMessage(
+      response.status, serverErrorOf(parsed), 'Unable to save plan',
+    )) as Error & { status?: number };
     error.status = response.status;
     throw error;
   }
@@ -74,17 +75,38 @@ export async function fetchPlans(ownerId?: string): Promise<StudyPlan[]> {
   return plans.map((plan) => validateStudyPlan(plan)).filter((plan): plan is StudyPlan => plan !== null);
 }
 
-async function applyOp(op: StudyPlanQueueOp): Promise<void> {
+async function applyOp(op: StudyPlanQueueOp, userId: string): Promise<void> {
   if (op.kind === 'delete') {
     await planRequest(`/api/studenthub/study-plans/${encodeURIComponent(op.planId)}`, { method: 'DELETE' });
-  } else {
+    return;
+  }
+  try {
     await planRequest(`/api/studenthub/study-plans/${encodeURIComponent(op.plan.id)}`, {
       method: 'PUT', body: JSON.stringify(op.plan),
+    });
+  } catch (error) {
+    // Id owned by another account: mint a fresh id, point the
+    // local copy at it, and retry once — dropping the op would
+    // leave the plan on this device only, never synced.
+    if ((error as { status?: number })?.status !== 409) throw error;
+    const plan = { ...op.plan, id: crypto.randomUUID() };
+    saveCachedPlans(userId, loadCachedPlans(userId)
+      .map((cached) => (cached.id === op.plan.id ? plan : cached)));
+    await planRequest(`/api/studenthub/study-plans/${encodeURIComponent(plan.id)}`, {
+      method: 'PUT', body: JSON.stringify(plan),
     });
   }
 }
 
 const replayInFlightByOwner = new Map<string, Promise<number>>();
+const lastSyncErrorByOwner = new Map<string, string>();
+
+/** Why the last plan sync did not finish, for a retryable banner.
+ *  Empty when the queue drained. The plan itself is never lost:
+ *  the local copy + queue stay on this device. */
+export function lastPlanSyncError(userId: string): string {
+  return hasPendingPlanSync(userId) ? lastSyncErrorByOwner.get(userId) ?? '' : '';
+}
 
 /** Replay queued ops in order for ONE owner, merging progress with
  *  mutations queued during replay (never snapshot-overwriting).
@@ -106,14 +128,23 @@ export function replayPlanQueue(userId: string): Promise<number> {
         shouldContinue: () => isActiveAccountOwner(userId) && lease.renew(),
         isRetryable: (error) => {
           const status = (error as { status?: number })?.status;
-          return isOwnerMismatch(error) || isNetworkError(error) || !status
-            || status >= 500 || status === 401 || status === 408 || status === 429;
+          // 413 included: a large plan stays queued on this device
+          // for retry instead of being dropped as a genuine 4xx.
+          return isOwnerMismatch(error) || isNetworkError(error)
+            || isRetryableSyncStatus(status);
         },
         apply: async (op) => {
           assertActiveAccountOwner(userId);
-          await applyOp(op);
+          try {
+            await applyOp(op, userId);
+          } catch (error) {
+            lastSyncErrorByOwner.set(userId,
+              error instanceof Error ? error.message : 'Unable to save plan. Please try again.');
+            throw error;
+          }
         },
       });
+      if (!hasPendingPlanSync(userId)) lastSyncErrorByOwner.delete(userId);
       return applied;
     } finally {
       lease.release();
@@ -123,10 +154,14 @@ export function replayPlanQueue(userId: string): Promise<number> {
   return run;
 }
 
-/** Save locally at once; signed-in also queues + tries to sync now. */
-export function persistPlan(userId: string | null, plans: StudyPlan[], changed: StudyPlanQueueOp): void {
+/** Save locally at once; signed-in also queues + tries to sync now.
+ *  Returns the sync attempt so callers can surface a retryable
+ *  error (lastPlanSyncError) instead of silent loss. */
+export function persistPlan(
+  userId: string | null, plans: StudyPlan[], changed: StudyPlanQueueOp,
+): Promise<number> | undefined {
   saveCachedPlans(userId, plans);
-  if (!userId) return;
+  if (!userId) return undefined;
   writeJson(queueKey(userId), enqueueStudyPlanOp(loadQueue(userId), changed));
-  void replayPlanQueue(userId).catch(() => undefined);
+  return replayPlanQueue(userId).catch(() => 0);
 }
