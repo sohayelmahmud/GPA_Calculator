@@ -133,6 +133,9 @@ button:disabled {
 }
 
 /* Theme: Glass (frosted) — applies app-wide */
+html[data-theme="glass"] { background: #c7dbfb; }
+html[data-mode="dark"] { background: #10141c; }
+html[data-theme="glass"][data-mode="dark"] { background: #16233d; }
 html[data-theme="glass"] body {
   background: linear-gradient(160deg, #c7dbfb 0%, #eef1ea 50%, #fadfc2 100%) fixed;
 }

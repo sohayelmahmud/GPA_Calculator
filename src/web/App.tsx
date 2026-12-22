@@ -222,7 +222,7 @@ export default function App() {
               </div>
             </header>
           ) : (
-            <header className="pt-6">
+            <header className="pt-3">
               <h1 className="truncate text-2xl font-bold text-[#172235]">{title}</h1>
             </header>
           )}

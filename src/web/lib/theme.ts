@@ -17,9 +17,16 @@ export function loadTheme(ownerId?: string | null): AppTheme {
 export function loadMode(ownerId?: string | null): AppMode {
   try { return localStorage.getItem(ownerScopedKey(MODE_KEY, ownerId === undefined ? getActiveAccountOwner() : ownerId)) === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
 }
+// Status/notch bar colour = page top colour per theme/mode, so the
+// bar blends into the page instead of sitting white above it (Jim).
+const THEME_BAR_COLOR: Record<AppTheme, Record<AppMode, string>> = {
+  glass: { light: '#c7dbfb', dark: '#16233d' },
+  primary: { light: '#f3f4f1', dark: '#10141c' },
+};
 export function applyTheme(theme: AppTheme = loadTheme(), mode: AppMode = loadMode()) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.mode = mode;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_BAR_COLOR[theme][mode]);
 }
 if (typeof window !== 'undefined') {
   // New account/guest: apply THEIR cached theme immediately.

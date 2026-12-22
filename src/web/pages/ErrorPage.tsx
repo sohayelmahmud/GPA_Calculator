@@ -17,7 +17,7 @@ export default function ErrorPage({ kind, embedded = false, onBack, backLabel }:
   const retry = kind === '500' || kind === 'offline' || kind === 'maintenance';
 
   return (
-    <main className={embedded ? "flex w-full flex-col pb-24 pt-6" : "studenthub-shell mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-8"}>
+    <main className={embedded ? "flex w-full flex-col pb-24 pt-3" : "studenthub-shell mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-5"}>
       {!embedded && <div className="flex items-center gap-3">
         <img src="/icons/studenthub.svg" alt="" className="h-11 w-11 rounded-2xl" />
         <div>
