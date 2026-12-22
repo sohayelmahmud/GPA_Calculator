@@ -253,7 +253,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
 
         <div className="mt-[18px] px-1">
           <div className="mb-[7px] text-[13px] text-[#667085]">Rest days</div>
-          <div className="mt-1 flex">
+          <div className="mt-1 flex gap-1.5">
             {WEEKDAYS.map((label, day) => {
               const selected = draft.restDays.includes(day);
               return (
@@ -266,11 +266,10 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
                     ...draft,
                     restDays: selected ? draft.restDays.filter((d) => d !== day) : [...draft.restDays, day],
                   })}
-                  className={`flex-1 py-1.5 text-center text-sm ${selected ? 'font-bold text-[#16336d]' : 'text-[#475467]'}`}
+                  className={`flex-1 rounded-full px-1 py-1.5 text-center text-xs font-bold ${selected ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
                   style={{ minHeight: 0 }}
                 >
                   {label}
-                  {selected && <span className="mx-auto mt-[3px] block h-1 w-1 rounded-full bg-[#16336d]" />}
                 </button>
               );
             })}

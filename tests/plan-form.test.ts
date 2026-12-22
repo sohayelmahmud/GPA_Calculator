@@ -48,13 +48,16 @@ test('plan calendar matches TaskForm: pick stays open, red Cancel restores, Done
   assert.match(form, /targetDate: dateBefore/);
 });
 
-test('compact plain rows: no card, side-by-side steppers, plain rest days with dot', () => {
+test('compact plain rows: no card, side-by-side steppers, rest days old pill highlighter no dot', () => {
   assert.match(form, /flex gap-\[18px\] px-1/);
   assert.match(form, /label: 'Topics per day'/);
   assert.match(form, /label: 'Revision days'/);
   assert.doesNotMatch(form, /PillStepper|Revision days before target/);
   assert.match(form, /mt-\[18px\] px-1/);
-  assert.match(form, /h-1 w-1 rounded-full bg-\[#16336d\]/);
+  // Rest days: previous pill highlighter (navy/white selected, light unselected),
+  // no dot under the label — selecting must not grow the row height (Jim).
+  assert.match(form, /flex gap-1\.5[\s\S]{0,600}rounded-full px-1 py-1\.5 text-center text-xs font-bold \$\{selected \? 'bg-\[#16336d\] text-white' : 'bg-\[#eef2f7\] text-\[#475467\]'\}/);
+  assert.doesNotMatch(form, /h-1 w-1 rounded-full/);
 });
 
 test('tag popup above keyboard, focus stays, Done/outside/back all Done (task + plan)', () => {
