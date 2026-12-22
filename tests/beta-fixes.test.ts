@@ -102,6 +102,7 @@ test('signup consent small text under Create Account, no checkbox', () => {
   assert.match(auth, /consent: true,/);
   assert.match(auth, /<Link to="\/terms"[^>]*>Terms of Service<\/Link>/);
   assert.match(auth, /<Link to="\/privacy"[^>]*>Privacy Policy<\/Link>, and use of essential cookies\./);
+  assert.doesNotMatch(auth, />essential cookies<\/Link>/, 'essential cookies is plain text, not a link');
 });
 
 test('paper thumbnails are concurrency/cache capped and never SW-cache full PDFs', () => {
