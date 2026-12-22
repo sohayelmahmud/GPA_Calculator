@@ -228,6 +228,9 @@ export function planStats(plan: StudyPlan, today: string): PlanStats {
   if (items.length === 0) status = 'empty';
   else if (undone.length === 0) status = 'done';
   else if (overdueItems.length > 0 || (last && finishDate && finishDate > last)) status = 'behind';
+  // Undone topics with no scheduled date never show as overdue, so
+  // a plan past its target could still report on-track.
+  else if (plan.targetDate && today > plan.targetDate) status = 'behind';
   else if (!plan.targetDate) status = 'no-target';
   else status = 'on-track';
   return {
@@ -386,8 +389,39 @@ export function validateStudyPlan(value: unknown): StudyPlan | null {
 // latest snapshot per plan wins, delete cancels a queued upsert.
 
 export type StudyPlanQueueOp =
-  | { kind: 'upsert'; plan: StudyPlan }
-  | { kind: 'delete'; planId: string };
+  | { kind: 'upsert'; plan: StudyPlan; ownerId?: string }
+  | { kind: 'delete'; planId: string; ownerId?: string };
+
+/** Guest merge, same plan ID on both sides: newest updatedAt wins,
+ *  so a newer guest edit is never discarded for an older account
+ *  copy (and vice versa). Returns the merged cache plus the plans
+ *  that must sync up (new or guest-newer). */
+export function mergeGuestPlans(
+  mine: StudyPlan[], guest: StudyPlan[],
+): { merged: StudyPlan[]; toSync: StudyPlan[] } {
+  const merged = [...mine];
+  const toSync: StudyPlan[] = [];
+  for (const plan of guest) {
+    const index = merged.findIndex((own) => own.id === plan.id);
+    if (index < 0) {
+      merged.push(plan);
+      toSync.push(plan);
+    } else if (plan.updatedAt > merged[index].updatedAt) {
+      merged[index] = plan;
+      toSync.push(plan);
+    }
+  }
+  return { merged, toSync };
+}
+
+/** Rewrite a queued plan op to its stable remapped ID (409: the ID
+ *  belongs to another account). Reusing one remap means a repeated
+ *  edit/replay updates the same server plan, never a duplicate. */
+export function remapPlanOp(op: StudyPlanQueueOp, remappedId: string): StudyPlanQueueOp {
+  return op.kind === 'upsert'
+    ? { ...op, plan: { ...op.plan, id: remappedId } }
+    : { ...op, planId: remappedId };
+}
 
 export function enqueueStudyPlanOp(queue: StudyPlanQueueOp[], op: StudyPlanQueueOp): StudyPlanQueueOp[] {
   const planId = op.kind === 'upsert' ? op.plan.id : op.planId;
@@ -399,8 +433,60 @@ export function isValidStudyPlanQueue(value: unknown): value is StudyPlanQueueOp
   return value.every((item) => {
     if (!item || typeof item !== 'object') return false;
     const op = item as Record<string, unknown>;
+    if (op.ownerId !== undefined && typeof op.ownerId !== 'string') return false;
     if (op.kind === 'delete') return typeof op.planId === 'string';
     if (op.kind === 'upsert') return validateStudyPlan(op.plan) !== null;
     return false;
   });
+}
+
+const planOpId = (op: StudyPlanQueueOp) => (op.kind === 'upsert' ? op.plan.id : op.planId);
+
+/** Merge one settled plan op into the CURRENT queue. A newer op for
+ *  the same plan queued during replay (edit, toggle, delete, or a
+ *  re-create after delete) is different from the settled op and
+ *  stays queued; only an identical op is removed. Replay therefore
+ *  never overwrites mutations queued while it ran. */
+export function settleStudyPlanOp(
+  current: StudyPlanQueueOp[],
+  settled: StudyPlanQueueOp,
+): StudyPlanQueueOp[] {
+  return current.filter((op) => !(
+    planOpId(op) === planOpId(settled)
+    && JSON.stringify(op) === JSON.stringify(settled)
+  ));
+}
+
+export interface ReplayStudyPlanOptions {
+  load: () => StudyPlanQueueOp[];
+  save: (queue: StudyPlanQueueOp[]) => void;
+  apply: (op: StudyPlanQueueOp) => Promise<void>;
+  isRetryable: (error: unknown) => boolean;
+  /** Owner check before every op; false stops with queue intact. */
+  shouldContinue?: () => boolean;
+}
+
+/** Storage-driven plan replay, same contract as the task queue:
+ *  re-read after each op, merge, never snapshot-overwrite. */
+export async function replayStudyPlanOps(
+  options: ReplayStudyPlanOptions,
+): Promise<{ applied: number; remaining: StudyPlanQueueOp[]; dropped: StudyPlanQueueOp[] }> {
+  const { load, save, apply, isRetryable, shouldContinue } = options;
+  let applied = 0;
+  const dropped: StudyPlanQueueOp[] = [];
+  for (;;) {
+    if (shouldContinue && !shouldContinue()) break;
+    const queue = load();
+    if (!queue.length) break;
+    const op = queue[0];
+    try {
+      await apply(op);
+      applied += 1;
+    } catch (error) {
+      if (isRetryable(error)) break;
+      dropped.push(op);
+    }
+    save(settleStudyPlanOp(load(), op));
+  }
+  return { applied, remaining: load(), dropped };
 }

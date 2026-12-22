@@ -13,7 +13,7 @@ Live exploration 12 Dec 2026, then full source read of the `studenthub` branch. 
 Calculator core: `users`, `sessions`, `otp_codes`, `semesters`, `courses` (+ `code` added by 0003/runtime), `marks`, `grade_scale`, `previous_semesters`, `preset_courses` (aliases JSON), `messages`.
 Schedule legacy: `course_templates` (UNIQUE program+semester, `courses_json`), `routine_slots` (section nullable = shared).
 Schedule current: `routine_terms` (single active), `routine_sections`, `routine_options`, `routine_option_slots`, `user_routine_overrides` (added/edited/dropped per user) — migrations 0006–0007. `user_removed_courses` (0004) holds Visible-course removals.
-Runtime-created: `admin_config`, `roll_course_rules` (admin app; `/api/roll-rules` not mounted in this Worker).
+Runtime-created tables are recorded in the migration files.
 
 ## Migrations vs runtime DDL
 
@@ -33,5 +33,5 @@ Runtime-created: `admin_config`, `roll_course_rules` (admin app; `/api/roll-rule
 
 ## Data quality (live, unverified source table)
 
-- Duplicate BCS Semester 1 sections in picker; "MTH092-MTH092" 0 credits; HUM120 without a day. Bundled catalogue is clean, so these are imported rows (`course_templates` / `routine_*`), fixable in admin/import, not code.
+- Duplicate BCS Semester 1 sections in picker; "MTH092-MTH092" 0 credits; HUM120 without a day. Bundled catalogue is clean, so these are imported rows (`course_templates` / `routine_*`), fixable in the imported data, not code.
 - Import scripts: `scripts/import-routine-data.mjs`, `scripts/seed-routine.mjs`; seed SQL files at repo root. Routine import is the path that activates the options model — until an active term with options exists live, the timetable editor stays empty.

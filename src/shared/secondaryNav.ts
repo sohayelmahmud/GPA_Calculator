@@ -10,7 +10,6 @@ export type NavDestination =
 
 export type SecondaryAction =
   | { kind: 'coming-soon'; message: string }
-  | { kind: 'route'; path: string }
   | { kind: 'tab'; tab: string };
 
 export interface SecondaryNav {
@@ -28,9 +27,9 @@ const META: Record<NavDestination, { icon: string; label: string; action: Second
   plans: { icon: 'plan', label: 'Plans', action: { kind: 'tab', tab: 'Plans' } },
   papers: { icon: 'book', label: 'Papers', action: { kind: 'tab', tab: 'Papers' } },
   notes: { icon: 'note', label: 'Notes', action: { kind: 'coming-soon', message: 'Notes — coming soon' } },
-  gpa: { icon: 'exam', label: 'GPA', action: { kind: 'route', path: '/gpa' } },
-  target: { icon: 'target', label: 'Target GPA', action: { kind: 'route', path: '/target-gpa' } },
-  attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'route', path: '/attendance' } },
+  gpa: { icon: 'exam', label: 'GPA', action: { kind: 'tab', tab: 'Gpa' } },
+  target: { icon: 'target', label: 'Target GPA', action: { kind: 'tab', tab: 'Target' } },
+  attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'tab', tab: 'Attendance' } },
   you: { icon: 'user', label: 'You', action: { kind: 'tab', tab: 'You' } },
   settings: { icon: 'settings', label: 'Settings', action: { kind: 'tab', tab: 'You' } },
 };
@@ -127,16 +126,6 @@ export function pairLevelFor(destination: NavDestination): 0 | 1 | null {
   return null;
 }
 
-export function destinationForPath(pathname: string): NavDestination | null {
-  switch (pathname) {
-    case '/study-plans': return 'plans';
-    case '/gpa': return 'gpa';
-    case '/target-gpa': return 'target';
-    case '/attendance': return 'attendance';
-    default: return null;
-  }
-}
-
 export function destinationForTab(tab: string | null): NavDestination {
   switch (tab) {
     case 'Timetable': return 'calendar';
@@ -144,6 +133,8 @@ export function destinationForTab(tab: string | null): NavDestination {
     case 'Plans': return 'plans';
     case 'Papers': return 'papers';
     case 'Gpa': return 'gpa';
+    case 'Target': return 'target';
+    case 'Attendance': return 'attendance';
     case 'You': return 'you';
     default: return 'home';
   }

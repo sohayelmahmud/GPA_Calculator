@@ -53,9 +53,9 @@ export default function OnboardingTour({ isGuest, userId, waitForSync }: { isGue
                 </Link>
               )}
               <button type="button" onClick={() => setStep(0)} className="rounded-full border border-[#d0d5dd] py-3 text-sm font-bold text-[#16336d]">
-                Explore as guest
+                {isGuest ? 'Explore as guest' : 'Explore'}
               </button>
-              <button type="button" onClick={finish} className="py-1 text-xs font-semibold text-[#667085]">Skip</button>
+              {!isGuest && <button type="button" onClick={finish} className="min-h-11 py-1 text-xs font-semibold text-[#667085]">Skip</button>}
             </div>
           </>
         ) : current ? (
@@ -66,7 +66,7 @@ export default function OnboardingTour({ isGuest, userId, waitForSync }: { isGue
             <h2 className="mt-4 text-lg font-bold">{current.title}</h2>
             <p className="mt-1 text-sm text-[#475467]">{current.text}</p>
             <div className="mt-5 flex items-center justify-between">
-              <button type="button" onClick={finish} className="text-xs font-semibold text-[#667085]">Skip</button>
+              <button type="button" onClick={finish} className="min-h-11 min-w-11 px-2 text-xs font-semibold text-[#667085]">Skip</button>
               <div className="flex gap-1.5">
                 {steps.map((s, i) => (
                   <span key={s.title} className={`h-1.5 rounded-full ${i === step ? 'w-5 bg-[#16336d]' : 'w-1.5 bg-[#d0d5dd]'}`} />

@@ -60,7 +60,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
       return;
     }
     let cancelled = false;
-    void fetchPreferences().then((prefs) => {
+    void fetchPreferences(userId).then((prefs) => {
       if (cancelled || !prefs?.gridFavourites) return;
       saveGridFavourites(userId, prefs.gridFavourites);
       setFavourites(prefs.gridFavourites);
@@ -111,7 +111,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   const openFeature = (feature: GridFeature) => {
     if (feature === 'attendance') {
       close();
-      navigate('/attendance', { state: { activeTab: 'Today' } });
+      navigate('/?tab=attendance', { state: { activeTab: 'Attendance', seeded: true } });
       return;
     }
     showToast(feature === 'timer' ? 'Timer — coming soon' : 'Resources — coming soon');
@@ -221,7 +221,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 type="button" className={row}
                 onClick={() => {
                   close();
-                  navigate('/', { state: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true } });
+                  navigate('/?tab=you', { state: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true } });
                 }}
               >
                 <Icon name="settings" className="h-[22px] w-[22px] shrink-0" />

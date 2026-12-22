@@ -76,6 +76,7 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
                     message TEXT,
                     status TEXT NOT NULL DEFAULT 'pending',
                     screenshots TEXT,
+                    decided_at TEXT,
                     created_at TEXT NOT NULL
                 )`,
             ),
@@ -84,6 +85,12 @@ export async function ensureCrTables(db: D1Database): Promise<void> {
         const cols = await db.prepare('PRAGMA table_info(cr_applications)').all<any>();
         if (!cols.results.some((r: any) => r.name === 'screenshots')) {
             await db.prepare('ALTER TABLE cr_applications ADD COLUMN screenshots TEXT').run();
+        }
+        // Decision time: screenshot retention runs 30 days from
+        // the decision, not from filing (retention.ts). Whoever
+        // approves/rejects should stamp this when deciding.
+        if (!cols.results.some((r: any) => r.name === 'decided_at')) {
+            await db.prepare('ALTER TABLE cr_applications ADD COLUMN decided_at TEXT').run();
         }
         // Bulk class-change group, added later.
         const exceptionCols = await db.prepare('PRAGMA table_info(class_exceptions)').all<any>();

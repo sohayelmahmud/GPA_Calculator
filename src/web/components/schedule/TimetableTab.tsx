@@ -10,7 +10,7 @@ import type {
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
-import { localDateString } from '@shared/makeup';
+import { pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
@@ -216,13 +216,13 @@ export default function TimetableTab({
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string>(() => localDateString(new Date()));
+  const [selectedDate, setSelectedDate] = useState<string>(() => pktToday());
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   // Expanded grid stays mounted while folding shut so the extra weeks
   // can fold away under the strip week instead of vanishing.
   const [expandedMounted, setExpandedMounted] = useState(false);
   const foldTimer = useRef<number | null>(null);
-  const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(new Date()));
+  const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(parseKey(pktToday())));
   const [stripWidth, setStripWidth] = useState(0);
   // Snap target offset after release; during the drag itself the track
   // transform is mutated directly on the DOM node (see onPointerMove) so
@@ -264,21 +264,21 @@ export default function TimetableTab({
 
   const selected = parseKey(selectedDate);
   const selectedDay = WEEKDAY_SHORT[(selected.getDay() + 6) % 7];
-  const todayKey = localDateString(new Date());
+  const todayKey = pktToday(); // campus date, not device-local
   const stripWeeks = [-1, 0, 1].map((w) => weekDaysOf(shiftWeek(visibleMonday, w)));
   // Expanded rows start at the strip week itself, then unfold below it.
   const expandedWeeks = expandedWeeksOf(visibleMonday);
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   // Own tasks join Calendar only when Show on Calendar is on in
   // Task settings (default off, Jim 16 Dec 2026).
-  const { settings: taskSettings } = useTaskSettings(true);
+  const { settings: taskSettings } = useTaskSettings(userId);
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
   const deadlineDates = calendarDeadlineDates(
     taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines,
     taskSettings.showOnCalendar);
   // Plan topics join Calendar only when Show on Calendar is on in
   // Plan settings (default off, Jim 20 Dec 2026).
-  const { settings: planSettings } = usePlanSettings(Boolean(userId));
+  const { settings: planSettings } = usePlanSettings(userId);
   const { plans: studyPlans, toggleItem: togglePlanItem } = usePlans(userId);
   const planDates = new Set(planSettings.showOnCalendar
     ? studyPlans.filter((plan) => !plan.archived)
@@ -374,7 +374,7 @@ export default function TimetableTab({
     else requestAnimationFrame(() => requestAnimationFrame(() => setCalendarExpanded(true)));
   };
   const goToday = () => {
-    const now = new Date();
+    const now = parseKey(pktToday());
     cancelSnap();
     setSelectedDate(dateKey(now));
     if (expandedMounted) collapseCalendar(mondayOfDate(now));
@@ -572,17 +572,17 @@ export default function TimetableTab({
               {headerMonthOf(visibleMonday).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               <Icon name="caret-down" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`} />
             </button>
-            {(selectedDate !== todayKey || !isCurrentWeek(visibleMonday, new Date())) && (
+            {(selectedDate !== todayKey || !isCurrentWeek(visibleMonday, parseKey(todayKey))) && (
               <button
                 type="button"
                 aria-label="Back to today"
                 title="Back to today"
                 onClick={goToday}
-                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#d92d20] transition hover:bg-[#fef3f2] active:scale-95"
-                style={{ minHeight: 0 }}
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#16336d] transition hover:bg-[#eef2fa] active:scale-95"
+                style={{ minHeight: 40, minWidth: 40 }}
               >
                 <Icon name="calendar-day" className="absolute inset-0 h-full w-full" strokeWidth={2} />
-                <span className="mt-2 text-[10px] font-extrabold leading-none">{new Date().getDate()}</span>
+                <span className="mt-2 text-[10px] font-extrabold leading-none">{parseKey(todayKey).getDate()}</span>
               </button>
             )}
           </div>
@@ -624,7 +624,7 @@ export default function TimetableTab({
           </div>
 
           {editorMode === 'edit' && !selectedCourse ? (
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-1">
               {currentGroups.length ? currentGroups.map(({ option, status }) => (
                 <div key={option.courseCode} className="flex items-center gap-2 rounded-lg border border-[#e5e7eb] bg-white p-2.5">
                   <div className="min-w-0 flex-1">
@@ -686,7 +686,7 @@ export default function TimetableTab({
               )}
             </div>
           ) : !selectedCourse ? (
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-1">
               <input
                 type="search"
                 value={search}
@@ -724,7 +724,7 @@ export default function TimetableTab({
               )}
             </div>
           ) : currentCourse ? (
-            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-24">
+            <div className="max-h-[55vh] space-y-2 overflow-y-auto pb-1">
               <div className="flex items-center justify-between gap-2">
                 <p className="min-w-0 truncate text-[11px] font-semibold text-[#172235]">
                   {currentCourse.code} - {currentCourse.title}
@@ -791,7 +791,7 @@ export default function TimetableTab({
                 {expandedWeeks.map((days, row) => (
                   <div
                     key={dateKey(days[0])}
-                    className={`grid grid-cols-[repeat(7,minmax(0,1fr))] transition duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
+                    className={`grid grid-cols-[repeat(7,minmax(0,1fr))] transition-[translate,opacity] duration-300 ${row > 0 && !calendarExpanded ? '-translate-y-2 opacity-0' : 'translate-y-0 opacity-100'}`}
                     style={{ gap: cellGap, transitionDelay: reducedMotion ? '0ms' : `${calendarExpanded ? row * 35 : (expandedWeeks.length - 1 - row) * 25}ms` }}
                   >
                     {days.map((date) => renderDateCell(date, days[0]))}

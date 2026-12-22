@@ -1,24 +1,49 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { type McpScope } from '@shared/mcpScopes';
+import {
+  cacheableMcpTokens, parseCachedMcpTokens, validateMcpTokens,
+  type McpTokenSummary,
+} from '@shared/mcpTokenCache';
+import { ownerScopedKey } from '@shared/accountScope';
 import { historyStateWith, settingsFromSearch, settingsSearch } from '@shared/backNavigation';
 import { BackButton, Card, Icon } from '../shared';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { fetchCrStatus } from '../../lib/studentHubApi';
+import { getActiveAccountOwner, isActiveAccountOwner } from '../../lib/activeAccount';
 
 // MCP Server page: standard clean layout, not the stylish cards.
 // Active tokens first, tap an entry to manage it (permissions,
 // activity, revoke inside), revoked/expired collapse into History.
 
-type Token = {
-  id: string;
-  name: string;
-  hint: string;
-  scopes: McpScope[];
-  expiresAt: number | null;
-  lastUsedAt: number | null;
-  revokedAt: number | null;
-  createdAt: number;
-};
+type Token = McpTokenSummary;
+
+// Brief owner-scoped cache of the last server-confirmed list: it
+// renders instantly on reopen while the background fetch replaces
+// it with server truth. Account A's list never renders under
+// account B (owner-scoped key, read only for the active owner),
+// and create/revoke/edit never touch it before the server confirms.
+const TOKEN_CACHE_KEY = 'studenthub_mcp_tokens_v1';
+
+function readCachedTokens(owner: string | null): Token[] | null {
+  if (!owner) return null;
+  try {
+    const key = ownerScopedKey(TOKEN_CACHE_KEY, owner);
+    const raw = localStorage.getItem(key);
+    const cached = raw ? parseCachedMcpTokens(JSON.parse(raw), Date.now()) : null;
+    if (raw && !cached) localStorage.removeItem(key); // expired/malformed
+    return cached;
+  } catch { return null; }
+}
+
+function writeCachedTokens(owner: string | null, tokens: Token[]) {
+  if (!owner || !isActiveAccountOwner(owner)) return;
+  try {
+    localStorage.setItem(
+      ownerScopedKey(TOKEN_CACHE_KEY, owner),
+      JSON.stringify(cacheableMcpTokens(tokens, Date.now())),
+    );
+  } catch { /* cache only */ }
+}
 
 type Activity = { id: string; tool: string; ok: boolean; detail: string | null; createdAt: number };
 
@@ -158,9 +183,22 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
   );
 }
 
-export default function AiAccessView({ onBack }: { onBack: () => void }) {
-  const [tokens, setTokens] = useState<Token[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function AiAccessView({ onBack, showCr: showCrProp }: {
+  onBack: () => void;
+  // Parent already knows CR/owner state; when passed, this page
+  // does not refetch /cr/status just to show CR scope rows.
+  showCr?: boolean;
+}) {
+  // Cached list (this account only, minutes old at most) renders
+  // instantly; the mount fetch below always refreshes from the
+  // server in the background and replaces it.
+  const [cachedTokens] = useState<Token[] | null>(() => readCachedTokens(getActiveAccountOwner()));
+  const [tokens, setTokens] = useState<Token[]>(cachedTokens ?? []);
+  const [loading, setLoading] = useState(cachedTokens === null);
+  // Deep-link restore waits for the first server answer, not the
+  // cache: a token created on another device is not in the cache.
+  const [serverLoaded, setServerLoaded] = useState(false);
+  const shownRef = useRef(cachedTokens !== null);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -178,28 +216,49 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showCr, setShowCr] = useState(false);
+  const [showCrFetched, setShowCrFetched] = useState(false);
+  const showCr = showCrProp ?? showCrFetched;
 
-  const load = useCallback(async () => {
+  const loadStartedRef = useRef(false);
+  // Server truth wins over the cache on every load. A failed
+  // background refresh keeps the cached list on screen (no scary
+  // error over a usable list); a forced refresh after a confirmed
+  // create/revoke/edit still surfaces its failure.
+  const load = useCallback(async (force = false) => {
+    if (!force && loadStartedRef.current) return;
+    loadStartedRef.current = true;
+    const owner = getActiveAccountOwner();
     try {
       const res = await fetch('/api/user/mcp-tokens', { credentials: 'include' });
       if (!res.ok) throw new Error('load failed');
-      const data = await res.json() as { tokens: Token[] };
-      setTokens(data.tokens);
+      const data = await res.json() as { tokens?: unknown };
+      const fresh = validateMcpTokens(data.tokens);
+      if (!fresh) throw new Error('load failed');
+      if (owner && !isActiveAccountOwner(owner)) return; // account switched mid-load
+      setTokens(fresh);
+      shownRef.current = true;
+      writeCachedTokens(owner, fresh);
       setError('');
     } catch {
-      setError('Could not load your tokens. Check your connection and reopen this page.');
+      if (owner && !isActiveAccountOwner(owner)) return;
+      if (force || !shownRef.current) {
+        setError('Could not load your tokens. Check your connection and reopen this page.');
+      }
     } finally {
-      setLoading(false);
+      if (!owner || isActiveAccountOwner(owner)) {
+        setLoading(false);
+        setServerLoaded(true);
+      }
     }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (showCrProp !== undefined) return;
     void fetchCrStatus()
-      .then((st) => setShowCr(st.isOwner || st.crSections.length > 0))
-      .catch(() => setShowCr(false));
-  }, []);
+      .then((st) => setShowCrFetched(st.isOwner || st.crSections.length > 0))
+      .catch(() => setShowCrFetched(false));
+  }, [showCrProp]);
 
   const selected = tokens.find((t) => t.id === selectedId) ?? null;
 
@@ -249,15 +308,18 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   // Refresh inside a token entry: ?token= in the URL restores it.
   const restoredRef = useRef(false);
   useEffect(() => {
-    if (restoredRef.current || loading) return;
+    if (restoredRef.current || !serverLoaded) return;
     restoredRef.current = true;
     const tokenId = settingsFromSearch(window.location.search).token;
     if (tokenId && tokens.some((t) => t.id === tokenId)) {
       setSelectedId(tokenId);
       fetchActivity(tokenId);
     }
-  }, [loading, tokens, fetchActivity]);
+  }, [serverLoaded, tokens, fetchActivity]);
 
+  // Create/edit/revoke update the list and its cache only after
+  // the server confirms (load(true) below each success check) —
+  // never optimistically, so a failed request changes nothing.
   const create = async () => {
     if (!name.trim()) { setError('Give the token a name first.'); return; }
     setBusy(true);
@@ -274,7 +336,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       setCreating(false);
       setName('');
       setError('');
-      await load();
+      await load(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the token.');
     } finally {
@@ -292,7 +354,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       });
       if (!res.ok) throw new Error('save failed');
       setEditing(false);
-      await load();
+      await load(true);
     } catch {
       setError('Could not save permissions. Try again.');
     } finally {
@@ -300,17 +362,58 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const [revoking, setRevoking] = useState(false);
   const revoke = async (token: Token) => {
     const ok = await confirmDialog(
       `Revoke “${token.name}”? Any assistant using it loses access immediately.`,
       { title: 'Revoke token', confirmLabel: 'Revoke', danger: true },
     );
     if (!ok) return;
-    await fetch(`/api/user/mcp-tokens/${token.id}`, { method: 'DELETE', credentials: 'include' }).catch(() => null);
-    await load();
-    window.history.back();
+    setRevoking(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/user/mcp-tokens/${token.id}`, {
+        method: 'DELETE', credentials: 'include',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? `Revoke failed (HTTP ${res.status}).`);
+      }
+      // Success only now: refresh the list and go back. On any
+      // failure the token stays listed as active with a retryable
+      // error — never a false "revoked".
+      await load(true);
+      window.history.back();
+    } catch (e) {
+      setError(e instanceof Error && e.message && !/fetch|network/i.test(e.message)
+        ? `${e.message} The token is still active — try again.`
+        : 'Could not revoke the token. Check your connection and try again — the token is still active.');
+    } finally {
+      setRevoking(false);
+    }
   };
 
+  const copyTimerRef = useRef<number | undefined>(undefined);
+  const copySetterRef = useRef<((v: boolean) => void) | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
+  const flashCopied = (set: (v: boolean) => void) => {
+    // Re-tap resets the revert timer; switching labels clears the
+    // previous one instead of leaving its "Copied" up forever.
+    if (copySetterRef.current && copySetterRef.current !== set) copySetterRef.current(false);
+    copySetterRef.current = set;
+    window.clearTimeout(copyTimerRef.current);
+    set(true);
+    copyTimerRef.current = window.setTimeout(() => set(false), 2000);
+  };
+  const copyText = async (text: string, set: (v: boolean) => void) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopied(set);
+    } catch {
+      set(false);
+      setError('Could not copy. Long-press the text to copy it manually.');
+    }
+  };
   const mcpUrl = `${window.location.origin}/mcp`;
   const active = tokens.filter((t) => !isDead(t));
   const history = tokens.filter(isDead);
@@ -452,10 +555,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
         {!dead && (
           <button
             type="button"
-            className="w-full rounded-[10px] border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700"
+            disabled={revoking}
+            className="w-full rounded-[10px] border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 disabled:opacity-60"
             onClick={() => void revoke(selected)}
           >
-            Revoke token
+            {revoking ? 'Revoking…' : 'Revoke token'}
           </button>
         )}
       </main>
@@ -491,14 +595,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
             title="Tap to copy"
             className="font-mono text-[13px] font-semibold text-[#16336d] underline decoration-dotted underline-offset-2"
             style={{ minHeight: 0, minWidth: 0 }}
-            onClick={async () => {
-              await navigator.clipboard.writeText(mcpUrl).catch(() => undefined);
-              setLinkCopied(true);
-              window.setTimeout(() => setLinkCopied(false), 2000);
-            }}
+            onClick={() => void copyText(mcpUrl, setLinkCopied)}
           >
-            {linkCopied ? 'Copied' : mcpUrl}
-          </button>{' '}
+            {mcpUrl}
+          </button>
+          {linkCopied && <span aria-live="polite" className="font-semibold text-emerald-700"> Copied ✓</span>}{' '}
           with the token — never your password. Change permissions or revoke any time; the same
           token keeps working with its new permissions.
         </p>
@@ -517,10 +618,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
             <button
               type="button"
               className="rounded-[10px] bg-[#16336d] px-4 py-2 text-sm font-semibold text-white"
-              onClick={async () => {
-                await navigator.clipboard.writeText(freshToken).catch(() => undefined);
-                setCopied(true);
-              }}
+              onClick={() => void copyText(freshToken, setCopied)}
             >
               {copied ? 'Copied' : 'Copy token'}
             </button>

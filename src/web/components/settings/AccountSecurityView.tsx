@@ -4,6 +4,7 @@ import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import { BackButton, Card, Icon } from '../shared';
 import { emailError as validateEmail, firstErrorField, otpError, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
+import { clearDeletedAccountCaches } from '@/lib/activeAccount';
 
 const PASSWORD_MIN_LENGTH = 8;
 
@@ -101,10 +102,19 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordMessage, setPasswordMessage] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [currentEmailOtp, setCurrentEmailOtp] = useState('');
+  const [currentEmailCodeSent, setCurrentEmailCodeSent] = useState(false);
+  const [setPasswordOtp, setSetPasswordOtp] = useState('');
+  const [setPasswordCodeSent, setSetPasswordCodeSent] = useState(false);
+  const [deleteOtp, setDeleteOtp] = useState('');
+  const [deleteCodeSent, setDeleteCodeSent] = useState(false);
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const emailInputRef = useRef<HTMLInputElement>(null);
@@ -127,6 +137,34 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
   const resetTurnstile = () => {
     setTurnstileToken('');
     setWidgetKey((current) => current + 1);
+  };
+
+  // Re-authentication OTP for sensitive actions on accounts without
+  // a password (Google-only). Backend contract:
+  // POST /api/auth/send-otp { email, purpose, turnstileToken } with
+  // purpose 'set-password' | 'delete-account' |
+  // 'confirm-email-change', code sent to the current account email;
+  // the action endpoint then takes that code ({ otp }, or
+  // { currentEmailOtp } for an email change, whose { otp } proves
+  // the NEW address instead).
+  const sendPurposeOtp = async (purpose: 'set-password' | 'delete-account' | 'confirm-email-change'): Promise<boolean> => {
+    if (!user.email) throw new Error('No email address is associated with this account.');
+    if (hasSiteKey && !turnstileToken) {
+      throw new Error('Complete the security check before requesting a code.');
+    }
+    try {
+      const response = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: user.email, purpose, turnstileToken }),
+      });
+      const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
+      if (!result.ok) throw new Error('The verification code could not be sent.');
+      return true;
+    } finally {
+      if (hasSiteKey) resetTurnstile();
+    }
   };
 
   const saveName = async (event: FormEvent<HTMLFormElement>) => {
@@ -197,7 +235,12 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       await sendEmailOtp();
       return;
     }
-    if (showErrors({ newEmail: validateEmail(newEmail), emailOtp: otpError(emailOtp) }, ['newEmail', 'emailOtp'], event.currentTarget)) return;
+    if (showErrors({
+      newEmail: validateEmail(newEmail),
+      emailOtp: otpError(emailOtp),
+      emailPassword: user.hasPassword && !emailPassword ? 'Enter your current password to change your email.' : '',
+      currentEmailOtp: !user.hasPassword ? otpError(currentEmailOtp) : '',
+    }, ['newEmail', 'emailOtp', 'emailPassword', 'currentEmailOtp'], event.currentTarget)) return;
 
     setEmailBusy(true);
     try {
@@ -205,13 +248,23 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
         method: 'PUT',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newEmail.trim().toLowerCase(), otp: emailOtp }),
+        // Re-authentication: current password, or — Google-only —
+        // a 'confirm-email-change' code sent to the CURRENT
+        // address, plus the OTP to the new address either way.
+        body: JSON.stringify({
+          email: newEmail.trim().toLowerCase(),
+          otp: emailOtp,
+          ...(user.hasPassword ? { currentPassword: emailPassword } : { currentEmailOtp }),
+        }),
       });
       const result = await readApiResult<{ ok?: boolean; user?: AuthUser } & ApiResult>(response);
       if (!result.ok || !result.user) throw new Error('The server did not update your email address.');
       onUserUpdated(result.user);
       setNewEmail('');
       setEmailOtp('');
+      setEmailPassword('');
+      setCurrentEmailOtp('');
+      setCurrentEmailCodeSent(false);
       setEmailCodeSent(false);
       setEmailMessage('Email address updated and verified.');
     } catch (error) {
@@ -228,9 +281,10 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
 
     if (showErrors({
       currentPassword: user.hasPassword && !currentPassword ? 'Enter your current password.' : '',
+      setPasswordOtp: !user.hasPassword ? otpError(setPasswordOtp) : '',
       newPassword: validatePassword(newPassword, PASSWORD_MIN_LENGTH),
       confirmPassword: !confirmPassword ? 'Please confirm your new password.' : newPassword !== confirmPassword ? 'New password and confirmation do not match.' : '',
-    }, ['currentPassword', 'newPassword', 'confirmPassword'], event.currentTarget)) return;
+    }, ['currentPassword', 'setPasswordOtp', 'newPassword', 'confirmPassword'], event.currentTarget)) return;
 
     setPasswordBusy(true);
     try {
@@ -241,7 +295,9 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
         body: JSON.stringify(
           user.hasPassword
             ? { currentPassword, newPassword }
-            : { newPassword },
+            // Google-only set-password re-authenticates with an OTP
+            // to the account email, never session alone.
+            : { newPassword, otp: setPasswordOtp },
         ),
       });
       const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
@@ -251,6 +307,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      setSetPasswordOtp('');
+      setSetPasswordCodeSent(false);
       setPasswordMessage(user.hasPassword ? 'Password changed.' : 'Password set successfully.');
     } catch (error) {
       setPasswordError(error instanceof Error ? error.message : 'Unable to update password.');
@@ -265,7 +323,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
     if (showErrors({
       deleteConfirmation: deleteConfirmation !== 'DELETE' ? 'Type DELETE to confirm account removal.' : '',
       deletePassword: user.hasPassword && !currentPassword ? 'Enter your current password.' : '',
-    }, ['deleteConfirmation', 'deletePassword'], event.currentTarget)) return;
+      deleteOtp: !user.hasPassword ? otpError(deleteOtp) : '',
+    }, ['deleteConfirmation', 'deletePassword', 'deleteOtp'], event.currentTarget)) return;
 
     setDeletingAccount(true);
     try {
@@ -273,14 +332,43 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
         method: 'DELETE',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword }),
+        // Re-authentication: current password, or an OTP to the
+        // account email for Google-only accounts.
+        body: JSON.stringify(user.hasPassword
+          ? { currentPassword }
+          : { otp: deleteOtp }),
       });
       const result = await readApiResult<{ ok?: boolean } & ApiResult>(response);
       if (!result.ok) throw new Error('The account could not be deleted.');
+      // Deleted, not logged out: purge this account's scoped
+      // caches/queues too, then the logout flow leaves clean guest.
+      clearDeletedAccountCaches(user.id);
       onAccountDeleted();
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : 'Unable to delete your account.');
       setDeletingAccount(false);
+    }
+  };
+
+  // Moved from the legacy /profile page (now redirected here).
+  const handleExport = async () => {
+    setExporting(true);
+    setExportError('');
+    try {
+      const response = await fetch('/api/export', { credentials: 'include' });
+      if (!response.ok) throw new Error('Unable to export data');
+      const exportedData: unknown = await response.json();
+      const blob = new Blob([JSON.stringify(exportedData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'gpa-data.json';
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setExportError(error instanceof Error ? error.message : 'Unable to export data');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -347,6 +435,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 clearError('newEmail');
                 setEmailCodeSent(false);
                 setEmailOtp('');
+                setCurrentEmailCodeSent(false);
+                setCurrentEmailOtp('');
               }}
               className={`mt-1 block w-full rounded-md border border-[#e5e7eb] px-3 py-2 text-sm text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.newEmail ? invalidFieldClass : ''}`}
             />
@@ -368,6 +458,54 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
               <FieldError id="emailOtp-error" message={fieldErrors.emailOtp} />
             </label>
           )}
+          {emailCodeSent && user.hasPassword && (
+            <PasswordField
+              label="Current Password"
+              autoComplete="current-password"
+              value={emailPassword}
+              field="emailPassword"
+              error={fieldErrors.emailPassword}
+              onChange={(v) => { setEmailPassword(v); clearError('emailPassword'); }}
+            />
+          )}
+          {emailCodeSent && !user.hasPassword && (
+            <div className="space-y-2">
+              <p className="text-xs leading-relaxed text-[#475467]">
+                For your security, changing your email also needs a verification code sent to your current address, {user.email || 'your account email'}.
+              </p>
+              {currentEmailCodeSent && (
+                <label className="block text-xs font-medium text-[#475467]">
+                  6-digit code sent to your current email
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={currentEmailOtp}
+                    {...invalidProps('currentEmailOtp', fieldErrors.currentEmailOtp)}
+                    onChange={(event) => { setCurrentEmailOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError('currentEmailOtp'); }}
+                    className={`mt-1 block w-full rounded-md border border-[#e5e7eb] bg-white px-3 py-2 text-sm tracking-widest text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.currentEmailOtp ? invalidFieldClass : ''}`}
+                  />
+                  <FieldError id="currentEmailOtp-error" message={fieldErrors.currentEmailOtp} />
+                </label>
+              )}
+              <button
+                type="button"
+                disabled={emailBusy || (hasSiteKey && !turnstileToken)}
+                onClick={() => {
+                  setEmailError('');
+                  setEmailBusy(true);
+                  void sendPurposeOtp('confirm-email-change')
+                    .then(() => { setCurrentEmailCodeSent(true); setEmailMessage('A verification code was sent to your current email address.'); })
+                    .catch((error: unknown) => setEmailError(error instanceof Error ? error.message : 'Unable to send the verification code.'))
+                    .finally(() => setEmailBusy(false));
+                }}
+                className="rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {currentEmailCodeSent ? 'Resend current-email code' : 'Send code to current email'}
+              </button>
+            </div>
+          )}
           {hasSiteKey && <TurnstileWidget key={widgetKey} onVerify={handleVerify} onExpire={handleExpire} />}
           {emailError && <p role="alert" className="text-xs text-red-700">{emailError}</p>}
           {emailMessage && <p role="status" className="text-xs text-emerald-700">{emailMessage}</p>}
@@ -378,6 +516,8 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 onClick={() => {
                   setEmailCodeSent(false);
                   setEmailOtp('');
+                  setCurrentEmailCodeSent(false);
+                  setCurrentEmailOtp('');
                   setEmailMessage('');
                   setEmailError('');
                 }}
@@ -420,6 +560,45 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
           </p>
         )}
         <form noValidate onSubmit={(event) => void savePassword(event)} className="space-y-3">
+          {!user.hasPassword && (
+            <div className="space-y-2">
+              <p className="text-xs leading-relaxed text-[#475467]">
+                For your security, setting a password needs a verification code sent to {user.email || 'your account email'}.
+              </p>
+              {setPasswordCodeSent ? (
+                <label className="block text-xs font-medium text-[#475467]">
+                  6-digit verification code
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={setPasswordOtp}
+                    {...invalidProps('setPasswordOtp', fieldErrors.setPasswordOtp)}
+                    onChange={(event) => { setSetPasswordOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError('setPasswordOtp'); }}
+                    className={`mt-1 block w-full rounded-md border border-[#e5e7eb] bg-white px-3 py-2 text-sm tracking-widest text-[#1d2939] focus:border-[#16336d] focus:outline-none focus:ring-1 focus:ring-[#16336d] ${fieldErrors.setPasswordOtp ? invalidFieldClass : ''}`}
+                  />
+                  <FieldError id="setPasswordOtp-error" message={fieldErrors.setPasswordOtp} />
+                </label>
+              ) : null}
+              <button
+                type="button"
+                disabled={passwordBusy || (hasSiteKey && !turnstileToken)}
+                onClick={() => {
+                  setPasswordError('');
+                  setPasswordBusy(true);
+                  void sendPurposeOtp('set-password')
+                    .then(() => { setSetPasswordCodeSent(true); setPasswordMessage('A verification code was sent to your account email.'); })
+                    .catch((error: unknown) => setPasswordError(error instanceof Error ? error.message : 'Unable to send the verification code.'))
+                    .finally(() => setPasswordBusy(false));
+                }}
+                className="rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {setPasswordCodeSent ? 'Resend code' : 'Send verification code'}
+              </button>
+              {hasSiteKey && <TurnstileWidget key={`setpw-${widgetKey}`} onVerify={handleVerify} onExpire={handleExpire} />}
+            </div>
+          )}
           {user.hasPassword && (
             <PasswordField
               label="Current Password"
@@ -456,6 +635,23 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
             {passwordBusy ? 'Saving…' : user.hasPassword ? 'Change Password' : 'Set Password'}
           </button>
         </form>
+      </SettingsGroup>
+
+      <SettingsGroup label="YOUR DATA">
+        <h2 className="text-sm font-semibold text-[#172235]">Export data</h2>
+        <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+          Download a JSON copy of your account data.
+        </p>
+        {exportError && <p role="alert" className="mt-2 text-xs text-red-700">{exportError}</p>}
+        <button
+          type="button"
+          disabled={exporting}
+          onClick={() => void handleExport()}
+          className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-[#dce4f2] bg-[#eef2fa] px-3.5 py-2 text-xs font-semibold text-[#16336d] hover:bg-[#e6ecf7] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Icon name="download" className="h-4 w-4" />
+          {exporting ? 'Exporting…' : 'Export data'}
+        </button>
       </SettingsGroup>
 
       <SettingsGroup label="DANGER ZONE">
@@ -497,6 +693,43 @@ export default function AccountSecurityView({ user, onUserUpdated, onAccountDele
                 error={fieldErrors.deletePassword}
                 onChange={(v) => { setCurrentPassword(v); clearError('deletePassword'); }}
               />
+            )}
+            {!user.hasPassword && (
+              <div className="space-y-2">
+                <p className="text-xs leading-relaxed text-[#475467]">
+                  For your security, deleting needs a verification code sent to {user.email || 'your account email'}.
+                </p>
+                {deleteCodeSent && (
+                  <label className="block text-xs font-medium text-[#475467]">
+                    6-digit verification code
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      value={deleteOtp}
+                      {...invalidProps('deleteOtp', fieldErrors.deleteOtp)}
+                      onChange={(event) => { setDeleteOtp(event.target.value.replace(/\D/g, '').slice(0, 6)); clearError('deleteOtp'); }}
+                      className={`mt-1 block w-full rounded-md border border-red-200 bg-white px-3 py-2 text-sm tracking-widest text-[#1d2939] focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500 ${fieldErrors.deleteOtp ? invalidFieldClass : ''}`}
+                    />
+                    <FieldError id="deleteOtp-error" message={fieldErrors.deleteOtp} />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  disabled={deletingAccount || (hasSiteKey && !turnstileToken)}
+                  onClick={() => {
+                    setDeleteError('');
+                    void sendPurposeOtp('delete-account')
+                      .then(() => setDeleteCodeSent(true))
+                      .catch((error: unknown) => setDeleteError(error instanceof Error ? error.message : 'Unable to send the verification code.'));
+                  }}
+                  className="rounded-full border border-red-200 bg-white px-3.5 py-2 text-xs font-semibold text-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {deleteCodeSent ? 'Resend code' : 'Send verification code'}
+                </button>
+                {hasSiteKey && <TurnstileWidget key={`delete-${widgetKey}`} onVerify={handleVerify} onExpire={handleExpire} />}
+              </div>
             )}
             {deleteError && <p role="alert" className="text-xs text-red-700">{deleteError}</p>}
             <div className="flex flex-wrap gap-2">

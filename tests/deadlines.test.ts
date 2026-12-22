@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarDeadlineDates, crDeadlineGroups, calendarDeadlinesOnDate, deadlineTag, homeEntries, homeTaskEntries, isNext24Hours, isPastDeadlineDate, movedDueAt, ownTaskKind } from '../src/shared/deadlines.ts';
 
-const now = new Date(2026, 11, 14, 16, 0); // 14 Dec 2026 4pm local
-const at = (day: number, hour = 23, minute = 59) => new Date(2026, 11, day, hour, minute).toISOString();
+// Campus dates are PKT (Round 2): build instants from PKT wall clock
+// (UTC+5, no DST) so tests pass in any runner timezone.
+const now = new Date(Date.UTC(2026, 11, 14, 16 - 5, 0)); // 14 Dec 2026 4pm PKT
+const at = (day: number, hour = 23, minute = 59) => new Date(Date.UTC(2026, 11, day, hour - 5, minute)).toISOString();
 
 test('marked deadline stays until its date passes, then leaves', () => {
   const tasks = [
@@ -106,10 +108,11 @@ function fakeDb() {
       place: 'Portal', created_by: 'cr1', done: 0,
     }] as any[],
     inserts: [] as any[],
+    updates: [] as any[],
   };
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a),
-    first: async () => null,
+    first: async () => (sql.startsWith('SELECT * FROM tasks WHERE id=?') ? state.deadlines[0] ?? null : null),
     all: async () => {
       if (sql.startsWith('PRAGMA')) return { results: [{ name: 'screenshots' }, { name: 'type' }, { name: 'note' }] };
       if (sql.includes('FROM cr_permissions')) {
@@ -120,7 +123,8 @@ function fakeDb() {
     },
     run: async () => {
       if (sql.startsWith('INSERT INTO tasks')) state.inserts.push(args);
-      return { meta: { last_row_id: 42 } };
+      if (sql.startsWith('UPDATE tasks SET')) state.updates.push(args);
+      return { meta: { last_row_id: 42, changes: 1 } };
     },
   });
   return { db: { prepare: (sql: string) => stmt(sql), batch: async () => [] }, state };
@@ -236,7 +240,7 @@ test('CR deadlines: upcoming on top, past collapsed most-recent first', () => {
 });
 
 test('move keeps time of day, changes only the day', () => {
-  const moved = movedDueAt(at(16, 18, 30), '2026-12-20');
+  const moved = movedDueAt(new Date(2026, 11, 16, 18, 30).toISOString(), '2026-12-20'); // own-task move is local-time
   const d = new Date(moved!);
   assert.equal(d.getDate(), 20);
   assert.equal(d.getHours(), 18);
@@ -295,4 +299,50 @@ test('home/calendar: deadlines and own tasks in separate sections', () => {
   assert.equal(calendarDeadlinesOnDate(tasks.filter((t) => t.scope === 'personal'), '2026-12-14', true).length, 2);
   assert.deepEqual([...calendarDeadlineDates(tasks)].sort(), ['2026-12-15']);
   assert.deepEqual([...calendarDeadlineDates(tasks, true)].sort(), ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-17', '2026-12-18', '2026-12-19']);
+});
+
+test('round2: empty slot list never hides a section deadline; slotWarning surfaces', async () => {
+  const { db, state } = fakeDb();
+  const student = { id: 'u1', email: 'u1@x.test', program: 'BCS', semester: 2, section: '2B' };
+  // Stored [] (no routine slots matched at create/edit time): the
+  // ordinary section student must still see it, flagged slotWarning.
+  state.deadlines[0].slot_ids_json = '[]';
+  let body = await (await appFor(student).request('/api/studenthub/tasks', {}, env(db))).json() as any;
+  assert.equal(body.tasks.length, 1);
+  assert.equal(body.tasks[0].slotWarning, true);
+  // Legacy null: visible as before, also flagged (slots unknown).
+  state.deadlines[0].slot_ids_json = null;
+  body = await (await appFor(student).request('/api/studenthub/tasks', {}, env(db))).json() as any;
+  assert.equal(body.tasks.length, 1);
+  assert.equal(body.tasks[0].slotWarning, true);
+  // Known slots that are not the student's: still narrowed away.
+  state.deadlines[0].slot_ids_json = '["slot-x"]';
+  body = await (await appFor(student).request('/api/studenthub/tasks', {}, env(db))).json() as any;
+  assert.equal(body.tasks.length, 0);
+  body = await (await appFor(student).request('/api/studenthub/tasks?slotIds=slot-x', {}, env(db))).json() as any;
+  assert.equal(body.tasks.length, 1);
+  assert.equal(body.tasks[0].slotWarning, false);
+});
+
+test('round2: CR create/edit with no matching slots stores null, warns, stays visible', async () => {
+  const { db, state } = fakeDb();
+  const cr = { id: 'cr1', email: 'cr@x.test', program: 'BCS', semester: 2, section: '2B' };
+  const created = await appFor(cr).request('/api/studenthub/tasks', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope: 'section', program: 'BCS', semester: 2, section: '2B', title: 'DS Assignment', tags: [], courseCode: 'CSC102', dueAt: '2026-12-22T18:59:00.000Z' }),
+  }, env(db));
+  assert.equal(created.status, 201, await created.clone().text());
+  const createdBody = await created.json() as any;
+  assert.equal(createdBody.task.slotWarning, true);
+  assert.equal(state.inserts[0][10], null); // slot_ids_json: null, never '[]'
+
+  // Editing a legacy visible deadline must not hide it either.
+  state.deadlines[0].slot_ids_json = null;
+  const edited = await appFor(cr).request('/api/studenthub/tasks/5', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scope: 'section', program: 'BCS', semester: 2, section: '2B', title: 'EW Assignment 4 (edited)', tags: [], courseCode: 'HUM120', dueAt: '2026-12-15T18:59:00.000Z' }),
+  }, env(db));
+  assert.equal(edited.status, 200, await edited.clone().text());
+  assert.equal((await edited.json() as any).slotWarning, true);
+  assert.equal(state.updates[0][5], null); // slot_ids_json stays null
 });

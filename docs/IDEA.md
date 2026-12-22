@@ -241,4 +241,4 @@ Keep it clean, minimal and mobile-friendly. Light theme is enough; dark mode is 
 
 ## Out of scope (do not build)
 
-Teacher or admin roles, drop-lowest-quiz rules, charts, notifications, multiple grading systems per university, a mock-data layer, and any payment features.
+Teacher roles, drop-lowest-quiz rules, charts, notifications, multiple grading systems per university, a mock-data layer, and any payment features.

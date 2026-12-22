@@ -3,7 +3,7 @@ import type { AppContext } from '../types';
 import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } from '../cr.ts';
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
-import { parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
+import { isValidDateString, parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -43,6 +43,42 @@ async function authorize(c: any, target: Target): Promise<boolean> {
     if (isOwner(c)) return true;
     return isAppointed(await getCrSections(c), target.program, target.semester, target.section);
 }
+
+// Durable per-section row caps (Round 4). A real section has tens
+// of weekly slots and a handful of exams; these bounds only stop a
+// runaway client or a compromised CR account filling the tables
+// every student reads. Section deadlines/tags are capped in
+// tasks.ts; CR applications are rate-limited in rateLimit.ts.
+export const MAX_SECTION_SLOTS = 300;
+export const MAX_SECTION_EXAMS = 200;
+export const MAX_SECTION_MAKEUP = 500;
+export const MAX_SECTION_EXCEPTIONS = 1000;
+
+async function sectionRowCount(
+    c: any, table: string, target: Target,
+): Promise<number> {
+    // Makeup/exceptions store the canonical section ("2B"), slots
+    // keep the caller's spelling ("B") or null for single-section
+    // programmes: count every spelling of this section.
+    const canon = canonSection(target.section, target.semester);
+    const variants = [...new Set(
+        [target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean),
+    )] as string[];
+    const marks = variants.map(() => '?').join(',');
+    const row = await c.env.gpa_db
+        .prepare(
+            `SELECT COUNT(*) AS n FROM ${table}
+             WHERE UPPER(program) = ? AND semester = ?
+               AND (${variants.length ? `UPPER(section) IN (${marks}) OR ` : ''}section IS NULL)`,
+        )
+        .bind(target.program, target.semester, ...variants)
+        .first()
+        .catch(() => null);
+    return Number(row?.n ?? 0);
+}
+const capError = (what: string) => ({
+    error: `This section already has the maximum number of ${what}. Delete old ones first.`,
+});
 
 async function presetCourse(c: any, code: string) {
     const row = await c.env.gpa_db
@@ -108,8 +144,12 @@ async function activeOptionTerm(c: any): Promise<string | null> {
             .bind(term.name)
             .first();
         return count && Number(count.n) > 0 ? String(term.name) : null;
-    } catch {
-        return null;
+    } catch (error) {
+        // Missing tables = legacy mode, no mirror needed. Any other
+        // failure must not silently skip the mirror and report a
+        // success students cannot see.
+        if (/no such table/i.test(error instanceof Error ? error.message : '')) return null;
+        throw error;
     }
 }
 
@@ -143,10 +183,16 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
         .bind(term, slot.target.program, slot.target.semester, short, slot.courseCode)
         .first();
     if (!option) {
-        const id = crypto.randomUUID();
+        // Deterministic option id: parallel mirrors / retries for
+        // the same section+course converge on one routine_options
+        // row instead of each inserting a duplicate class option.
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(
+            `routine-option:${term}:${slot.target.program}:${slot.target.semester}:${short}:${slot.courseCode}`));
+        const id = 'opt-' + [...new Uint8Array(digest)]
+            .map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
         await c.env.gpa_db
             .prepare(
-                `INSERT INTO routine_options
+                `INSERT OR IGNORE INTO routine_options
                  (id, term, course_code, course_title, credit_hours, section_short,
                   program, semester_no, theory_instructor, lab_instructor, weekly_slot_count)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
@@ -159,7 +205,14 @@ async function mirrorSlot(c: any, slotId: string, slot: NonNullable<ReturnType<t
                 slot.type === 'Lab' ? slot.teacher : '',
             )
             .run();
-        option = { id };
+        option = await c.env.gpa_db
+            .prepare(
+                `SELECT id FROM routine_options
+                 WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+                   AND UPPER(section_short) = ? AND UPPER(course_code) = ?`,
+            )
+            .bind(term, slot.target.program, slot.target.semester, short, slot.courseCode)
+            .first() ?? { id };
     }
     const previous = await c.env.gpa_db
         .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
@@ -519,7 +572,8 @@ crRoutes.get('/api/studenthub/cr/slots', async (c) => {
 crRoutes.post('/api/studenthub/cr/slots', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
-    const slot = parseSlotBody(await c.req.json().catch(() => ({})));
+    const body = await c.req.json().catch(() => ({}));
+    const slot = parseSlotBody(body);
     if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
     if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
     if (!(await presetCourse(c, slot.courseCode))) {
@@ -530,20 +584,82 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             .catch(() => null);
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
-    const id = crypto.randomUUID();
-    await c.env.gpa_db
+    // Idempotent create: a retry after mirror_failed (or a lost
+    // response) must not duplicate the class. The client may send
+    // a stable `id` (reused on retry); without one, an exact-tuple
+    // match in the same section is the same class and is returned
+    // as-is. Either way the mirror below re-runs on the same id,
+    // which is itself an upsert.
+    const clientId = typeof body?.id === 'string' && /^[A-Za-z0-9._:-]{8,128}$/.test(body.id.trim())
+        ? body.id.trim() : null;
+    let id = clientId ?? crypto.randomUUID();
+    let deduped = false;
+    const existingSlot = await c.env.gpa_db
         .prepare(
-            `INSERT INTO routine_slots
-             (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `SELECT id FROM routine_slots
+             WHERE id = ?
+                OR (UPPER(program) = ? AND semester = ?
+                    AND COALESCE(UPPER(section), '') = COALESCE(UPPER(?), '')
+                    AND UPPER(course_code) = ? AND day_of_week = ?
+                    AND start_time = ? AND end_time = ?
+                    AND COALESCE(slot_type, '') = ?
+                    AND COALESCE(room, '') = ? AND COALESCE(teacher_name, '') = ?)
+             LIMIT 1`,
         )
         .bind(
             id, slot.target.program, slot.target.semester, storedSection(slot.target),
-            slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+            slot.courseCode, slot.day, slot.start, slot.end, slot.type, slot.room, slot.teacher,
         )
-        .run();
-    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
-    return c.json({ ok: true, id }, 201);
+        .first()
+        .catch(() => null);
+    if (existingSlot) {
+        id = String(existingSlot.id);
+        deduped = true;
+    } else {
+        // Atomic cap: count checked inside the insert statement,
+        // across every spelling of the section ('B' / '2B' / null).
+        const canon = canonSection(slot.target.section, slot.target.semester);
+        const variants = [...new Set(
+            [slot.target.section, canon, canon?.replace(/^\d+/, '')].filter(Boolean),
+        )] as string[];
+        const variantMarks = variants.map(() => '?').join(',');
+        const inserted = await c.env.gpa_db
+            .prepare(
+                `INSERT INTO routine_slots
+                 (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
+                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                 WHERE (SELECT COUNT(*) FROM routine_slots
+                        WHERE UPPER(program) = ? AND semester = ?
+                          AND (${variants.length ? `UPPER(section) IN (${variantMarks}) OR ` : ''}section IS NULL)) < ${MAX_SECTION_SLOTS}
+                 ON CONFLICT(id) DO NOTHING`,
+            )
+            .bind(
+                id, slot.target.program, slot.target.semester, storedSection(slot.target),
+                slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+                slot.target.program, slot.target.semester,
+                ...variants.map((v) => v.toUpperCase()),
+            )
+            .run();
+        if (!inserted.meta.changes) {
+            const raced = await c.env.gpa_db
+                .prepare('SELECT id FROM routine_slots WHERE id = ?').bind(id).first().catch(() => null);
+            if (!raced) return c.json(capError('timetable classes'), 409);
+            deduped = true;
+        }
+    }
+    try {
+        await mirrorSlot(c, id, slot);
+    } catch (error) {
+        // The legacy row exists but students on the imported term
+        // cannot see it yet. Say so (with the id, so the client can
+        // retry the same slot via PUT) instead of false success.
+        console.error('cr slot mirror failed', error);
+        return c.json({
+            error: 'Class saved but could not be published to the timetable. Please retry.',
+            code: 'mirror_failed', id,
+        }, 502);
+    }
+    return c.json({ ok: true, id, deduped }, deduped ? 200 : 201);
 });
 
 async function loadSlot(c: any, id: string) {
@@ -612,7 +728,15 @@ crRoutes.put('/api/studenthub/cr/slots/:id', async (c) => {
             )
             .run();
     }
-    try { await mirrorSlot(c, id, slot); } catch (error) { console.error('cr slot mirror failed', error); }
+    try {
+        await mirrorSlot(c, id, slot);
+    } catch (error) {
+        console.error('cr slot mirror failed', error);
+        return c.json({
+            error: 'Class saved but could not be published to the timetable. Please retry.',
+            code: 'mirror_failed', id,
+        }, 502);
+    }
     return c.json({ ok: true });
 });
 
@@ -627,13 +751,24 @@ crRoutes.delete('/api/studenthub/cr/slots/:id', async (c) => {
         .prepare('SELECT option_id FROM routine_option_slots WHERE id = ?')
         .bind(id)
         .first()
-        .catch(() => null);
-    await c.env.gpa_db.batch([
-        c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id),
-        c.env.gpa_db.prepare('DELETE FROM routine_option_slots WHERE id = ?').bind(id),
-    ]).catch(async () => {
-        await c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id).run();
-    });
+        .catch((error: unknown) => {
+            if (/no such table/i.test(error instanceof Error ? error.message : '')) return null;
+            throw error;
+        });
+    // Delete both copies or neither: the old fallback deleted only
+    // the legacy row and still reported success while the imported
+    // slot stayed visible to students. Legacy mode (no imported
+    // tables) deletes the one row that exists.
+    const deletes = [c.env.gpa_db.prepare('DELETE FROM routine_slots WHERE id = ?').bind(id)];
+    if (optionSlot || !existing.legacy) {
+        deletes.push(c.env.gpa_db.prepare('DELETE FROM routine_option_slots WHERE id = ?').bind(id));
+    }
+    try {
+        await c.env.gpa_db.batch(deletes);
+    } catch (error) {
+        if (!/no such table/i.test(error instanceof Error ? error.message : '')) throw error;
+        await deletes[0].run();
+    }
     if (optionSlot) {
         try { await refreshOptionCount(c, String(optionSlot.option_id)); } catch { /* option already gone */ }
     }
@@ -654,7 +789,7 @@ function parseExamBody(body: any) {
     const start = body?.start ?? body?.start_time ?? body?.startTime;
     const end = body?.end ?? body?.end_time ?? body?.endTime;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date))) return null;
+    if (!isValidDateString(date)) return null;
     if (!validTime(start) || !validTime(end) || end <= start) return null;
     const rooms = Array.isArray(body?.rooms)
         ? body.rooms.map((r: unknown) => norm(r)).filter(Boolean).slice(0, 10)
@@ -724,6 +859,29 @@ crRoutes.post('/api/studenthub/cr/exams', async (c) => {
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
+    // The insert upserts on (term, section, course, date): editing
+    // an existing exam stays allowed at the cap, only a new row
+    // counts against it.
+    const existingExam = await c.env.gpa_db
+        .prepare(
+            `SELECT course_code FROM exam_slots
+             WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+        )
+        .bind(term, sectionShort(exam.target), exam.courseCode, exam.date)
+        .first()
+        .catch(() => null);
+    if (!existingExam) {
+        const row = await c.env.gpa_db
+            .prepare(
+                'SELECT COUNT(*) AS n FROM exam_slots WHERE term = ? AND section_short = ?',
+            )
+            .bind(term, sectionShort(exam.target))
+            .first()
+            .catch(() => null);
+        if (Number(row?.n ?? 0) >= MAX_SECTION_EXAMS) {
+            return c.json(capError('exams'), 409);
+        }
+    }
     const course = await presetCourse(c, exam.courseCode);
     await c.env.gpa_db
         .prepare(
@@ -752,6 +910,19 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
     const exam = parseExamBody(body);
     if (!exam) return c.json({ error: 'Course, date and valid start/end times are required.' }, 400);
     if (!(await authorize(c, exam.target))) return c.json({ error: 'Forbidden' }, 403);
+    // Moving an exam to another section: the client names where it
+    // currently lives (originalProgram/Semester/Section); without
+    // them the edit is in place. Both ends need CR rights, and the
+    // row's program/semester/section actually move — the old code
+    // looked the row up in the destination section and never
+    // updated those columns, so a move 404'd or hit the wrong exam.
+    const originalTarget = parseTarget({
+        program: body?.originalProgram ?? exam.target.program,
+        semester: body?.originalSemester ?? exam.target.semester,
+        section: body?.originalSection ?? exam.target.section,
+    });
+    if (!originalTarget) return c.json({ error: 'Choose a valid program, semester, and section.' }, 400);
+    if (!(await authorize(c, originalTarget))) return c.json({ error: 'Forbidden' }, 403);
     const term = await activeExamTerm(c);
     if (!term) return c.json({ error: 'No active exam term.' }, 409);
     const originalCode = norm(body?.originalCourseCode)?.toUpperCase() ?? exam.courseCode;
@@ -760,14 +931,18 @@ crRoutes.put('/api/studenthub/cr/exams', async (c) => {
     try {
         const result = await c.env.gpa_db
             .prepare(
-                `UPDATE exam_slots SET course_code = ?, course_title = ?, teacher = ?,
+                `UPDATE exam_slots SET program = ?, semester_no = ?, section_short = ?,
+                   course_code = ?, course_title = ?, teacher = ?,
                    date = ?, start_time = ?, end_time = ?, rooms_json = ?
-                 WHERE term = ? AND section_short = ? AND course_code = ? AND date = ?`,
+                 WHERE term = ? AND UPPER(program) = ? AND semester_no = ?
+                   AND section_short = ? AND course_code = ? AND date = ?`,
             )
             .bind(
+                exam.target.program, exam.target.semester, sectionShort(exam.target),
                 exam.courseCode, course?.name ?? exam.courseTitle ?? exam.courseCode,
                 exam.teacher, exam.date, exam.start, exam.end, JSON.stringify(exam.rooms),
-                term, sectionShort(exam.target), originalCode, originalDate,
+                term, originalTarget.program, originalTarget.semester,
+                sectionShort(originalTarget), originalCode, originalDate,
             )
             .run();
         if (!result.meta.changes) return c.json({ error: 'Not found' }, 404);
@@ -819,7 +994,7 @@ function parseMakeupBody(body: any) {
     const start = body?.start ?? body?.start_time ?? body?.startTime;
     const end = body?.end ?? body?.end_time ?? body?.endTime;
     if (!target || !courseCode || !/^[A-Z0-9_-]+$/.test(courseCode)) return null;
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T12:00:00Z`))) return null;
+    if (!isValidDateString(date)) return null;
     if (!validTime(start) || !validTime(end) || end <= start) return null;
     return {
         target,
@@ -917,6 +1092,9 @@ crRoutes.post('/api/studenthub/cr/makeup', async (c) => {
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
     await ensureCrTables(c.env.gpa_db);
+    if (await sectionRowCount(c, 'makeup_classes', makeup.target) >= MAX_SECTION_MAKEUP) {
+        return c.json(capError('makeup classes'), 409);
+    }
     const id = crypto.randomUUID();
     await c.env.gpa_db
         .prepare(
@@ -1117,6 +1295,9 @@ crRoutes.post('/api/studenthub/cr/class-exceptions/bulk', async (c) => {
         && (row.end_date ?? null) === fields.endDate
         && (Number(row.permanent ?? 0) === 1) === fields.permanent);
     const fresh = slots.filter((slot) => !isDuplicate(slot));
+    if (existing.length + fresh.length > MAX_SECTION_EXCEPTIONS) {
+        return c.json(capError('class changes'), 409);
+    }
     const groupId = crypto.randomUUID();
     const now = new Date().toISOString();
     if (fresh.length) {
@@ -1147,23 +1328,45 @@ crRoutes.delete('/api/studenthub/cr/class-exceptions/bulk/:groupId', async (c) =
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     const groupId = c.req.param('groupId');
     await ensureCrTables(c.env.gpa_db);
-    const row = await c.env.gpa_db
-        .prepare('SELECT * FROM class_exceptions WHERE group_id = ? LIMIT 1')
+    const rows = await c.env.gpa_db
+        .prepare('SELECT * FROM class_exceptions WHERE group_id = ?')
         .bind(groupId)
-        .first()
-        .catch(() => null);
-    if (!row) return c.json({ error: 'Not found' }, 404);
-    const target = {
-        program: String(row.program).toUpperCase(),
-        semester: Number(row.semester),
-        section: row.section ?? null,
-    } as Target;
-    if (!(await authorize(c, target))) return c.json({ error: 'Forbidden' }, 403);
-    const result = await c.env.gpa_db
-        .prepare('DELETE FROM class_exceptions WHERE group_id = ?')
-        .bind(groupId)
-        .run();
-    return c.json({ ok: true, deleted: Number(result?.meta?.changes ?? 0) });
+        .all()
+        .catch(() => ({ results: [] as any[] }));
+    if (!rows.results.length) return c.json({ error: 'Not found' }, 404);
+    // Delete only rows in sections this CR manages: a row moved
+    // to another section keeps its group_id, and deleting the
+    // group must not take that section's change with it — but it
+    // also must not block deleting the CR's own rows.
+    const targets = new Map<string, Target>();
+    for (const row of rows.results as any[]) {
+        const target = {
+            program: String(row.program).toUpperCase(),
+            semester: Number(row.semester),
+            section: row.section ?? null,
+        } as Target;
+        targets.set(`${target.program}|${target.semester}|${canonSection(target.section, target.semester)}`, target);
+    }
+    const mine = new Set<string>();
+    for (const [key, target] of targets) {
+        if (await authorize(c, target)) mine.add(key);
+    }
+    if (!mine.size) return c.json({ error: 'Forbidden' }, 403);
+    const ids = (rows.results as any[])
+        .filter((row) => mine.has(
+            `${String(row.program).toUpperCase()}|${Number(row.semester)}|${canonSection(row.section ?? null, Number(row.semester))}`,
+        ))
+        .map((row) => String(row.id));
+    let deleted = 0;
+    for (let i = 0; i < ids.length; i += 400) {
+        const chunk = ids.slice(i, i + 400);
+        const result = await c.env.gpa_db
+            .prepare(`DELETE FROM class_exceptions WHERE id IN (${chunk.map(() => '?').join(',')})`)
+            .bind(...chunk)
+            .run();
+        deleted += Number(result?.meta?.changes ?? 0);
+    }
+    return c.json({ ok: true, deleted });
 });
 
 crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {
@@ -1173,6 +1376,9 @@ crRoutes.post('/api/studenthub/cr/class-exceptions', async (c) => {
     if (!exception) return c.json({ error: 'Pick a class, a change type and valid dates.' }, 400);
     if (!(await authorize(c, exception.target))) return c.json({ error: 'Forbidden' }, 403);
     await ensureCrTables(c.env.gpa_db);
+    if (await sectionRowCount(c, 'class_exceptions', exception.target) >= MAX_SECTION_EXCEPTIONS) {
+        return c.json(capError('class changes'), 409);
+    }
     const id = crypto.randomUUID();
     await c.env.gpa_db
         .prepare(

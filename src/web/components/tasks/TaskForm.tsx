@@ -68,6 +68,27 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
     setOpenPanel('date');
   };
 
+  const cancelTime = () => {
+    if (timeBefore !== null) setDraft({ ...draft, time: timeBefore });
+    setTimeSet(timeSetBefore);
+    setOpenPanel('date');
+  };
+
+  // Escape dismisses the open panel exactly like its backdrop:
+  // tag closes, date/time cancel back to their before-values.
+  useEffect(() => {
+    if (!openPanel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (openPanel === 'tag') setOpenPanel(null);
+      else if (openPanel === 'date') cancelDatePanel();
+      else cancelTime();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const cancelDatePanel = () => {
     if (dateBefore !== null) {
       setDraft({ ...draft, date: dateBefore, time: timeBefore ?? draft.time });
@@ -161,7 +182,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
 
         {openPanel === 'tag' && (
           <>
-            <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
+            <div className="app-popup-backdrop fixed inset-0 z-[65]" onMouseDown={() => setOpenPanel(null)} />
             <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-72 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
               {tagGroups.map((g) => (
                 <div key={g.name} className="mb-2 last:mb-0">
@@ -201,6 +222,9 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="mt-2 flex justify-end">
+                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
               </div>
             </div>
           </>
@@ -286,8 +310,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 </button>
               )}
               <span className="flex items-center gap-5">
-                <button type="button" onClick={cancelDatePanel} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                <button type="button" onClick={() => setOpenPanel(null)} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Done</button>
+                <button type="button" onClick={cancelDatePanel} className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>Cancel</button>
+                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
               </span>
             </div>
           </div>
@@ -318,11 +342,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
             setTime(h12, Math.round(deg / 6) % 60, ampm);
           }
         };
-        const cancelTime = () => {
-          if (timeBefore !== null) setDraft({ ...draft, time: timeBefore });
-          setTimeSet(timeSetBefore);
-          setOpenPanel('date');
-        };
         return (
           <>
             <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={cancelTime} />
@@ -342,7 +361,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 )}
                 <div className="flex flex-col overflow-hidden rounded-2xl bg-[#eef0ec]">
                   {(['AM', 'PM'] as const).map((ap) => (
-                    <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#e44332] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>
+                    <button key={ap} type="button" onClick={() => setTime(h12, minute, ap)} className={`flex-1 px-3 text-sm font-bold ${ampm === ap ? 'bg-[#16336d] text-white' : 'text-[#475467]'}`} style={{ minHeight: 0 }}>{ap}</button>
                   ))}
                 </div>
               </div>
@@ -356,7 +375,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 {timeMode === 'dial' && (
                   <>
                     <div className="absolute inset-0 rounded-full bg-[#eef0ec]" />
-                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#e44332] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
+                    <div className="pointer-events-none absolute left-1/2 top-1/2 h-[38%] w-0.5 origin-top bg-[#16336d] transition-transform duration-75 ease-linear" style={{ transform: `translateX(-50%) rotate(${dialAngle * 180 / Math.PI - 90}deg)` }} />
                     {vals.map((v, i) => {
                       const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
                       const x = 50 + 38 * Math.cos(a), y = 50 + 38 * Math.sin(a);
@@ -371,8 +390,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                         </span>
                       );
                     })}
-                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#e44332] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }} />
-                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#e44332]" />
+                    <div className="pointer-events-none absolute flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-[#16336d] text-base font-bold text-white transition-all duration-75 ease-linear" style={{ left: `${knobX}%`, top: `${knobY}%`, zIndex: 1 }} />
+                    <div className="absolute left-1/2 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#16336d]" />
                   </>
                 )}
               </div>
@@ -389,8 +408,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                     : <Icon name="clock-outline" className="h-6 w-6" strokeWidth={2} />}
                 </button>
                 <div className="flex items-center gap-5">
-                  <button type="button" onClick={cancelTime} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
-                  <button type="button" onClick={() => { setTimeSet(true); setOpenPanel('date'); }} className="text-sm font-bold text-green-600" style={{ minHeight: 0 }}>Ok</button>
+                  <button type="button" onClick={cancelTime} className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>Cancel</button>
+                  <button type="button" onClick={() => { setTimeSet(true); setOpenPanel('date'); }} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Ok</button>
                 </div>
               </div>
             </div>

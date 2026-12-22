@@ -1,3 +1,5 @@
+import { pktToday } from './studyPlan.ts';
+
 // Attendance calculator logic (Jim, 19 Dec 2026). Pure: the page
 // stores only attended/missed inputs + required percent; every
 // percentage / can-miss / must-attend value is calculated fresh.
@@ -85,12 +87,18 @@ export function attendanceWithRemaining(
   if (minPercent !== null && minPercent >= targetPercent) {
     return { status: 'secured', canMiss: remaining, mustAttend: 0, maxPercent, minPercent };
   }
-  const base = attendanceResult(attended, missed, targetPercent);
-  if (base.status === 'must-attend') {
-    return { status: 'must-attend', canMiss: 0, mustAttend: base.mustAttend, maxPercent, minPercent };
-  }
-  const canMiss = Math.min(remaining, base.canMiss ?? 0);
-  return { status: canMiss > 0 ? 'can-miss' : 'exact', canMiss, mustAttend: 0, maxPercent, minPercent };
+  if (total === 0) return { status: 'exact', canMiss: 0, mustAttend: 0, maxPercent, minPercent };
+  // Exact end state: every remaining session will be held, so the
+  // student must attend enough of them for the final total to meet
+  // target. (0 attended / 0 held, 85%, 10 left -> attend 9, miss 1;
+  // the old current-percent formula said exact 0/0 there.)
+  const mustAttend = Math.max(0, Math.ceil((targetPercent / 100) * total - attended - 1e-9));
+  const canMiss = remaining - mustAttend;
+  const percent = held > 0 ? (attended / held) * 100 : null;
+  const status = mustAttend === 0 ? 'secured'
+    : percent === null || percent < targetPercent ? 'must-attend'
+    : canMiss > 0 ? 'can-miss' : 'exact';
+  return { status, canMiss, mustAttend, maxPercent, minPercent };
 }
 
 export interface AttendanceCourseLike {
@@ -175,7 +183,7 @@ export function attendanceCards(
   slots: AttendanceSlotLike[],
   droppedCodes: Iterable<string> = [],
   exceptions: AttendanceExceptionLike[] = [],
-  today: string = new Date().toISOString().slice(0, 10),
+  today: string = pktToday(),
   makeupClasses: AttendanceMakeupLike[] = [],
 ): AttendanceCard[] {
   const dropped = new Set([...droppedCodes].map((code) => code.toUpperCase()));

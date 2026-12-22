@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
-import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
+import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 import { canonSection } from '../../shared/crSections.ts';
 import { ensureCrTables } from '../cr.ts';
 
@@ -456,11 +456,16 @@ async function loadLegacyOptions(db: D1Database): Promise<RoutineOption[]> {
             const catalogue = CUI_BCS_COURSES.find(
                 (course) => course.code.toUpperCase() === courseCode,
             );
-            const info = preset
+            const rawInfo = preset
                 ?? courseInfo.get(`${program}:${slot.semester}:${courseCode}`)
                 ?? (catalogue
                     ? { name: catalogue.name, credits: catalogue.credits, aliases: catalogue.aliases ?? [] }
                     : undefined);
+            // A template row can shadow the catalogue with junk
+            // (name = code, 0 credits); repair those two fields.
+            const info = rawInfo
+                ? { ...rawInfo, ...repairCatalogueCourse({ code: courseCode, name: rawInfo.name, credits: rawInfo.credits }) }
+                : undefined;
             option = {
                 id,
                 term: LEGACY_TERM,
@@ -569,6 +574,9 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
         ? await getSectionChoices(c.env.gpa_db, term, requestedProgram, requestedSemester)
         : [];
 
+    // Public catalogue data, identical for every student (unlike
+    // /schedule below, which merges personal overrides).
+    c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
     return c.json({
         programs: availablePrograms,
         semesters,

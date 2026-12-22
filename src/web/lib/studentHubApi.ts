@@ -11,13 +11,17 @@ import type {
 } from '@/types/studentHub';
 import { isStudentHubTab } from '@/types/studentHub';
 import type { CrSection } from '@shared/crSections';
-import { validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
+import { preferencePatchBody, validateAttendance, validatePreferences, validateTargetGpa, type AttendancePreference, type TargetGpaPreference, type UserPreferences } from '@shared/preferences';
 import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
 export type { GridFeature } from '@shared/gridMenu';
 export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
-import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
-export type { TaskQueueOp } from '@shared/offlineQueue';
+import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type ReplayResult, type TaskQueueOp } from '@shared/offlineQueue';
+import { acquireReplayLease, assertActiveAccountOwner, getActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch } from './activeAccount';
+import { ownerScopedKey, partitionByOwner } from '@shared/accountScope';
+import { apiErrorMessage, isFailureBody, preferenceVersionOf, serverCodeOf, serverErrorOf } from '@shared/apiErrors';
+export type { TaskQueueOp, ReplayResult } from '@shared/offlineQueue';
+export { nextTempId } from '@shared/offlineQueue';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
@@ -36,13 +40,16 @@ export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
 export function loadLastStudentHubTab(): StudentHubTab | null {
   try {
     const raw = sessionStorage.getItem(LAST_TAB_STORAGE_KEY);
-    return isStudentHubTab(raw) && raw !== 'Gpa' ? raw : null;
+    // You/Gpa/Target/Attendance are never restored as the last
+    // tab: a plain "/" must land on Home, not leak Profile.
+    return isStudentHubTab(raw) && raw !== 'Gpa' && raw !== 'Target' && raw !== 'Attendance' && raw !== 'You' ? raw : null;
   } catch {
     return null;
   }
 }
 
 export function saveLastStudentHubTab(tab: StudentHubTab): void {
+  if (tab === 'You' || tab === 'Gpa' || tab === 'Target' || tab === 'Attendance') return; // keep the previous restorable tab
   try {
     sessionStorage.setItem(LAST_TAB_STORAGE_KEY, tab);
   } catch {
@@ -50,28 +57,86 @@ export function saveLastStudentHubTab(tab: StudentHubTab): void {
   }
 }
 
+// Latest server preferences + version this device has seen, per
+// owner. Concurrent writers (theme vs attendance vs target…) merge
+// over this instead of overwriting each other's keys; the version
+// is only sent back when the backend provided one.
+const lastKnownPreferences = new Map<string, { prefs: UserPreferences; version?: string | number }>();
+
+function rememberPreferences(ownerId: string | undefined, body: unknown, prefs: UserPreferences): void {
+  const owner = ownerId ?? getActiveAccountOwner();
+  if (!owner) return;
+  lastKnownPreferences.set(owner, { prefs, version: preferenceVersionOf(body) });
+}
+
 /** Account customization, or null when never saved. */
-export async function fetchPreferences(): Promise<UserPreferences | null> {
+export async function fetchPreferences(ownerId?: string): Promise<UserPreferences | null> {
+  // Owner-bound: a fetch started for account A must not deliver A's
+  // preferences into account B's UI after a shared-phone switch.
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const response = await fetch('/api/user/preferences', { credentials: 'include' });
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to load preferences');
   if (result.preferences === null || result.preferences === undefined) return null;
   const prefs = validatePreferences(result.preferences);
   if (!prefs) throw new Error('The preference response is invalid.');
+  rememberPreferences(ownerId, result, prefs);
   return prefs;
 }
 
-/** Merge a patch (theme/mode/…) into account customization. */
-export async function updatePreferences(patch: UserPreferences): Promise<UserPreferences> {
-  const response = await fetch('/api/user/preferences', {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ preferences: patch }),
+let preferenceWriteChain: Promise<unknown> = Promise.resolve();
+
+/** Merge a patch (theme/mode/…) into account customization.
+ *  Serialized with other preference writes on this device, merged
+ *  over the latest known server prefs, and retried once on a 409
+ *  version conflict with the server's newest prefs underneath the
+ *  patch — so a concurrent write never silently loses a key. Works
+ *  unchanged against a backend with no version/409 (plain success). */
+export function updatePreferences(patch: UserPreferences, ownerId?: string): Promise<UserPreferences> {
+  const request = preferenceWriteChain.then(async (): Promise<UserPreferences> => {
+    const owner = ownerId ?? getActiveAccountOwner() ?? undefined;
+    const send = async (version: string | number | undefined) => {
+      if (ownerId) assertActiveAccountOwner(ownerId);
+      const response = await fetch('/api/user/preferences', {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        // Patch + base version only, never a stale full copy of
+        // every key (that overwrote newer keys from other devices).
+        body: JSON.stringify(preferencePatchBody(patch, version)),
+      });
+      const body = await response.json().catch(() => null) as
+        { preferences?: unknown; error?: unknown } | null;
+      return { response, body };
+    };
+    const known = owner ? lastKnownPreferences.get(owner) : undefined;
+    let { response, body } = await send(known?.version);
+    if (response.status === 409) {
+      // Someone else saved first. Merge on conflict instead of
+      // overwriting: re-send only our patch against the newest
+      // server version (from the 409 body, else a fresh GET) so
+      // their keys survive underneath ours. Retry exactly once.
+      let version = preferenceVersionOf(body);
+      if (!validatePreferences(body?.preferences)) {
+        await fetchPreferences(ownerId).catch(() => null);
+        version = owner ? lastKnownPreferences.get(owner)?.version : undefined;
+      }
+      ({ response, body } = await send(version));
+    }
+    if (!response.ok || isFailureBody(body)) {
+      const error = new Error(apiErrorMessage(
+        response.status, serverErrorOf(body), 'Unable to save preferences',
+      )) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+    const saved = validatePreferences(body?.preferences);
+    if (!saved) throw new Error('The preference response is invalid.');
+    rememberPreferences(ownerId, body, saved);
+    return saved;
   });
-  const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to save preferences');
-  const saved = validatePreferences(result.preferences);
-  if (!saved) throw new Error('The preference response is invalid.');
-  return saved;
+  preferenceWriteChain = request.catch(() => undefined);
+  return request;
 }
 
 
@@ -79,13 +144,21 @@ export async function updatePreferences(patch: UserPreferences): Promise<UserPre
 // Same pattern as theme: local renders instantly (guest stays
 // local-only), account copy in user_preferences wins on sign-in,
 // per-user pending flag retries an offline change on reconnect.
-export function loadOnboardingSeen(): boolean {
-  try { return localStorage.getItem(ONBOARDING_SEEN_KEY) === '1'; } catch { return true; }
+export function loadOnboardingSeen(ownerId?: string | null): boolean {
+  try {
+    return localStorage.getItem(
+      ownerScopedKey(ONBOARDING_SEEN_KEY, ownerId === undefined ? getActiveAccountOwner() : ownerId),
+    ) === '1';
+  } catch { return true; }
 }
 export function saveOnboardingSeen(seen: boolean, ownerId?: string | null): void {
   try {
-    if (seen) localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
-    else localStorage.removeItem(ONBOARDING_SEEN_KEY);
+    const key = ownerScopedKey(
+      ONBOARDING_SEEN_KEY,
+      ownerId === undefined ? getActiveAccountOwner() : ownerId,
+    );
+    if (seen) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
     if (ownerId !== undefined) {
       if (ownerId) localStorage.setItem(ONBOARDING_OWNER_KEY, ownerId);
       else localStorage.removeItem(ONBOARDING_OWNER_KEY);
@@ -136,7 +209,11 @@ export function syncPreferenceKey(
 ): Promise<void> {
   setPendingPreferenceSync(ownerId, key, true);
   const request = preferenceSyncChain.then(async () => {
-    await updatePreferences(patch);
+    // Recheck at send time, not queue time: account A may have
+    // signed out and B signed in while this push waited its turn.
+    // The pending flag stays set, so A retries on their next sign-in.
+    assertActiveAccountOwner(ownerId);
+    await updatePreferences(patch, ownerId);
     if (isCurrent()) setPendingPreferenceSync(ownerId, key, false);
   });
   preferenceSyncChain = request.catch(() => undefined);
@@ -145,7 +222,7 @@ export function syncPreferenceKey(
 
 export function syncOnboardingSeen(ownerId: string, seen: boolean): Promise<void> {
   return syncPreferenceKey(ownerId, 'onboardingSeen', { onboardingSeen: seen },
-    () => loadOnboardingSeen() === seen && loadOnboardingOwner() === ownerId);
+    () => loadOnboardingSeen(ownerId) === seen && loadOnboardingOwner() === ownerId);
 }
 
 const GRID_FAVOURITES_KEY = 'studenthub_grid_favourites_v1';
@@ -204,13 +281,15 @@ async function parseJsonResponse<T>(response: Response, fallbackMessage: string)
     }
   }
 
-  if (!response.ok) {
-    const serverError =
-      typeof parsed === 'object' && parsed !== null && 'error' in parsed
-        ? String((parsed as { error: unknown }).error)
-        : '';
-    const error = new Error(serverError || `${fallbackMessage} (HTTP ${response.status})`) as Error & { status?: number };
+  // Non-2xx, or a 2xx body saying ok:false (partial mirror/upload
+  // failure): both are failures. Callers keep the form open and
+  // show this retryable error — never a false success.
+  if (!response.ok || isFailureBody(parsed)) {
+    const error = new Error(apiErrorMessage(
+      response.status, serverErrorOf(parsed), fallbackMessage,
+    )) as Error & { status?: number; code?: string };
     error.status = response.status;
+    error.code = serverCodeOf(parsed);
     throw error;
   }
 
@@ -596,6 +675,7 @@ export async function fetchStudentHubAvailability(
   program?: string,
   semester?: number,
 ): Promise<StudentHubAvailability> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams();
   if (program) query.set('program', program);
   if (semester) query.set('semester', String(semester));
@@ -620,7 +700,7 @@ export async function fetchStudentHubAvailability(
       semesters: result.semesters ?? [],
       sectionChoices: normalizeSectionChoices(result.sectionChoices),
     };
-    writeCache(availabilityCacheKey(program, semester), availability);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(availabilityCacheKey(program, semester), availability);
     return availability;
   } catch (error) {
     const cached = loadCachedAvailability(program, semester);
@@ -823,6 +903,7 @@ export async function fetchStudentHubExams(
   semester: number,
   section: string | null,
 ): Promise<StudentHubExam[]> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
   try {
@@ -835,7 +916,7 @@ export async function fetchStudentHubExams(
       response,
       'Unable to load exam datesheet',
     );
-    writeCache(examsCacheKey(program, semester, section), result.exams ?? []);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(examsCacheKey(program, semester, section), result.exams ?? []);
     return result.exams ?? [];
   } catch (error) {
     // Exact-section cache only: another section's datesheet offline
@@ -873,6 +954,7 @@ export function loadCachedPapers(codes: string[]): StudentHubPapersData | null {
 }
 
 export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHubPapersData> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams({ codes: codes.join(',') });
   try {
     let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
@@ -885,7 +967,7 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHub
       allCourses?: StudentHubPaperCourse[];
     }>(response, 'Unable to load past papers');
     const data = { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
-    writeCache(papersCacheKey(codes), data);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(papersCacheKey(codes), data);
     return data;
   } catch (error) {
     const cached = loadCachedPapers(codes);
@@ -898,6 +980,8 @@ export type StudentHubTask = {
   id: number; scope: 'section' | 'personal'; kind?: string; program: string | null; semester: number | null;
   section: string | null; title: string; tag: string; tagColor: string;
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
+  // CR deadline whose slot lookup matched no class slot (backend flag; absent = fine).
+  slotWarning?: boolean | string; slot_warning?: boolean | string;
   place: string | null; createdBy: string; done: boolean; doneAt?: string | null;
 };
 export type StudentHubTaskTag = { id: number; scope: string; program?: string | null; semester?: number | null; section?: string | null; title: string; color: string; baseTitle?: string | null; deleted?: number };
@@ -927,6 +1011,22 @@ export function loadCachedTasks(
   };
 }
 
+// Persist the tasks exactly as rendered (optimistic mutations
+// included), so a reload straight after a delete/create/edit shows
+// that state from cache instead of the pre-mutation snapshot until
+// the fresh fetch lands. Owner-bound like the fetch cache write.
+export function saveCachedTasks(
+  program: string,
+  semester: number,
+  section: string | null,
+  cacheId: string,
+  data: StudentHubTasksData,
+): void {
+  if (!cacheId || isActiveAccountOwner(cacheId)) {
+    writeCache(tasksCacheKey(program, semester, section, cacheId), data);
+  }
+}
+
 export async function fetchStudentHubTasks(program: string, semester: number, section: string | null, cacheId = '', slotIds: string[] = []): Promise<StudentHubTasksData> {
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
@@ -935,7 +1035,9 @@ export async function fetchStudentHubTasks(program: string, semester: number, se
     const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });
     const data = await parseJsonResponse<StudentHubTasksData>(response, 'Unable to load tasks');
     const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin), isOwner: Boolean(data.isOwner), crSections: data.crSections ?? [] };
-    writeCache(tasksCacheKey(program, semester, section, cacheId), normalized);
+    if (!cacheId || isActiveAccountOwner(cacheId)) {
+      writeCache(tasksCacheKey(program, semester, section, cacheId), normalized);
+    }
     return normalized;
   } catch (error) {
     const cached = loadCachedTasks(program, semester, section, cacheId);
@@ -943,15 +1045,25 @@ export async function fetchStudentHubTasks(program: string, semester: number, se
     throw error;
   }
 }
-async function taskRequest(path: string, init: RequestInit) {
-  const response = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...init });
+async function taskRequest(path: string, init: RequestInit, ownerId?: string) {
+  const response = await fetch(path, {
+    credentials: 'include',
+    // Queue replay names its owner: if the session switched accounts
+    // mid-replay the server rejects 409 owner_mismatch instead of
+    // applying this account's queued work under the other account.
+    headers: {
+      'Content-Type': 'application/json',
+      ...(ownerId ? { 'X-StudentHub-Owner-Id': ownerId } : {}),
+    },
+    ...init,
+  });
   return parseJsonResponse<Record<string, unknown>>(response, 'Unable to save task');
 }
-export const createStudentHubTask = (body: Record<string, unknown>) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) });
-export const updateStudentHubTask = (id: number, body: Record<string, unknown>) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) });
-export const deleteStudentHubTask = (id: number) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' });
-export const toggleStudentHubTaskDone = (id: number, done?: boolean) =>
-  taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: JSON.stringify(done === undefined ? {} : { done }) });
+export const createStudentHubTask = (body: Record<string, unknown>, ownerId?: string) => taskRequest('/api/studenthub/tasks', { method: 'POST', body: JSON.stringify(body) }, ownerId);
+export const updateStudentHubTask = (id: number, body: Record<string, unknown>, ownerId?: string) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'PUT', body: JSON.stringify(body) }, ownerId);
+export const deleteStudentHubTask = (id: number, ownerId?: string) => taskRequest(`/api/studenthub/tasks/${id}`, { method: 'DELETE' }, ownerId);
+export const toggleStudentHubTaskDone = (id: number, done?: boolean, ownerId?: string) =>
+  taskRequest(`/api/studenthub/tasks/${id}/done`, { method: 'POST', body: JSON.stringify(done === undefined ? {} : { done }) }, ownerId);
 
 // --- Offline task queue -------------------------------------------------
 // Mutations made with no internet wait here (per user) and replay on
@@ -968,41 +1080,94 @@ export function loadTaskQueue(userId: string): TaskQueueOp[] {
 }
 
 export function enqueueTaskMutation(userId: string, op: TaskQueueOp): void {
-  writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), op));
+  // Bind the entry to its owner: even if it is ever read from the
+  // wrong queue, replay holds it for this account instead of
+  // sending it under whoever is signed in then.
+  writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), { ...op, ownerId: userId }));
 }
 
-let replayInFlight: Promise<number> | null = null;
+/** Move entries stamped for another account back to that owner's
+ *  quarantined queue; they are held there, never sent or dropped. */
+function holdForeignTaskOps(userId: string): void {
+  const { mine, foreign } = partitionByOwner(loadTaskQueue(userId), userId);
+  if (!foreign.length) return;
+  writeCache(taskQueueKey(userId), mine);
+  for (const op of foreign) {
+    writeCache(taskQueueKey(op.ownerId!), enqueueTaskOp(loadTaskQueue(op.ownerId!), op));
+  }
+}
 
-// Replays queued ops in order. Returns how many were applied.
-// Stops at the first retryable failure — network, 5xx, and 401/408/
-// 429 exactly like the GPA queue — with that op and the rest still
-// queued, so offline edits survive a session expiring and replay
-// after re-login. Only a genuine rejection (other 4xx — validation,
-// permission gone, task deleted) drops its op, so it cannot block
-// the queue forever.
-export function replayTaskQueue(userId: string): Promise<number> {
-  if (replayInFlight) return replayInFlight;
-  replayInFlight = (async () => {
-    const { applied } = await replayTaskOps(
-      loadTaskQueue(userId),
-      async (op) => {
-        if (op.kind === 'create') {
-          const res = await createStudentHubTask(op.body) as { task?: StudentHubTask };
-          if (op.done && res.task) await toggleStudentHubTaskDone(res.task.id, true);
-        } else if (op.kind === 'update') {
-          await updateStudentHubTask(op.id, op.body);
-        } else if (op.kind === 'delete') {
-          await deleteStudentHubTask(op.id);
-        } else {
-          await toggleStudentHubTaskDone(op.id, op.done);
-        }
-      },
-      (error) => isNetworkError(error) || isRetryableReplayStatus((error as { status?: number })?.status),
-      (remaining) => writeCache(taskQueueKey(userId), remaining),
-    );
-    return applied;
-  })().finally(() => { replayInFlight = null; });
-  return replayInFlight;
+const replayInFlightByOwner = new Map<string, Promise<ReplayResult>>();
+
+export function newClientOpId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+// Replays queued ops in order for ONE owner. Returns applied/dropped
+// counts and the temp->real ID map. Stops at the first retryable
+// failure — network, 5xx, and 401/408/429 exactly like the GPA queue
+// — with that op and the rest still queued, so offline edits survive
+// a session expiring and replay after re-login. Only a genuine
+// rejection (other 4xx) drops its op. If the account switches
+// mid-replay, replay stops before the next op: the rest stays in the
+// owner's quarantined queue and never runs under the next account.
+export function replayTaskQueue(userId: string): Promise<ReplayResult> {
+  const existing = replayInFlightByOwner.get(userId);
+  if (existing) return existing;
+  const run = (async (): Promise<ReplayResult> => {
+    if (!isActiveAccountOwner(userId)) {
+      return { applied: 0, remaining: loadTaskQueue(userId), dropped: [], idMap: {} };
+    }
+    holdForeignTaskOps(userId);
+    const lease = acquireReplayLease('tasks', userId);
+    if (!lease) {
+      // Another tab is replaying this queue and re-reads it each
+      // round, so ops queued here are picked up there.
+      return { applied: 0, remaining: loadTaskQueue(userId), dropped: [], idMap: {} };
+    }
+    try {
+      return await replayTaskOps({
+        load: () => loadTaskQueue(userId),
+        save: (queue) => writeCache(taskQueueKey(userId), queue),
+        shouldContinue: () => isActiveAccountOwner(userId) && lease.renew(),
+        isRetryable: (error) => isOwnerMismatch(error)
+          || isNetworkError(error)
+          || isRetryableReplayStatus((error as { status?: number })?.status),
+        apply: async (op) => {
+          assertActiveAccountOwner(userId);
+          if (op.kind === 'create') {
+            // The queued clientOpId is the idempotency key: if the
+            // first POST landed but its response was lost, the
+            // replayed POST must return the same task, not create a
+            // duplicate. On the wire the backend names it clientId
+            // (8-128 chars of [A-Za-z0-9._:-]; newClientOpId's UUID
+            // and fallback both fit).
+            const body = op.clientOpId ? { ...op.body, clientId: op.clientOpId } : op.body;
+            const res = await createStudentHubTask(body, userId) as { task?: StudentHubTask };
+            // Server task reconciles edits/done folded in after a
+            // lost first response (idempotent replay returns the
+            // original task, not the edited body).
+            return {
+              realId: res.task?.id,
+              serverTask: res.task as unknown as Record<string, unknown> | undefined,
+            };
+          }
+          if (op.kind === 'update') await updateStudentHubTask(op.id, op.body, userId);
+          else if (op.kind === 'delete') await deleteStudentHubTask(op.id, userId);
+          else await toggleStudentHubTaskDone(op.id, op.done, userId);
+          return undefined;
+        },
+      });
+    } finally {
+      lease.release();
+    }
+  })().finally(() => { replayInFlightByOwner.delete(userId); });
+  replayInFlightByOwner.set(userId, run);
+  return run;
 }
 // CR Section deadlines page list (past included). No cache: CR
 // management is an online action; students read deadlines from the
@@ -1038,21 +1203,30 @@ async function crRequest<T>(path: string, init: RequestInit, fallback: string): 
   return parseJsonResponse<T>(response, fallback);
 }
 
-export async function fetchCrStatus(): Promise<CrStatus> {
+export async function fetchCrStatus(ownerId?: string): Promise<CrStatus> {
+  const owner = ownerId ?? getActiveAccountOwner();
+  if (!owner) throw new Error('Sign in to load CR status.');
+  assertActiveAccountOwner(owner);
+  // Owner-scoped cache: CR/owner state of account A must never render
+  // under account B or a guest on a shared phone.
+  const cacheKey = ownerScopedKey('studenthub_cr_status_v1', owner);
   try {
     const data = await crRequest<Partial<CrStatus>>('/api/studenthub/cr/status', {}, 'Unable to load CR status');
+    assertActiveAccountOwner(owner);
     const status = {
       crSections: data.crSections ?? [],
       isOwner: Boolean(data.isOwner),
       application: data.application ?? null,
     };
-    writeCache('studenthub_cr_status_v1', status);
+    writeCache(cacheKey, status);
     return status;
   } catch (error) {
-    // Offline: last known CR/owner state keeps the profile card and
-    // edit entries visible; server still enforces on every write.
-    const cached = readCache<CrStatus>('studenthub_cr_status_v1');
-    if (cached && Array.isArray(cached.crSections)) return cached;
+    if (isOwnerMismatch(error)) throw error;
+    // Offline: this owner's last known CR/owner state keeps the
+    // profile card and edit entries visible; server still enforces
+    // on every write.
+    const cached = readCache<CrStatus>(cacheKey);
+    if (cached && Array.isArray(cached.crSections) && isActiveAccountOwner(owner)) return cached;
     throw error;
   }
 }
@@ -1131,6 +1305,9 @@ export interface CrExamInput {
   courseCode: string; date: string; start: string; end: string;
   rooms: string[]; teacher: string;
   originalCourseCode?: string; originalDate?: string;
+  // Move destination is program/semester/section above; these name
+  // where the exam currently lives (CR rights needed on both ends).
+  originalProgram?: string; originalSemester?: number; originalSection?: string;
 }
 export const createCrExam = (input: CrExamInput) =>
   crRequest<{ ok: boolean }>('/api/studenthub/cr/exams', { method: 'POST', body: JSON.stringify(input) }, 'Unable to add exam');

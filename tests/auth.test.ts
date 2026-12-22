@@ -22,8 +22,9 @@ function fakeDb() {
   const state = {
     users: [] as any[],
     sessions: [] as any[],
-    otps: [] as any[], // { email, otp_hash, expires_at, attempts }
+    otps: [] as any[], // { email, otp_hash, expires_at, attempts, purpose, user_id }
     loginAttempts: new Map<string, { failures: number; window_start: number }>(),
+    otpSendLimits: new Map<string, { sends: number; window_start: number }>(),
     papers: [{ id: 7, course_code: 'CSC241', term: 'FA25', type: 'Final', title: 'OOP', size_bytes: 10, file_key: 'k7' }] as any[],
     savedPapers: [] as any[],
   };
@@ -48,6 +49,16 @@ function fakeDb() {
         if (sql.includes('FROM login_attempts')) {
           const row = state.loginAttempts.get(args[0]);
           return row ? { ...row } : null;
+        }
+        if (sql.startsWith('UPDATE otp_codes SET attempts') && sql.includes('RETURNING')) {
+          // Atomic attempt claim: increment only while email +
+          // purpose + bound user match, unexpired, attempts left.
+          const row = state.otps.find((o) => o.email === args[0] && o.purpose === args[1]
+            && (args[2] === null ? o.user_id === null : o.user_id === args[3])
+            && o.expires_at > args[4] && o.attempts < args[5]);
+          if (!row) return null;
+          row.attempts += 1;
+          return { otp_hash: row.otp_hash, attempts: row.attempts };
         }
         if (sql.includes('FROM otp_codes')) {
           const row = state.otps.find((o) => o.email === args[0]);
@@ -75,6 +86,21 @@ function fakeDb() {
         throw new Error(`fakeDb first() unhandled: ${sql}`);
       },
       all: async () => {
+        if (sql.startsWith('PRAGMA table_info')) {
+          return { results: [{ name: 'created_by', notnull: 0 }] };
+        }
+        if (sql.includes('FROM sqlite_master')) {
+          return { results: [
+            'users', 'sessions', 'otp_codes', 'login_attempts', 'messages',
+            'user_preferences', 'user_nav_tabs', 'marks', 'courses', 'semesters',
+            'grade_scale', 'previous_semesters', 'user_removed_courses',
+            'user_hidden_courses', 'user_routine_overrides', 'user_saved_papers',
+            'tasks', 'task_tags', 'task_done', 'study_plans', 'study_plan_items',
+            'makeup_classes', 'class_exceptions', 'mcp_tokens', 'mcp_activity',
+            'cr_applications', 'cr_permissions',
+          ].map((name) => ({ name })) };
+        }
+        if (sql.includes('FROM cr_applications')) return { results: [] };
         if (sql.includes('SELECT DISTINCT program')) return { results: [{ program: 'BCS' }] };
         if (sql.startsWith('SELECT code FROM programs')) return { results: [{ code: 'BCS' }] };
         if (sql.includes('GROUP BY course_code')) {
@@ -88,7 +114,9 @@ function fakeDb() {
       },
       run: async () => {
         let changes = 1;
-        if (sql.startsWith('ALTER TABLE') || sql.startsWith('CREATE TABLE')) {
+        if (sql.startsWith('ALTER TABLE') || sql.startsWith('CREATE TABLE')
+          || sql.startsWith('CREATE INDEX') || sql.startsWith('CREATE UNIQUE INDEX')
+          || sql.startsWith('PRAGMA')) {
           // runtime table/column guards: no-op
         } else if (sql.startsWith('INSERT INTO users')) {
           const cols = sql.match(/\(([^)]+)\)/)![1].split(',').map((s) => s.trim());
@@ -97,26 +125,57 @@ function fakeDb() {
           state.users.push(row);
         } else if (sql.startsWith('INSERT INTO sessions')) {
           state.sessions.push({ id: args[0], user_id: args[1], expires_at: args[2] });
-        } else if (sql.startsWith('INSERT OR REPLACE INTO otp_codes')) {
-          state.otps = state.otps.filter((o) => o.email !== args[0]);
-          state.otps.push({ email: args[0], otp_hash: args[1], expires_at: args[2], attempts: 0 });
-        } else if (sql.startsWith('INSERT INTO login_attempts')) {
-          const [key, now] = args;
-          const row = state.loginAttempts.get(key);
-          if (!row || now - row.window_start > 900_000) {
-            state.loginAttempts.set(key, { failures: 1, window_start: now });
+        } else if (sql.startsWith('INSERT INTO otp_codes')) {
+          // Conditional upsert: replace only when the previous code
+          // is at least a minute old (expires_at <= threshold arg).
+          const [email, otp_hash, expires_at, purpose, user_id, threshold] = args;
+          const row = state.otps.find((o) => o.email === email);
+          if (!row) {
+            state.otps.push({ email, otp_hash, expires_at, attempts: 0, purpose, user_id });
+          } else if (row.expires_at <= threshold) {
+            Object.assign(row, { otp_hash, expires_at, attempts: 0, purpose, user_id });
           } else {
-            row.failures += 1;
+            changes = 0;
           }
-        } else if (sql.startsWith('UPDATE otp_codes SET attempts')) {
-          const row = state.otps.find((o) => o.email === args[0]);
-          if (row) row.attempts += 1; else changes = 0;
-        } else if (sql.startsWith('DELETE FROM otp_codes WHERE email = ? AND attempts')) {
+        } else if (sql.startsWith('INSERT INTO otp_send_limits')) {
+          const [key, now] = args;
+          const windowMs = args[3]; const cap = args[9];
+          const row = state.otpSendLimits.get(key);
+          if (!row || now - row.window_start > windowMs) {
+            state.otpSendLimits.set(key, { sends: 1, window_start: now });
+          } else if (row.sends < cap) {
+            row.sends += 1;
+          } else {
+            changes = 0;
+          }
+        } else if (sql.startsWith('UPDATE otp_send_limits SET sends = sends - 1')) {
+          const row = state.otpSendLimits.get(args[0]);
+          if (row && row.sends > 0) row.sends -= 1; else changes = 0;
+        } else if (sql.startsWith('INSERT INTO login_attempts')) {
+          // Atomic attempt claim (pre-verify): cap is args[9].
+          const [key, now] = args;
+          const windowMs = args[3]; const cap = args[9];
+          const row = state.loginAttempts.get(key);
+          if (!row || now - row.window_start > windowMs) {
+            state.loginAttempts.set(key, { failures: 1, window_start: now });
+          } else if (row.failures < cap) {
+            row.failures += 1;
+          } else {
+            changes = 0;
+          }
+        } else if (sql.startsWith('DELETE FROM otp_codes WHERE email = ? AND otp_hash = ?')) {
           const before = state.otps.length;
-          state.otps = state.otps.filter((o) => !(o.email === args[0] && o.attempts >= 5));
+          state.otps = state.otps.filter((o) => !(o.email === args[0] && o.otp_hash === args[1]));
           changes = before - state.otps.length;
+        } else if (sql.startsWith('DELETE FROM otp_codes WHERE user_id = ?')) {
+          state.otps = state.otps.filter((o) => !(o.user_id === args[0] || o.email === args[1]));
         } else if (sql.startsWith('DELETE FROM otp_codes')) {
           state.otps = state.otps.filter((o) => o.email !== args[0]);
+        } else if (sql.startsWith('DELETE FROM login_attempts WHERE key LIKE')) {
+          const prefix = String(args[0]).replace(/%$/, '');
+          for (const key of [...state.loginAttempts.keys()]) {
+            if (key.startsWith(prefix)) state.loginAttempts.delete(key);
+          }
         } else if (sql.startsWith('DELETE FROM login_attempts')) {
           state.loginAttempts.delete(args[0]);
         } else if (sql.startsWith('DELETE FROM sessions WHERE id')) {
@@ -146,9 +205,15 @@ function fakeDb() {
             state.savedPapers.push({ user_id: args[0], paper_id: args[1], created_at: args[2] });
           }
         } else if (sql.startsWith('DELETE FROM user_saved_papers')) {
-          state.savedPapers = state.savedPapers.filter((r) => !(r.user_id === args[0] && r.paper_id === args[1]));
+          state.savedPapers = state.savedPapers.filter((r) => !(r.user_id === args[0]
+            && (args[1] === undefined || r.paper_id === args[1])));
+        } else if (sql.startsWith('DELETE FROM users WHERE id')) {
+          state.users = state.users.filter((u) => u.id !== args[0]);
+        } else if (sql.startsWith('UPDATE') && sql.includes('SET created_by = NULL')) {
+          // account deletion leaves shared section content ownerless;
+          // those tables aren't modeled here (see round3 real-SQLite tests)
         } else if (sql.startsWith('DELETE FROM')) {
-          // account-deletion cascade tables we don't model
+          // account-deletion matrix tables we don't model
         } else {
           throw new Error(`fakeDb run() unhandled: ${sql}`);
         }
@@ -244,8 +309,15 @@ async function seedUser(state: any, overrides: any = {}) {
   state.users.push(user);
   return user;
 }
-async function seedOtp(state: any, email: string, otp = '123456', expiresInMs = 15 * 60_000) {
-  state.otps.push({ email, otp_hash: await hashOtp(email, otp), expires_at: Date.now() + expiresInMs, attempts: 0 });
+async function seedOtp(state: any, email: string, otp = '123456', expiresInMs = 15 * 60_000, purpose = 'register', userId: string | null = null) {
+  state.otps.push({
+    email,
+    otp_hash: await hashOtp(email, otp, purpose, userId),
+    expires_at: Date.now() + expiresInMs,
+    attempts: 0,
+    purpose,
+    user_id: userId,
+  });
   return otp;
 }
 
@@ -280,6 +352,15 @@ test('verifyPassword: correct passes, wrong/null/legacy handled', async () => {
 test('generateOtp is always 6 digits; hashOtp is email-bound', async () => {
   for (let i = 0; i < 50; i++) assert.match(generateOtp(), /^\d{6}$/);
   assert.notEqual(await hashOtp('a@x.test', '123456'), await hashOtp('b@x.test', '123456'));
+  // Purpose and bound user are part of the hash material.
+  assert.notEqual(
+    await hashOtp('a@x.test', '123456', 'register', null),
+    await hashOtp('a@x.test', '123456', 'reset', null),
+  );
+  assert.notEqual(
+    await hashOtp('a@x.test', '123456', 'reset', 'u1'),
+    await hashOtp('a@x.test', '123456', 'reset', 'u2'),
+  );
   assert.equal(await hashOtp('A@x.test', '123456'), await hashOtp('a@x.test', '123456'));
 });
 
@@ -298,9 +379,11 @@ test('register end-to-end: send-otp captures code, register creates user+session
     // Stored OTP is hashed, never plaintext.
     assert.equal(state.otps.length, 1);
     assert.notEqual(state.otps[0].otp_hash, mock.sent[0].otp);
+    assert.equal(state.otps[0].purpose, 'register');
+    assert.equal(state.otps[0].user_id, null);
 
     const res = await call(app, db, 'POST', '/api/auth/register', {
-      name: 'New User', email: 'new@x.test', otp: mock.sent[0].otp, password: 'correct-horse-1',
+      name: 'New User', email: 'new@x.test', otp: mock.sent[0].otp, password: 'correct-horse-1', consent: true,
     });
     assert.equal(res.status, 201, await res.clone().text());
     const cookie = sessionCookie(res);
@@ -327,19 +410,20 @@ test('register rejects wrong OTP, expired OTP and duplicate email', async () => 
   const app = makeApp();
   await seedOtp(state, 'dup@x.test');
   const wrong = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'dup@x.test', otp: '000000', password: 'correct-horse-1',
+    name: 'Dup', email: 'dup@x.test', otp: '000000', password: 'correct-horse-1', consent: true,
   });
   assert.equal(wrong.status, 400);
 
   await seedUser(state, { email: 'dup@x.test' });
   const dup = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'dup@x.test', otp: '123456', password: 'correct-horse-1',
+    name: 'Dup', email: 'dup@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
   });
   assert.equal(dup.status, 409);
+  assert.equal(state.otps.length, 0, 'correct code is consumed even when registration then conflicts');
 
-  state.otps[0].expires_at = Date.now() - 1;
+  await seedOtp(state, 'other@x.test', '123456', -1);
   const expired = await call(app, db, 'POST', '/api/auth/register', {
-    name: 'Dup', email: 'other@x.test', otp: '123456', password: 'correct-horse-1',
+    name: 'Dup', email: 'other@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
   });
   assert.equal(expired.status, 400);
 });
@@ -347,7 +431,7 @@ test('register rejects wrong OTP, expired OTP and duplicate email', async () => 
 test('register validation caps: short/long password, long name, bad email, OTP length', async () => {
   const { db } = fakeDb();
   const app = makeApp();
-  const base = { name: 'Ok Name', email: 'v@x.test', otp: '123456', password: 'correct-horse-1' };
+  const base = { name: 'Ok Name', email: 'v@x.test', otp: '123456', password: 'correct-horse-1', consent: true };
   for (const body of [
     { ...base, password: 'short' },
     { ...base, password: 'x'.repeat(129) },
@@ -416,7 +500,7 @@ test('OTP: 4 wrong guesses keep code alive, 5th invalidates it', async () => {
   const { db, state } = fakeDb();
   const app = makeApp();
   await seedUser(state);
-  await seedOtp(state, 'user@x.test', '123456');
+  await seedOtp(state, 'user@x.test', '123456', 15 * 60_000, 'reset', 'u1');
   const attempt = (otp: string) => call(app, db, 'POST', '/api/auth/reset-password', {
     email: 'user@x.test', otp, newPassword: 'brand-new-pass-1',
   });
@@ -521,7 +605,7 @@ test('reset-password: new password works, old fails, all sessions revoked', asyn
   const app = makeApp();
   await seedUser(state);
   state.sessions.push({ id: 's1', user_id: 'u1', expires_at: Date.now() + 60_000 });
-  await seedOtp(state, 'user@x.test', '654321');
+  await seedOtp(state, 'user@x.test', '654321', 15 * 60_000, 'reset', 'u1');
 
   const wrong = await call(app, db, 'POST', '/api/auth/reset-password', {
     email: 'user@x.test', otp: '000000', newPassword: 'brand-new-pass-1',
@@ -750,4 +834,272 @@ test('desired-state save is idempotent: repeated unbook stays removed', async ()
     assert.deepEqual(await on.json(), { saved: true });
   }
   assert.equal(state.savedPapers.length, 1);
+});
+
+// --- Round 1: OTP binding, caps, canonical throttle, re-auth -------
+
+test('OTP is purpose-bound: a reset code cannot register, and trying does not burn it', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  await seedOtp(state, 'user@x.test', '123456', 15 * 60_000, 'reset', 'u1');
+  const misuse = await call(app, db, 'POST', '/api/auth/register', {
+    name: 'Copy', email: 'user@x.test', otp: '123456', password: 'correct-horse-1', consent: true,
+  });
+  assert.equal(misuse.status, 400);
+  assert.equal(state.otps[0].attempts, 0, 'wrong-purpose guess must not spend the code budget');
+  const proper = await call(app, db, 'POST', '/api/auth/reset-password', {
+    email: 'user@x.test', otp: '123456', newPassword: 'brand-new-pass-1',
+  });
+  assert.equal(proper.status, 200, await proper.clone().text());
+});
+
+test('OTP parallel guesses: at most 5 comparisons, correct code single-use', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  await seedOtp(state, 'user@x.test', '123456', 15 * 60_000, 'reset', 'u1');
+  const wrong = await Promise.all(Array.from({ length: 12 }, () =>
+    call(app, db, 'POST', '/api/auth/reset-password', {
+      email: 'user@x.test', otp: '000000', newPassword: 'brand-new-pass-1',
+    })));
+  assert.ok(wrong.every((r) => r.status === 400));
+  assert.equal(state.otps.length, 0, 'code invalidated after the 5 claimed attempts');
+
+  await seedOtp(state, 'user@x.test', '654321', 15 * 60_000, 'reset', 'u1');
+  const right = await Promise.all(Array.from({ length: 8 }, () =>
+    call(app, db, 'POST', '/api/auth/reset-password', {
+      email: 'user@x.test', otp: '654321', newPassword: 'brand-new-pass-1',
+    })));
+  assert.equal(right.filter((r) => r.status === 200).length, 1, 'exactly one parallel correct guess wins');
+  assert.equal(state.otps.length, 0);
+});
+
+test('send-otp daily caps: per-email cap, IP cap refunds the email claim', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  const mock = mockFetch();
+  try {
+    for (let i = 0; i < 10; i++) {
+      const res = await call(app, db, 'POST', '/api/auth/send-otp', {
+        email: 'fresh@x.test', purpose: 'register', turnstileToken: 't',
+      });
+      assert.equal(res.status, 200, `send ${i + 1}`);
+      // Simulate the 1-minute resend cooldown passing.
+      state.otps[0].expires_at = Date.now();
+    }
+    const capped = await call(app, db, 'POST', '/api/auth/send-otp', {
+      email: 'fresh@x.test', purpose: 'register', turnstileToken: 't',
+    });
+    assert.equal(capped.status, 429, '11th code in a day is capped');
+    assert.equal(mock.sent.length, 10);
+
+    // IP cap already spent: a different email is refused and its
+    // per-email claim is given back.
+    state.otpSendLimits.set('otp:ip:unknown', { sends: 1000, window_start: Date.now() }); // campus-NAT IP cap
+    const ipCapped = await call(app, db, 'POST', '/api/auth/send-otp', {
+      email: 'other@x.test', purpose: 'register', turnstileToken: 't',
+    });
+    assert.equal(ipCapped.status, 429);
+    assert.equal(state.otpSendLimits.get('otp:email:other@x.test')?.sends, 0, 'email claim refunded');
+  } finally { mock.restore(); }
+});
+
+test('send-otp session purposes require sign-in and the current email', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state, { password_hash: '', salt: '' });
+  state.sessions.push({ id: 's1', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  const mock = mockFetch();
+  try {
+    const guest = await call(app, db, 'POST', '/api/auth/send-otp', {
+      email: 'user@x.test', purpose: 'delete-account', turnstileToken: 't',
+    });
+    assert.equal(guest.status, 401);
+    const wrongEmail = await call(app, db, 'POST', '/api/auth/send-otp', {
+      email: 'attacker@x.test', purpose: 'delete-account', turnstileToken: 't',
+    }, 'session_id=s1');
+    assert.equal(wrongEmail.status, 400, 'deletion code only goes to the current email');
+    const ok = await call(app, db, 'POST', '/api/auth/send-otp', {
+      email: 'user@x.test', purpose: 'delete-account', turnstileToken: 't',
+    }, 'session_id=s1');
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.equal(state.otps[0].purpose, 'delete-account');
+    assert.equal(state.otps[0].user_id, 'u1');
+    // The issued code completes the deletion.
+    const del = await call(app, db, 'DELETE', '/api/account', { otp: mock.sent[0].otp }, 'session_id=s1');
+    assert.equal(del.status, 200, await del.clone().text());
+    assert.equal(state.users.length, 0);
+  } finally { mock.restore(); }
+});
+
+test('login throttle is canonical: roll punctuation and student-email variants share one budget', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state, { email: 'sp26-bcs-114@isbstudent.comsats.edu.pk' });
+  const variants = [
+    'sp26bcs114', 'SP26.BCS.114', 'sp26-bcs-114',
+    'sp26.bcs.114@isbstudent.comsats.edu.pk',
+    'SP26-BCS-114@isbstudent.comsats.edu.pk',
+    'sp26bcs114@isbstudent.comsats.edu.pk',
+  ];
+  for (let i = 0; i < 10; i++) {
+    const res = await call(app, db, 'POST', '/api/auth/login', {
+      identifier: variants[i % variants.length], password: 'wrong-password',
+    });
+    assert.equal(res.status, 401, `failure ${i + 1} via ${variants[i % variants.length]}`);
+  }
+  assert.equal(state.loginAttempts.size, 1, 'all spellings resolved to one account key');
+  assert.ok([...state.loginAttempts.keys()][0].startsWith('user:u1|'));
+  const limited = await call(app, db, 'POST', '/api/auth/login', {
+    identifier: 'sp26-bcs-114', password: 'correct-horse-1',
+  });
+  assert.equal(limited.status, 429);
+});
+
+test('login throttle is canonical: Gmail dot/plus/googlemail variants share one budget', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state, { email: 'student@gmail.com' });
+  for (const identifier of ['student+hub@gmail.com', 'stu.dent@googlemail.com', 'STUDENT@gmail.com']) {
+    const res = await call(app, db, 'POST', '/api/auth/login', { identifier, password: 'wrong-password' });
+    assert.equal(res.status, 401, identifier);
+  }
+  assert.equal(state.loginAttempts.size, 1);
+  assert.ok([...state.loginAttempts.keys()][0].startsWith('user:u1|'));
+  // And the variant spelling can actually sign in.
+  const ok = await call(app, db, 'POST', '/api/auth/login', {
+    identifier: 'stu.dent+hub@googlemail.com', password: 'correct-horse-1',
+  });
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal(state.loginAttempts.size, 0, 'success clears the shared counter');
+});
+
+test('login parallel burst is bounded by the attempt claim', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  const results = await Promise.all(Array.from({ length: 20 }, () =>
+    call(app, db, 'POST', '/api/auth/login', { identifier: 'user@x.test', password: 'wrong-password' })));
+  assert.equal(results.filter((r) => r.status === 401).length, 10, 'only 10 attempts reach verification');
+  assert.equal(results.filter((r) => r.status === 429).length, 10);
+});
+
+test('email change requires re-authentication and revokes other sessions', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push(
+    { id: 'current', user_id: 'u1', expires_at: Date.now() + 60_000 },
+    { id: 'other', user_id: 'u1', expires_at: Date.now() + 60_000 },
+  );
+  await seedOtp(state, 'new@x.test', '123456', 15 * 60_000, 'change-email', 'u1');
+  const noProof = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '123456' }, 'session_id=current');
+  assert.equal(noProof.status, 401, 'session + new-email code alone is not enough');
+  const wrongPw = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '123456', currentPassword: 'wrong-password' }, 'session_id=current');
+  assert.equal(wrongPw.status, 401);
+  assert.equal(state.otps[0].attempts, 0, 'failed re-auth does not burn the new-email code');
+  const ok = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '123456', currentPassword: 'correct-horse-1' }, 'session_id=current');
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal(state.users[0].email, 'new@x.test');
+  assert.deepEqual(state.sessions.map((s: any) => s.id), ['current'], 'other sessions revoked');
+});
+
+test('email change code bound to another account does not verify', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push({ id: 'current', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  await seedOtp(state, 'new@x.test', '123456', 15 * 60_000, 'change-email', 'someone-else');
+  const res = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '123456', currentPassword: 'correct-horse-1' }, 'session_id=current');
+  assert.equal(res.status, 400);
+  assert.equal(state.users[0].email, 'user@x.test');
+  assert.equal(state.otps[0].attempts, 0);
+});
+
+test('Google-only email change re-authenticates with a current-email code', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state, { password_hash: '', salt: '' });
+  state.sessions.push({ id: 'current', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  await seedOtp(state, 'new@x.test', '111111', 15 * 60_000, 'change-email', 'u1');
+  await seedOtp(state, 'user@x.test', '222222', 15 * 60_000, 'confirm-email-change', 'u1');
+  const noProof = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '111111' }, 'session_id=current');
+  assert.equal(noProof.status, 401);
+  const ok = await call(app, db, 'PUT', '/api/auth/email',
+    { email: 'new@x.test', otp: '111111', currentEmailOtp: '222222' }, 'session_id=current');
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.equal(state.users[0].email, 'new@x.test');
+});
+
+test('delete account: password accounts confirm password, Google-only confirm email code', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.sessions.push({ id: 's1', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  assert.equal((await call(app, db, 'DELETE', '/api/account', {}, 'session_id=s1')).status, 401);
+  assert.equal((await call(app, db, 'DELETE', '/api/account',
+    { currentPassword: 'wrong-password' }, 'session_id=s1')).status, 401);
+  assert.equal(state.users.length, 1, 'account survives failed confirmation');
+  assert.equal((await call(app, db, 'DELETE', '/api/account',
+    { currentPassword: 'correct-horse-1' }, 'session_id=s1')).status, 200);
+  assert.equal(state.users.length, 0);
+
+  const second = fakeDb();
+  await seedUser(second.state, { password_hash: '', salt: '' });
+  second.state.sessions.push({ id: 's1', user_id: 'u1', expires_at: Date.now() + 60_000 });
+  assert.equal((await call(app, second.db, 'DELETE', '/api/account', {}, 'session_id=s1')).status, 401,
+    'Google-only deletion with session alone is refused');
+  await seedOtp(second.state, 'user@x.test', '333333', 15 * 60_000, 'delete-account', 'u1');
+  assert.equal((await call(app, second.db, 'DELETE', '/api/account',
+    { otp: '000000' }, 'session_id=s1')).status, 401);
+  assert.equal(second.state.users.length, 1);
+  assert.equal((await call(app, second.db, 'DELETE', '/api/account',
+    { otp: '333333' }, 'session_id=s1')).status, 200);
+  assert.equal(second.state.users.length, 0);
+});
+
+test('Google set-password requires an email code on both routes', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state, { password_hash: '', salt: '' });
+  state.sessions.push(
+    { id: 'current', user_id: 'u1', expires_at: Date.now() + 60_000 },
+    { id: 'other', user_id: 'u1', expires_at: Date.now() + 60_000 },
+  );
+  const sessionOnly = await call(app, db, 'POST', '/api/auth/set-password',
+    { newPassword: 'brand-new-pass-1' }, 'session_id=current');
+  assert.equal(sessionOnly.status, 400, 'old session-only contract no longer sets a password');
+  assert.equal(state.users[0].password_hash, '');
+  await seedOtp(state, 'user@x.test', '444444', 15 * 60_000, 'set-password', 'u1');
+  const wrong = await call(app, db, 'POST', '/api/auth/set-password',
+    { otp: '000000', newPassword: 'brand-new-pass-1' }, 'session_id=current');
+  assert.equal(wrong.status, 400);
+  const ok = await call(app, db, 'POST', '/api/auth/set-password',
+    { otp: '444444', newPassword: 'brand-new-pass-1' }, 'session_id=current');
+  assert.equal(ok.status, 200, await ok.clone().text());
+  assert.deepEqual(state.sessions.map((s: any) => s.id), ['current'], 'other sessions revoked');
+  const login = await call(app, db, 'POST', '/api/auth/login',
+    { identifier: 'user@x.test', password: 'brand-new-pass-1' });
+  assert.equal(login.status, 200, 'new password signs in');
+});
+
+test('password reset clears the login throttle for the account', async () => {
+  const { db, state } = fakeDb();
+  const app = makeApp();
+  await seedUser(state);
+  state.loginAttempts.set('user:u1|unknown', { failures: 10, window_start: Date.now() });
+  await seedOtp(state, 'user@x.test', '555555', 15 * 60_000, 'reset', 'u1');
+  const res = await call(app, db, 'POST', '/api/auth/reset-password', {
+    email: 'user@x.test', otp: '555555', newPassword: 'brand-new-pass-1',
+  });
+  assert.equal(res.status, 200, await res.clone().text());
+  const login = await call(app, db, 'POST', '/api/auth/login',
+    { identifier: 'user@x.test', password: 'brand-new-pass-1' });
+  assert.equal(login.status, 200, 'reset student is not left locked out');
 });

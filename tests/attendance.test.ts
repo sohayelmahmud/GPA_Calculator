@@ -121,12 +121,36 @@ test('attendance within remaining: secured, impossible, exact can-miss', () => {
   assert.equal(attendanceWithRemaining(23, 2, 85, 2).status, 'secured');
   // 7/9, 2 left, attend both -> 9/11 = 81.8% below 85 impossible.
   assert.equal(attendanceWithRemaining(7, 2, 85, 2).status, 'impossible');
-  // 17/20 exact, 5 left: can miss 0 of them.
+  // 17/20 exact, 5 left: final total 25 needs 21.25 attended, so
+  // attend all 5, can miss 0.
   assert.deepEqual(
-    (({ status, canMiss }) => ({ status, canMiss }))(attendanceWithRemaining(17, 3, 85, 5)),
-    { status: 'exact', canMiss: 0 });
-  // 23/25, 10 left: can miss 2 (capped by formula, not remaining).
-  assert.equal(attendanceWithRemaining(23, 2, 85, 10).canMiss, 2);
-  // Below target but reachable: 7/9, 10 left, must attend 5.
-  assert.equal(attendanceWithRemaining(7, 2, 85, 10).mustAttend, 5);
+    (({ status, canMiss, mustAttend }) => ({ status, canMiss, mustAttend }))(attendanceWithRemaining(17, 3, 85, 5)),
+    { status: 'exact', canMiss: 0, mustAttend: 5 });
+  // 23/25, 10 left: final total 35 needs 29.75 attended, so attend
+  // 7 of the 10 and can miss 3 (exact end state, round-2 audit).
+  assert.equal(attendanceWithRemaining(23, 2, 85, 10).canMiss, 3);
+  assert.equal(attendanceWithRemaining(23, 2, 85, 10).mustAttend, 7);
+  // Below target but reachable: 7/9, 10 left, final total 19 needs
+  // 16.15 attended, so all 10 must be attended.
+  assert.equal(attendanceWithRemaining(7, 2, 85, 10).mustAttend, 10);
+  assert.equal(attendanceWithRemaining(7, 2, 85, 10).canMiss, 0);
+});
+
+test('attendance round2: zero held with remaining sessions is exact', () => {
+  // 0/0, target 85, 10 left: attend 9, can miss 1 (9/10 = 90%).
+  assert.deepEqual(attendanceWithRemaining(0, 0, 85, 10),
+    { status: 'must-attend', canMiss: 1, mustAttend: 9, maxPercent: 100, minPercent: 0 });
+});
+
+test('attendance round2: default today is PKT today', async () => {
+  const { pktToday } = await import('../src/shared/studyPlan.ts');
+  const exceptions = [
+    { courseCode: 'CSC102', type: 'off' as const, startDate: pktToday(), endDate: null, permanent: true, day: 'Sat', start: '11:30', end: '13:00' },
+  ];
+  // Default must behave exactly like explicit pktToday(), never UTC.
+  assert.deepEqual(
+    attendanceCards(courses, slots, [], exceptions),
+    attendanceCards(courses, slots, [], exceptions, pktToday()),
+  );
+  assert.equal(attendanceCards(courses, slots, [], exceptions).find((c) => c.code === 'CSC102')?.off?.kind, 'permanent');
 });

@@ -53,6 +53,7 @@ interface QueuedOp {
   path: string;
   method: string;
   body?: string;
+  ownerId?: string;
 }
 
 function buildDefaultScale(): GradeScaleEntry[] {
@@ -213,9 +214,10 @@ async function apiRequest(path: string, options: RequestInit = {}) {
     },
   });
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { error?: string } | null;
-    const err = new Error(body?.error || 'Request failed') as Error & { status?: number };
+    const body = (await response.json().catch(() => null)) as { error?: string; code?: string } | null;
+    const err = new Error(body?.error || 'Request failed') as Error & { status?: number; code?: string };
     err.status = response.status;
+    err.code = body?.code;
     throw err;
   }
   return response.status === 204 ? null : response.json();
@@ -227,7 +229,9 @@ export function useData(userId: string | null) {
     userId ? loadUserCache(userId) ?? createEmptyData() : loadGuestData(),
   );
   const canPersistGuest = useRef(!isAuthenticated);
-  const syncingRef = useRef(false);
+  // Per-owner flush state: one global flag let account A's flush
+  // make account B skip flushing (and skip the server snapshot).
+  const syncingByOwnerRef = useRef(new Map<string, Promise<void>>());
   // Which owner the current `data` belongs to ('guest' or a userId).
   // On login/logout/account-switch, `data` still holds the previous
   // owner's blob for one render; without this guard the persist effect
@@ -246,50 +250,62 @@ export function useData(userId: string | null) {
   const currentUserRef = useRef<string | null>(userId);
   currentUserRef.current = userId;
 
-  const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id'>) => {
+  const enqueueOp = useCallback((uid: string, op: Omit<QueuedOp, 'id' | 'ownerId'>) => {
     const current = loadQueue(uid);
-    current.push({ id: uuidv4(), ...op });
+    // Bind the entry to its owner (see task/plan queues).
+    current.push({ id: uuidv4(), ...op, ownerId: uid });
     saveQueue(uid, current);
   }, []);
 
-  const flushQueue = useCallback(async (uid: string) => {
-    if (syncingRef.current) return;
-    const queue = loadQueue(uid);
-    if (queue.length === 0) return;
-
-    syncingRef.current = true;
-    try {
+  const flushQueue = useCallback((uid: string): Promise<void> => {
+    const existing = syncingByOwnerRef.current.get(uid);
+    if (existing) return existing;
+    const run = (async () => {
+      // Entries stamped for another account return to that owner's
+      // quarantined queue — held, never sent under this account.
+      const foreign = loadQueue(uid).filter((op) => op.ownerId && op.ownerId !== uid);
+      if (foreign.length) {
+        saveQueue(uid, loadQueue(uid).filter((op) => !op.ownerId || op.ownerId === uid));
+        for (const op of foreign) saveQueue(op.ownerId!, [...loadQueue(op.ownerId!), op]);
+      }
       while (true) {
         const current = loadQueue(uid);
         if (current.length === 0) break;
         const next = current[0];
-        // Account switched mid-flush: stop, ops stay in owner's queue.
+        // Account switched mid-flush: stop, ops stay in owner's
+        // quarantined queue and never send under the new session.
         if (currentUserRef.current !== uid) break;
         try {
           await apiRequest(next.path, {
             method: next.method,
+            // Name the queue owner: a session that switched accounts
+            // gets 409 owner_mismatch, nothing applied cross-account.
+            headers: { 'X-StudentHub-Owner-Id': uid },
             ...(next.body !== undefined ? { body: next.body } : {}),
           });
-          // Remove synced item
-          const updated = loadQueue(uid).filter((item) => item.id !== next.id);
-          saveQueue(uid, updated);
+          // Remove only the synced op from a fresh load, so edits
+          // queued during the flush survive.
+          saveQueue(uid, loadQueue(uid).filter((item) => item.id !== next.id));
         } catch (err: unknown) {
           const status = (err as { status?: number })?.status;
-          if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
+          if ((err as { code?: string })?.code === 'owner_mismatch') {
+            // Belongs to another account: keep it quarantined for
+            // its owner, never drop it as a genuine 4xx.
+            break;
+          } else if (status && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429) {
             // Drop invalid 4xx request (e.g., already deleted) so queue isn't blocked.
             // 401 (session expired), 408 and 429 are retryable: keep them queued
             // so edits survive until the user signs in again / limit clears.
-            const updated = loadQueue(uid).filter((item) => item.id !== next.id);
-            saveQueue(uid, updated);
+            saveQueue(uid, loadQueue(uid).filter((item) => item.id !== next.id));
           } else {
             // Network still offline or 401/5xx: stop and retry later
             break;
           }
         }
       }
-    } finally {
-      syncingRef.current = false;
-    }
+    })().finally(() => { syncingByOwnerRef.current.delete(uid); });
+    syncingByOwnerRef.current.set(uid, run);
+    return run;
   }, []);
 
   const sendOrQueue = useCallback(
@@ -392,8 +408,9 @@ export function useData(userId: string | null) {
         const response = await fetch('/api/data', { credentials: 'include' });
         if (!response.ok) throw new Error('Unable to load data');
         const appData = (await response.json()) as AppData;
-        // Skip a snapshot that predates edits made while it was in flight.
-        if (!cancelled && loadQueue(userId).length === 0 && mutationCountRef.current === mutationsAtFetchStart) {
+        // Skip a snapshot that predates edits made while it was in
+        // flight, or that belongs to an account no longer signed in.
+        if (!cancelled && currentUserRef.current === userId && loadQueue(userId).length === 0 && mutationCountRef.current === mutationsAtFetchStart) {
           setData(appData);
           saveUserCache(userId, appData);
         }
@@ -724,8 +741,23 @@ export function useData(userId: string | null) {
     [userId, sendOrQueue],
   );
 
+  // Re-pull the signed-in account's GPA data (e.g. after an explicit
+  // guest merge added semesters server-side).
+  const refreshData = useCallback(async () => {
+    const uid = currentUserRef.current;
+    if (!uid) return;
+    await flushQueue(uid);
+    if (currentUserRef.current !== uid || loadQueue(uid).length > 0) return;
+    const appData = await apiRequest('/api/data') as AppData;
+    if (currentUserRef.current !== uid) return;
+    dataOwnerRef.current = uid;
+    setData(appData);
+    saveUserCache(uid, appData);
+  }, [flushQueue]);
+
   return {
     data,
+    refreshData,
     addSemester,
     updateSemester,
     deleteSemester,

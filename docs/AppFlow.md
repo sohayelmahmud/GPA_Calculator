@@ -100,23 +100,7 @@ The `user_removed_courses` API and local pending-sync implementation exist in th
 5. Persist guest data in local storage; authenticated edits use local cache plus the existing API mutation queue.
 6. Preserve current calculations and account/guest data isolation.
 
-## 8. `admin_cuisb` workflows
-
-### Current visible workflows
-
-1. Admin enters the shared administrator password.
-2. Admin uses Overview, Preset Courses, Users, Messages, Program Templates, and Timetable/Routine.
-3. Admin edits/imports preset courses; maintains program/semester templates; imports or manages timetable slots; reviews users/messages; and uses available password management.
-4. A CR may provide corrected program/semester/section schedule information to the admin, but no CR account or direct editing workflow currently exists.
-
-### Alignment work
-
-- Validate changes before mutating shared course templates or timetable data.
-- Ensure course pickers, import previews, mode switches, and controls retain valid state and report save/delete failures.
-- Parse both successful and error responses defensively, including HTML/non-JSON payloads.
-- `RollRulesTab` and its frontend requests exist, but `/api/roll-rules` is not mounted by the inspected `admin_cuisb/src/index.ts`; decide whether to mount and support it or remove the unsupported UI. Do not describe it as a working current flow.
-
-## 9. Offline and recovery transitions
+## 8. Offline and recovery transitions
 
 | Event | Expected transition |
 |---|---|

@@ -9,7 +9,7 @@
 
 StudentHub is a mobile-first student workspace for checking a configured class schedule, managing an academic profile, and calculating marks and GPA. It should work from locally cached data when connectivity is unavailable, while keeping centrally managed timetable templates consistent for everyone.
 
-The value proposition is a single, dependable place to see the next class and the rest of the day, navigate the weekly routine, keep a student-specific view of courses, and use the existing GPA and marks calculator. Administrative tools maintain shared course templates and timetable data; they must not be used to store an individual student's removed-course choices.
+The value proposition is a single, dependable place to see the next class and the rest of the day, navigate the weekly routine, keep a student-specific view of courses, and use the existing GPA and marks calculator. Shared course templates and timetable data are centrally maintained; they must not be used to store an individual student's removed-course choices.
 
 ## 2. Target personas
 
@@ -17,7 +17,6 @@ The value proposition is a single, dependable place to see the next class and th
 |---|---|---|
 | Student | Quickly see classes, manage their academic profile and course visibility, and calculate marks/GPA. | Primary authenticated user. Removed-course choices are private to the account and synced to D1. |
 | Class Representative (CR) | Help ensure section/course timetable data is accurate. | A stakeholder in the schedule-data workflow, not a current application role. No CR login or permissions are implied. |
-| `admin_cuisb` Admin | Maintain preset courses, program/semester templates, timetable slots, and student support workflows. | Uses the separate password-protected `admin_cuisb` application and its shared D1 database. |
 | Guest | Try generic StudentHub tools without creating an account. | Uses local GPA data. Must not receive account-synced preferences or course hide/remove controls. |
 
 ## 3. In-scope v1 requirements
@@ -67,12 +66,11 @@ Retain the current calculator capabilities: semester and course management, mark
 - Persist user changes locally before attempting synchronization. Keep a pending-sync marker until the server confirms the update.
 - Clearly distinguish stale/cached content, sync pending, and an unrecoverable empty/error state.
 
-### 3.7 `admin_cuisb` cleanup
+### 3.7 Shared-data cleanup
 
 - Make course selection, program-template, and timetable controls consistent and understandable.
 - Handle malformed JSON, HTML error pages, and non-success responses without exposing raw parser exceptions or silently reporting success.
 - Shared templates and slots remain centrally managed; student removal preferences are never written into them.
-- `admin_cuisb` is a separate app backed by the same configured `gpa-db` D1 binding. Its current workflows and route gaps are recorded in [AppFlow](./AppFlow.md) and [Technical Requirements](./TRD.md).
 
 ## 4. Future / Phase 2
 
@@ -100,9 +98,8 @@ These are audit findings, not claims that the target requirements are already me
 - Current program/semester/section controls use fixed program, semester, and section choices rather than a database-discovered progressive flow.
 - The current Guest experience exposes StudentHub schedule and course-removal UI; this must be restricted to the v1 Guest Mode described above.
 - The current tree contains a `user_removed_courses` migration and GET/PUT API implementation, but migration files `0002`–`0004` are untracked in the inspected worktree and no remote D1 migration state was queried. See [Schema](./Schema.md); deployment state is **unverified**.
-- The StudentHub API client contains a safe `parseJsonResponse` helper, but parsing is not consistent across the main app and admin client.
-- The `admin_cuisb` frontend calls `/api/roll-rules`, but the inspected Worker entry point does not mount the roll-rule router.
+- The StudentHub API client contains a safe `parseJsonResponse` helper, but parsing is not consistent across the main app.
 
 ## 7. Product acceptance summary
 
-V1 is acceptable when the three primary StudentHub areas work for authenticated users; Guest Mode is restricted to local generic/calculator tools; configured onboarding choices reflect D1 data; removed courses are isolated per user and never alter shared templates; cached use and background synchronization behave predictably; existing GPA behavior remains intact; and admin workflows return actionable errors for invalid or unexpected API responses.
+V1 is acceptable when the three primary StudentHub areas work for authenticated users; Guest Mode is restricted to local generic/calculator tools; configured onboarding choices reflect D1 data; removed courses are isolated per user and never alter shared templates; cached use and background synchronization behave predictably; existing GPA behavior remains intact.

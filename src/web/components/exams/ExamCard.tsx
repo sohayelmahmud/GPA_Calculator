@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
+import { diffDays, pktToday } from '@shared/studyPlan';
 
 function formatExamDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -8,10 +9,8 @@ function formatExamDate(iso: string): string {
 }
 
 function examDaysLabel(iso: string): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const examDay = new Date(`${iso}T00:00:00`);
-  const days = Math.round((examDay.getTime() - today.getTime()) / 86_400_000);
+  // Exam dates are campus (PKT) dates, not device-local.
+  const days = diffDays(pktToday(), iso);
   if (days <= 0) return 'today';
   if (days === 1) return 'tomorrow';
   return `in ${days} days`;
@@ -19,28 +18,29 @@ function examDaysLabel(iso: string): string {
 
 export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void }) {
   const [showAllExams, setShowAllExams] = useState(false);
-  const todayIso = new Date().toLocaleDateString('en-CA');
-  const nextExam = exams.find((exam) => exam.date >= todayIso);
+  const todayIso = pktToday();
+  const upcoming = exams.filter((exam) => exam.date >= todayIso);
+  const nextExam = upcoming[0];
   if (!nextExam) return null;
   return (
     <Card compact dense className="exam-surface mt-2 border">
     <div className="flex items-center justify-between gap-2">
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#7f5d22]">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-[#172235]">
         <Icon name="calendar" className="h-4 w-4" />
         Next exam · {examDaysLabel(nextExam.date)}
       </h2>
-      {exams.length > 1 && (
+      {upcoming.length > 1 && (
         <button
           type="button"
           onClick={() => setShowAllExams((prev) => !prev)}
           className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-semibold text-[#16336d]"
         >
-          {showAllExams ? 'Hide' : `All ${exams.length} exams`}
+          {showAllExams ? 'Hide' : `All ${upcoming.length} exams`}
         </button>
       )}
     </div>
     <div className="mt-2 space-y-2">
-      {(showAllExams ? exams : [nextExam]).map((exam) => {
+      {(showAllExams ? upcoming : [nextExam]).map((exam) => {
         const past = exam.date < todayIso;
         return (
           <div key={exam.courseCode} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>

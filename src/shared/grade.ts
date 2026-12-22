@@ -73,8 +73,12 @@ export function computePart(
   const possible = graded.reduce((sum, c) => sum + c.weight, 0);
   const percent = (earned / possible) * 100;
 
-  // Complete when every component with weight > 0 is graded
-  const complete = components.every((c) => c.weight === 0 || c.graded);
+  // Complete when every component with weight > 0 is graded and no
+  // known future assignment/quiz item (entered, not yet obtained)
+  // can still pull that component's average down.
+  const futureItem = partMarks.some((m) =>
+    (m.kind === 'assignment' || m.kind === 'quiz') && m.obtained === null && weights[m.kind] > 0);
+  const complete = !futureItem && components.every((c) => c.weight === 0 || c.graded);
 
   return { part, percent, complete, components };
 }
@@ -113,7 +117,12 @@ export function computeCourse(
     // Has lab
     const theoryCredits = course.theory_credits ?? course.credits;
     const labCredits = course.lab_credits ?? 0;
-    const totalCredits = course.credits;
+    // Normalize by the split itself: a legacy row whose theory+lab
+    // credits do not add up to course credits must not exceed 100%
+    // (credits 3, theory 3, lab 1, both 100% used to give 133.3%).
+    // Write paths now reject the mismatch; this keeps old rows sane.
+    const totalCredits = theoryCredits + labCredits > 0
+      ? theoryCredits + labCredits : course.credits;
 
     if (theoryResult.percent !== null && labResult.percent !== null) {
       coursePercent =
@@ -159,7 +168,22 @@ export function computeCourse(
         const theoryRounded = Math.round(theoryResult.percent * 100) / 100;
         const labRounded = Math.round(labResult.percent * 100) / 100;
 
-        if (theoryRounded < minPass || labRounded < minPass) {
+        // A part fails the separate-pass rule when it is complete
+        // below the floor, OR when it is mathematically dead: even
+        // perfect remaining work cannot reach the floor (theory
+        // 90% complete + lab capped at 35% used to read B+ in the
+        // SGPA). A merely provisional percent (lab's first
+        // assignment 0/25, final still to come) can still recover
+        // and must not read F mid-semester. Max reachable per
+        // component: graded mid/final keep their score; assignment
+        // /quiz can still rise to their full weight with perfect
+        // future items; ungraded components can reach full weight.
+        const maxReachable = (part: PartResult) => part.components.reduce(
+          (sum, comp) => sum + (comp.graded && comp.kind !== 'assignment' && comp.kind !== 'quiz'
+            ? (comp.score ?? 0) : comp.weight), 0);
+        const dead = (part: PartResult, rounded: number) =>
+          (rounded < minPass && part.complete) || maxReachable(part) < minPass - 1e-9;
+        if (dead(theoryResult, theoryRounded) || dead(labResult, labRounded)) {
           gradePoint = 0;
           letter = 'F';
         }

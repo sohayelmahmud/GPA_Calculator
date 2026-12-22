@@ -1,5 +1,12 @@
-const CACHE_NAME = 'studenthub-shell-v53';
+const CACHE_NAME = 'studenthub-shell-v71';
 const PAPERS_CACHE = 'studenthub-papers-v1';
+// Opened papers stay available offline, but the cache is bounded:
+// at most this many papers, oldest evicted first. The whole cache
+// is kept across guest -> login (public catalogue PDFs) and deleted
+// on logout or an account-to-account switch (activeAccount.ts), so
+// papers opened by one account never linger for the next account on
+// a shared phone.
+const PAPERS_CACHE_MAX = 20;
 const APP_SHELL = [
   '/',
   '/manifest.webmanifest',
@@ -9,8 +16,12 @@ const APP_SHELL = [
 ];
 
 self.addEventListener('install', (event) => {
+  // Cache each shell asset independently: one missing icon must not
+  // fail the whole install (cache.addAll is all-or-nothing).
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)),
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(APP_SHELL.map((path) => cache.add(path))),
+    ),
   );
   self.skipWaiting();
 });
@@ -24,6 +35,13 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 
+async function trimPapersCache(cache) {
+  const keys = await cache.keys();
+  for (const key of keys.slice(0, Math.max(0, keys.length - PAPERS_CACHE_MAX))) {
+    await cache.delete(key);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -33,15 +51,31 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Opened papers stay available offline (exam hall, no net).
-  if (/^\/api\/studenthub\/papers\/\d+\/file$/.test(url.pathname)) {
+  // Thumbnail fetches are no-store: scrolling past a paper must not
+  // permanently cache its full PDF.
+  if (/^\/api\/studenthub\/papers\/\d+\/file$/.test(url.pathname) && request.cache !== 'no-store') {
     event.respondWith(
       caches.open(PAPERS_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const response = await fetch(request);
-        // Await the put: a fire-and-forget write can be lost if the
-        // student closes the app right after opening the paper.
-        if (response.ok) await cache.put(request, response.clone());
+        if (response.ok) {
+          // Best-effort: a quota failure must never reject an
+          // otherwise successful paper fetch.
+          try {
+            await cache.put(request, response.clone());
+            await trimPapersCache(cache);
+          } catch {
+            try {
+              const keys = await cache.keys();
+              for (const key of keys.slice(0, Math.ceil(keys.length / 2))) {
+                await cache.delete(key);
+              }
+              await cache.put(request, response.clone());
+              await trimPapersCache(cache);
+            } catch { /* offline copy is a bonus, not a requirement */ }
+          }
+        }
         return response;
       }),
     );
@@ -57,20 +91,19 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          if (response.ok) {
-            // Keep the offline shell pointing at the latest deploy:
-            // without this, the cached index keeps referencing the
-            // previous build's hashed assets after an update.
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put('/', response.clone());
-            if (url.pathname !== '/') {
-              await cache.put(request, response.clone()).catch(() => {});
+          // Keep the offline shell pointing at the latest deploy,
+          // but only cache a recognizable app shell: maintenance,
+          // login or error HTML must not poison '/' offline.
+          if (response.ok && (response.headers.get('content-type') || '').includes('text/html')) {
+            const html = await response.clone().text().catch(() => '');
+            if (html.includes('id="root"') && html.includes('/assets/')) {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put('/', response.clone()).catch(() => {});
             }
           }
           return response;
         } catch {
-          const cachedPage = await caches.match(request);
-          return cachedPage ?? caches.match('/');
+          return caches.match('/');
         }
       })(),
     );
@@ -84,7 +117,7 @@ self.addEventListener('fetch', (event) => {
       const network = fetch(request).then((response) => {
         if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
         }
         return response;
       });

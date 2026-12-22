@@ -16,16 +16,94 @@ function isAdmin(c: any): boolean {
 let ensured = false;
 async function ensure(c: any): Promise<void> {
   if (ensured) return;
-  try { await ensureTables(c); ensured = true; }
+  try { await ensureTasksSchema(c.env.gpa_db); ensured = true; }
   catch (e) { console.error('tasks ensure failed', e); }
 }
-async function ensureTables(c: any) {
+// created_by is nullable: when a CR deletes their account, section
+// deadlines/tags stay for the section with a null (ownerless)
+// creator instead of cascade-deleting with the account. Personal
+// rows are deleted explicitly by account deletion, so no cascade
+// is relied on anywhere. Recorded in migration 0025.
+export async function ensureTasksSchema(db: D1Database): Promise<void> {
   for (const sql of [
-    `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`,
+    `CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT, created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`,
-    `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`,
-  ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
-  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+    `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT, UNIQUE(scope,program,semester,section,title,created_by))`,
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT",
+    // client_id: stable idempotency key for offline-queue create
+    // replay (see POST /tasks). Unique per creator, so a replayed
+    // create returns the original task instead of a duplicate.
+    "ALTER TABLE tasks ADD COLUMN client_id TEXT",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL",
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
+  await makeCreatorNullable(db);
+  // Ownerless section tags (creator deleted their account): the
+  // table UNIQUE includes created_by, and NULLs never conflict in
+  // SQLite, so ownerless duplicates could pile up. Dedupe (keep
+  // the oldest; tasks reference tags by title, not id) and add a
+  // partial unique index for the ownerless shape. Recorded in
+  // migration 0026.
+  for (const sql of [
+    `DELETE FROM task_tags WHERE created_by IS NULL AND id NOT IN (
+       SELECT MIN(id) FROM task_tags WHERE created_by IS NULL
+       GROUP BY scope, COALESCE(program, ''), COALESCE(semester, -1),
+                COALESCE(section, ''), lower(title))`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_task_tags_ownerless
+       ON task_tags(scope, COALESCE(program, ''), COALESCE(semester, -1),
+                    COALESCE(section, ''), lower(title))
+       WHERE created_by IS NULL`,
+  ]) { try { await db.prepare(sql).run(); } catch { /* exists / raced */ } }
+}
+
+// One-time rebuild for databases created before created_by became
+// nullable (migration 0016 / the old runtime CREATE both had
+// NOT NULL + ON DELETE CASCADE). SQLite cannot drop a NOT NULL in
+// place, so the table is copied into the new shape in one batch
+// (one transaction: a failure leaves the old table untouched).
+// Dropping tasks would cascade-delete task_done (its FK points at
+// tasks), so done marks are backed up and restored in the same batch.
+async function makeCreatorNullable(db: D1Database): Promise<void> {
+  const rebuilds: Array<{ table: string; create: string; columns: string; indexes: string[] }> = [
+    {
+      table: 'tasks',
+      create: `CREATE TABLE tasks_ownerless (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, tag TEXT NOT NULL, tag_color TEXT NOT NULL DEFAULT '#16336d', due_at TEXT NOT NULL, place TEXT, created_by TEXT, created_at TEXT NOT NULL, tags_json TEXT, course_code TEXT, slot_ids_json TEXT, kind TEXT, client_id TEXT)`,
+      columns: 'id, scope, program, semester, section, title, tag, tag_color, due_at, place, created_by, created_at, tags_json, course_code, slot_ids_json, kind, client_id',
+      indexes: [
+        'CREATE INDEX IF NOT EXISTS idx_tasks_section ON tasks(scope, program, semester, section, due_at)',
+        'CREATE INDEX IF NOT EXISTS idx_tasks_personal ON tasks(scope, created_by, due_at)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL',
+      ],
+    },
+    {
+      table: 'task_tags',
+      create: `CREATE TABLE task_tags_ownerless (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT, base_title TEXT, deleted INTEGER NOT NULL DEFAULT 0, UNIQUE(scope, program, semester, section, title, created_by))`,
+      columns: 'id, scope, program, semester, section, title, color, created_by, base_title, deleted',
+      indexes: [],
+    },
+  ];
+  for (const rebuild of rebuilds) {
+    const cols = await db.prepare(`PRAGMA table_info(${rebuild.table})`).all<any>();
+    const creator = (cols.results ?? []).find((col: any) => col.name === 'created_by');
+    if (!creator || !creator.notnull) continue;
+    const preserveDone = rebuild.table === 'tasks';
+    await db.batch([
+      ...(preserveDone ? [
+        db.prepare('DROP TABLE IF EXISTS task_done_ownerless_backup'),
+        db.prepare('CREATE TABLE task_done_ownerless_backup AS SELECT * FROM task_done'),
+      ] : []),
+      db.prepare(`DROP TABLE IF EXISTS ${rebuild.table}_ownerless`),
+      db.prepare(rebuild.create),
+      db.prepare(`INSERT INTO ${rebuild.table}_ownerless (${rebuild.columns}) SELECT ${rebuild.columns} FROM ${rebuild.table}`),
+      db.prepare(`DROP TABLE ${rebuild.table}`),
+      db.prepare(`ALTER TABLE ${rebuild.table}_ownerless RENAME TO ${rebuild.table}`),
+      ...rebuild.indexes.map((sql) => db.prepare(sql)),
+      ...(preserveDone ? [
+        db.prepare('INSERT OR IGNORE INTO task_done SELECT * FROM task_done_ownerless_backup'),
+        db.prepare('DROP TABLE task_done_ownerless_backup'),
+      ] : []),
+    ]);
+  }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -67,7 +145,11 @@ function sectionVariants(p: any): string[] {
 // CR's routine slots for a course in his program/semester/section
 // (shared null-section slots included). Covers legacy routine_slots
 // and imported routine_option_slots; ids match schedule slot ids.
-async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
+// Returns [] when the timetable has no matching slot, null when the
+// lookup itself failed (unknown) — neither may hide the deadline:
+// callers store null (section-visible, legacy behaviour) and flag
+// slotWarning so the CR UI can warn that slots could not be matched.
+async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[] | null> {
   try {
   const variants = sectionVariants(p);
   const marks = variants.map(() => '?').join(',');
@@ -77,16 +159,22 @@ async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<str
     c.env.gpa_db.prepare(
       `SELECT id FROM routine_slots WHERE UPPER(program)=? AND semester=? AND UPPER(course_code)=?
        AND (section IS NULL ${variants.length ? `OR UPPER(section) IN (${marks})` : ''})`)
-      .bind(p.program, p.semester, courseCode, ...variants).all().catch(() => ({ results: [] })),
+      .bind(p.program, p.semester, courseCode, ...variants).all().catch(() => null),
     c.env.gpa_db.prepare(
       `SELECT s.id FROM routine_option_slots s JOIN routine_options o ON o.id=s.option_id
        WHERE UPPER(o.program)=? AND o.semester_no=? AND UPPER(o.course_code)=?
        ${shorts.length ? `AND UPPER(o.section_short) IN (${shortMarks})` : ''}`)
-      .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => ({ results: [] })),
+      .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => null),
   ]);
-  return [...new Set([...legacy.results, ...imported.results].map((r: any) => String(r.id)))];
-  } catch { return []; }
+  if (!legacy && !imported) return null;
+  return [...new Set([...(legacy?.results ?? []), ...(imported?.results ?? [])].map((r: any) => String(r.id)))];
+  } catch { return null; }
 }
+// True when a section deadline has a course but no matched routine
+// slots (unknown legacy null, stored [], or lookup found none): it
+// stays visible to the whole section and the CR UI should warn.
+const slotWarningFor = (scope: unknown, courseCode: unknown, slotIds: string[] | null) =>
+  scope === 'section' && Boolean(courseCode) && !(slotIds && slotIds.length);
 function parseSlotIds(raw: unknown): string[] | null {
   if (typeof raw !== 'string' || !raw) return null;
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(String) : null; } catch { return null; }
@@ -115,9 +203,40 @@ function clean(body: any) {
   if (!title || !dueAt || Number.isNaN(Date.parse(dueAt))) return null;
   return { scope, kind, title, tag, tagColor, tags, courseCode, dueAt: new Date(dueAt).toISOString(), place };
 }
+// Durable row caps (Round 4): the rate limiter brakes bursts, these
+// bound total growth per account/section. Far above real use — a
+// student with 2,000 personal tasks or a section with 1,000
+// deadlines has a runaway client, not a busy semester.
+export const MAX_PERSONAL_TASKS = 2000;
+export const MAX_SECTION_TASKS = 1000;
+export const MAX_TAGS = 200;
+
+async function countRows(c: any, sql: string, binds: unknown[]): Promise<number> {
+  const row = await c.env.gpa_db.prepare(sql).bind(...binds).first().catch(() => null);
+  return Number(row?.n ?? 0);
+}
+function sectionClause(p: any): { sql: string; binds: unknown[] } {
+  const variants = sectionVariants(p);
+  if (!variants.length) return { sql: 'section IS NULL', binds: [] };
+  const marks = variants.map(() => '?').join(',');
+  return { sql: `(UPPER(section) IN (${marks}) OR section IS NULL)`, binds: variants };
+}
+// Task cap is enforced atomically inside the create insert (below).
+async function tagCapReached(c: any, scope: string, p: any, userId: string): Promise<boolean> {
+  if (scope === 'personal') {
+    return await countRows(c,
+      "SELECT COUNT(*) AS n FROM task_tags WHERE scope='personal' AND created_by=? AND deleted=0",
+      [userId]) >= MAX_TAGS;
+  }
+  const section = sectionClause(p);
+  return await countRows(c,
+    `SELECT COUNT(*) AS n FROM task_tags WHERE scope='section' AND program=? AND semester=? AND deleted=0 AND ${section.sql}`,
+    [p.program, p.semester, ...section.binds]) >= MAX_TAGS;
+}
+
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], slotWarning: slotWarningFor(r.scope, r.course_code, parseSlotIds(r.slot_ids_json)), scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -183,7 +302,10 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
     if (droppedCodes.has(String(r.course_code).toUpperCase())) return false;
     if (isAdmin(c) || r.created_by === user.id || appointedMatch(r)) return true;
     const ids = parseSlotIds(r.slot_ids_json);
-    if (ids === null) return true;
+    // Unknown (legacy null) or no matching slots (stored []): never
+    // hide the deadline from the section — it is flagged slotWarning
+    // for the CR instead. Only known slot ids narrow visibility.
+    if (ids === null || ids.length === 0) return true;
     return ids.some((id) => mySlots.has(id));
   });
   return c.json({ tasks: visibleRows.map(mapTask), tags: visibleTags, isAdmin: isAdmin(c), isOwner: isOwner(c), crSections });
@@ -232,10 +354,67 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const p = target ?? profile(c, body);
   if (v.scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tasks for that section' }, 403);
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
-  const r = await c.env.gpa_db.prepare(
-    `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
-  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
+  // Idempotency for offline replay: the client sends a stable
+  // clientId (body clientId / idempotencyKey, or Idempotency-Key
+  // header) generated once per create and kept in the queued op.
+  // If the first attempt actually reached the server but the
+  // response was lost, the replay hits the (created_by, client_id)
+  // unique index, inserts nothing, and gets the original task
+  // back with deduped: true instead of creating a duplicate.
+  // Creates without a clientId keep the original behaviour.
+  const rawClientId = body.clientId ?? body.idempotencyKey ?? c.req.header('Idempotency-Key');
+  const clientId = typeof rawClientId === 'string' && /^[A-Za-z0-9._:-]{8,128}$/.test(rawClientId.trim())
+    ? rawClientId.trim() : null;
+  if (rawClientId !== undefined && rawClientId !== null && !clientId) {
+    return c.json({ error: 'Invalid clientId' }, 400);
+  }
+  // Replay of an already-created task returns it even at the cap:
+  // the offline queue must be able to drain, not retry forever.
+  if (clientId) {
+    const existing = await c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at
+       FROM tasks t LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE t.created_by=? AND t.client_id=?`)
+      .bind(user.id, user.id, clientId).first().catch(() => null);
+    if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
+  }
+  // Atomic cap: the count is checked inside the insert statement,
+  // so parallel creates cannot both pass a separate count check
+  // and exceed the cap. changes=0 with no clientId duplicate means
+  // the cap refused it.
+  const section = sectionClause(p);
+  const capWhere = v.scope === 'personal'
+    ? `WHERE (SELECT COUNT(*) FROM tasks WHERE scope='personal' AND created_by=?) < ${MAX_PERSONAL_TASKS}`
+    : `WHERE (SELECT COUNT(*) FROM tasks WHERE scope='section' AND program=? AND semester=? AND ${section.sql}) < ${MAX_SECTION_TASKS}`;
+  const capBinds = v.scope === 'personal' ? [user.id] : [p.program, p.semester, ...section.binds];
+  const cols = 'scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at';
+  const insertSql = clientId
+    ? `INSERT INTO tasks (${cols},client_id) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${capWhere} ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
+    : `INSERT INTO tasks (${cols}) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,? ${capWhere}`;
+  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : []), ...capBinds];
+  const r = await c.env.gpa_db.prepare(insertSql).bind(...insertBinds).run();
+  if (!r.meta.changes && !clientId) {
+    return c.json({
+      error: v.scope === 'section'
+        ? 'This section already has the maximum number of deadlines. Delete old ones first.'
+        : 'You already have the maximum number of tasks. Delete old ones first.',
+    }, 409);
+  }
+  if (clientId && !r.meta.changes) {
+    const existing = await c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at
+       FROM tasks t LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE t.created_by=? AND t.client_id=?`)
+      .bind(user.id, user.id, clientId).first();
+    if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
+    // No duplicate row: the atomic cap refused this create.
+    return c.json({
+      error: v.scope === 'section'
+        ? 'This section already has the maximum number of deadlines. Delete old ones first.'
+        : 'You already have the maximum number of tasks. Delete old ones first.',
+    }, 409);
+  }
+  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], slotWarning: slotWarningFor(v.scope, v.courseCode, slotIds), scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
 });
 
 async function visible(c: any, id: number) {
@@ -277,11 +456,11 @@ taskRoutes.put('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
   const slotIds = t.scope === 'section' && v.courseCode
     ? await slotIdsForCourse(c, dest, v.courseCode) : null;
   await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=?,program=?,semester=?,section=?,kind=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
       t.scope === 'section' ? dest.program : t.program,
       t.scope === 'section' ? dest.semester : t.semester,
       t.scope === 'section' ? dest.section : t.section, v.kind, t.id).run();
-  return c.json({ ok: true });
+  return c.json({ ok: true, slotWarning: slotWarningFor(t.scope, v.courseCode, slotIds) });
 });
 
 taskRoutes.delete('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
@@ -332,6 +511,16 @@ taskRoutes.post('/api/studenthub/tasks/tags', async (c) => {
   if (scope === 'section' && (!target || !target.program || !target.semester)) return c.json({ error: 'Section target required' }, 400);
   const p = target ?? profile(c, body);
   if (scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tags for that section' }, 403);
+  // Re-creating an existing tag is a no-op (INSERT OR IGNORE), so
+  // it stays allowed at the cap; only a genuinely new tag counts.
+  const existingTag = scope === 'personal'
+    ? await c.env.gpa_db.prepare("SELECT id FROM task_tags WHERE scope='personal' AND created_by=? AND lower(title)=lower(?)")
+      .bind(user.id, title).first().catch(() => null)
+    : await c.env.gpa_db.prepare("SELECT id FROM task_tags WHERE scope='section' AND program=? AND semester=? AND section IS ? AND created_by=? AND lower(title)=lower(?)")
+      .bind(p.program, p.semester, p.section, user.id, title).first().catch(() => null);
+  if (!existingTag && await tagCapReached(c, scope, p, user.id)) {
+    return c.json({ error: 'Tag limit reached. Delete unused tags first.' }, 409);
+  }
   await c.env.gpa_db.prepare('INSERT OR IGNORE INTO task_tags (scope,program,semester,section,title,color,created_by) VALUES (?,?,?,?,?,?,?)')
     .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id).run();
   return c.json({ ok: true }, 201);
@@ -403,6 +592,8 @@ async function upsertTag(c: any, body: any, remove: boolean) {
   }
   if (existing) {
     await c.env.gpa_db.prepare('UPDATE task_tags SET title=?,color=?,deleted=0 WHERE id=?').bind(title, color, existing.id).run();
+  } else if (await tagCapReached(c, scope, p, user.id)) {
+    return { error: 'Tag limit reached. Delete unused tags first.', status: 409 };
   } else {
     await c.env.gpa_db.prepare('INSERT INTO task_tags (scope,program,semester,section,title,color,created_by,base_title,deleted) VALUES (?,?,?,?,?,?,?,?,0)')
       .bind(scope, scope === 'section' ? p.program : null, scope === 'section' ? p.semester : null, scope === 'section' ? p.section : null, title, color, user.id, baseTitle).run();

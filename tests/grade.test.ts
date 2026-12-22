@@ -149,3 +149,80 @@ test('round2 rounds to 2 decimals', () => {
   assert.equal(round2(3.328823529411765), 3.33);
   assert.equal(round2(81), 81);
 });
+
+test('round2: provisional separate-pass F waits until the failing part is complete', () => {
+  // Theory complete 90%, lab only first assignment 0/25 so far:
+  // mid-semester this must not read F / 0 points.
+  const marks = [
+    mark('theory', 'assignment', 9, 10),
+    mark('theory', 'quiz', 9, 10),
+    mark('theory', 'mid', 22.5, 25),
+    mark('theory', 'final', 45, 50),
+    mark('lab', 'assignment', 0, 25),
+  ];
+  const result = computeCourse(labCourse(), marks, scale);
+  assert.equal(result.provisional, true);
+  assert.notEqual(result.letter, 'F');
+  assert.ok((result.gradePoint ?? 0) > 0);
+});
+
+test('round2: credit-split mismatch cannot exceed 100% (legacy rows normalized)', () => {
+  // Stored credits 3 but theory 3 + lab 1, both parts 100%: was 133.3%.
+  const course = { ...labCourse(), credits: 3, theory_credits: 3, lab_credits: 1 };
+  const marks = [
+    mark('theory', 'assignment', 10, 10), mark('theory', 'quiz', 10, 10),
+    mark('theory', 'mid', 25, 25), mark('theory', 'final', 50, 50),
+    mark('lab', 'assignment', 25, 25), mark('lab', 'mid', 25, 25), mark('lab', 'final', 50, 50),
+  ];
+  close(computeCourse(course, marks, scale).coursePercent, 100);
+});
+
+test('round2: a known future quiz keeps the part incomplete', () => {
+  const marks = [
+    mark('theory', 'assignment', 10, 10), mark('theory', 'quiz', 10, 10),
+    mark('theory', 'quiz', null, 10),
+    mark('theory', 'mid', 25, 25), mark('theory', 'final', 50, 50),
+  ];
+  const result = computeCourse(theoryCourse(), marks, scale);
+  assert.equal(result.theoryResult.complete, false);
+  assert.equal(result.provisional, true);
+});
+
+test('dead lab part is F in SGPA even before lab is complete', () => {
+  // Theory complete 90%. Lab scheme 25/0/25/50: assignment 0/25 and
+  // mid 0/25 graded, final (50) still to come -> lab max is 50...
+  // use mid 5/25: earned 5, remaining 50, max 55 (alive). Instead
+  // assignment 0, mid 0, and a future assignment item cannot lift
+  // the assignment component past its weight: max lab =
+  // 25 (assignment full) + 0 (mid) + 50 (final) = 75, still alive.
+  // Truly dead: mid 0/25 + final graded 10/50, assignment future
+  // item pending: max = 25 + 0 + 10 = 35 < 50 pass floor.
+  const marks = [
+    mark('theory', 'assignment', 9, 10),
+    mark('theory', 'quiz', 9, 10),
+    mark('theory', 'mid', 22.5, 25),
+    mark('theory', 'final', 45, 50),
+    mark('lab', 'assignment', 20, 25),
+    mark('lab', 'assignment', null, 25),
+    mark('lab', 'mid', 0, 25),
+    mark('lab', 'final', 10, 50),
+  ];
+  const result = computeCourse(labCourse(), marks, scale);
+  assert.equal(result.provisional, true);
+  assert.equal(result.letter, 'F');
+  assert.equal(result.gradePoint, 0);
+  const semester: Semester = { id: 's1', user_id: 'u1', name: 'Fall', sort_order: 1 };
+  assert.equal(computeSemester(semester, [labCourse()], marks, scale).sgpa, 0);
+});
+
+test('lab that can still reach the pass floor is not F', () => {
+  const marks = [
+    mark('theory', 'assignment', 9, 10),
+    mark('theory', 'quiz', 9, 10),
+    mark('theory', 'mid', 22.5, 25),
+    mark('theory', 'final', 45, 50),
+    mark('lab', 'assignment', 0, 25),
+  ];
+  const result = computeCourse(labCourse(), marks, scale);
+  assert.notEqual(result.letter, 'F');
+});

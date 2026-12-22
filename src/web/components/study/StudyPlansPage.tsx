@@ -21,9 +21,11 @@ import {
   createStudentHubTaskTag, deleteStudentHubTaskTag, updateStudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import {
-  clearGuestPlans, fetchPlans, hasPendingPlanSync, loadCachedPlans,
+  fetchPlans, hasPendingPlanSync, lastPlanSyncError, loadCachedPlans,
   persistPlan, replayPlanQueue, saveCachedPlans,
 } from '@/lib/studyPlans';
+import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
+import { nextTempId } from '@shared/offlineQueue';
 
 export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const userId = user?.id ?? null;
@@ -39,7 +41,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     ? location.state as Record<string, unknown> : {};
   const openPlanId = typeof routeState.planDetail === 'string' ? routeState.planDetail : null;
   const openPlanDetail = (id: string, replace = false) => {
-    navigate('/', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
+    navigate('/?tab=plans', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
   };
   const closePlanDetail = () => navigate(-1);
   const [draft, setPlanDraft] = useState<PlanDraft | null>(null);
@@ -50,17 +52,20 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [courses, setCourses] = useState<Array<{ code: string; name: string }>>([]);
   const [taskTags, setTaskTags] = useState<PlanTag[]>([]);
   const [tagError, setTagError] = useState('');
+  const [syncError, setSyncError] = useState('');
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
-  const { settings: planSettings, updatePlanSettings } = usePlanSettings(Boolean(userId));
+  const { settings: planSettings, updatePlanSettings } = usePlanSettings(userId);
   const syncedForRef = useRef<string | null>(null);
 
   const profile = useMemo(() => {
     if (user?.program && user.semester) {
       return { program: user.program, semester: user.semester, section: user.section ?? null };
     }
-    return loadAcademicProfile(userId) ?? loadAcademicProfile(null);
+    // Signed-in without a profile: never fall back to the guest
+    // profile (it may be another student's on a shared phone).
+    return loadAcademicProfile(userId);
   }, [user, userId]);
 
   // Course/exam link choices come from the student's own timetable.
@@ -92,8 +97,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     return () => { cancelled = true; };
   }, [profile, userId]);
 
-  // Sync: guest plans merge up on sign-in; queued offline changes
-  // replay before pulling, and a pending local copy wins over server.
+  // Sync: queued offline changes replay before pulling, and a
+  // pending local copy wins over server. Guest plans merge only
+  // through the explicit guest-merge choice, never here.
   useEffect(() => {
     setPlans(loadCachedPlans(userId));
     if (!userId || syncedForRef.current === userId) return;
@@ -101,21 +107,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     let cancelled = false;
     void (async () => {
       try {
-        const guestPlans = loadCachedPlans(null);
-        if (guestPlans.length) {
-          const mine = loadCachedPlans(userId);
-          const merged = [...mine];
-          for (const guest of guestPlans) {
-            if (!merged.some((plan) => plan.id === guest.id)) merged.push(guest);
-          }
-          setPlans(merged);
-          for (const guest of guestPlans) {
-            persistPlan(userId, merged, { kind: 'upsert', plan: guest });
-          }
-          clearGuestPlans();
-        }
         await replayPlanQueue(userId);
-        const server = await fetchPlans();
+        if (!cancelled) setSyncError(lastPlanSyncError(userId));
+        const server = await fetchPlans(userId);
         if (cancelled) return;
         const local = loadCachedPlans(userId);
         const pending = hasPendingPlanSync(userId);
@@ -129,8 +123,19 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     return () => { cancelled = true; };
   }, [userId]);
 
+  // Explicit guest merge added plans to this account's cache.
   useEffect(() => {
-    const onOnline = () => { if (userId) void replayPlanQueue(userId).catch(() => undefined); };
+    const onMerged = () => setPlans(loadCachedPlans(userId));
+    window.addEventListener(GUEST_MERGED_EVENT, onMerged);
+    return () => window.removeEventListener(GUEST_MERGED_EVENT, onMerged);
+  }, [userId]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (userId) void replayPlanQueue(userId)
+        .then(() => setSyncError(lastPlanSyncError(userId)))
+        .catch(() => undefined);
+    };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
   }, [userId]);
@@ -153,7 +158,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     ? { program: profile.program, semester: profile.semester, section: profile.section }
     : { program: '', semester: 0, section: null };
   const createPlanTag = async (title: string, color: string) => {
-    setTaskTags((cur) => [...cur, { id: -Date.now(), title, color, group: 'Personal' }]);
+    setTaskTags((cur) => [...cur, { id: nextTempId(cur.flatMap((t) => t.id === undefined ? [] : [t.id])), title, color, group: 'Personal' }]);
     try {
       await createStudentHubTaskTag({ scope: 'personal', title, color, ...tagTarget });
       await refreshTaskTags();
@@ -175,9 +180,14 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     } catch (e) { await refreshTaskTags().catch(() => undefined); throw e; }
   };
 
+  const refreshSyncError = () => {
+    if (userId) setSyncError(lastPlanSyncError(userId));
+  };
   const commit = (next: StudyPlan[], op: Parameters<typeof persistPlan>[2]) => {
     setPlans(next);
-    persistPlan(userId, next, op);
+    // Local copy is saved either way; a failed server sync (e.g.
+    // too large) shows a retryable banner, never silent loss.
+    void persistPlan(userId, next, op)?.then(refreshSyncError);
   };
 
   const updatePlan = (plan: StudyPlan) => {
@@ -315,7 +325,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
                   onClick={() => updatePlanSettings({ [key]: !planSettings[key] })}
                   className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${planSettings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                   style={{ minHeight: 0, minWidth: 0 }}>
-                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${planSettings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                  <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${planSettings[key] ? 'translate-x-5' : 'translate-x-0'}`} />
                 </button>
               </div>
             ))}
@@ -323,6 +333,16 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
         </RightDrawer>
       )}
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest plans stay on this device. Sign in to sync.</p>}
+      {syncError && userId && (
+        <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+          <p className="min-w-0 flex-1">{syncError}</p>
+          <button type="button" className="shrink-0 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-bold text-white"
+            style={{ minHeight: 0, minWidth: 0 }}
+            onClick={() => void replayPlanQueue(userId).then(refreshSyncError).catch(() => undefined)}>
+            Retry
+          </button>
+        </div>
+      )}
       {openPlan ? (
         <PlanDetail plan={openPlan} today={today} droppedCodes={droppedCodes}
           showDoneSection={planSettings.showDone}
@@ -371,7 +391,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
           2026). All plans only, never inside a plan. */}
       {!draft && !openPlan && (
         <button type="button" aria-label="New study plan" onClick={startCreate}
-          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#16336d] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="plus" className="h-7 w-7" />
         </button>

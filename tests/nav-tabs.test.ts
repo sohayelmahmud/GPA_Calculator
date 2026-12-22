@@ -30,6 +30,8 @@ test('fixed navbar: Home Calendar Tasks Papers GPA, no edit/rearrange/defaults',
   assert.equal(secondaryForDestination('settings').destination, 'home');
   assert.equal(secondaryForDestination('you').destination, 'home');
   assert.equal(destinationForTab('Gpa'), 'gpa');
+  assert.equal(destinationForTab('Target'), 'target');
+  assert.equal(destinationForTab('Attendance'), 'attendance');
 });
 
 test('fixed navbar wiring: no editor card/popup, no order/default prefs', () => {
@@ -48,19 +50,30 @@ test('fixed navbar wiring: no editor card/popup, no order/default prefs', () => 
 
 function fakeDb() {
   const prefs = new Map<string, string>();
+  const versions = new Map<string, number>();
   const stmt = (sql: string, args: any[] = []): any => ({
     bind: (...a: any[]) => stmt(sql, a),
     first: async () => {
       if (sql.includes('FROM user_preferences')) {
         const value = prefs.get(args[0]);
-        return value ? { prefs_json: value } : null;
+        return value ? { prefs_json: value, version: versions.get(args[0]) ?? 0 } : null;
       }
       return null;
     },
-    all: async () => ({ results: [] }),
+    all: async () => ({ results: sql.startsWith('PRAGMA') ? [{ name: 'version' }] : [] }),
     run: async () => {
-      if (sql.includes('INSERT INTO user_preferences')) prefs.set(args[0], args[1]);
-      return {};
+      // Version compare-and-swap writes (Round 3 preference merge).
+      if (sql.includes('INSERT INTO user_preferences')) {
+        if (prefs.has(args[0])) return { meta: { changes: 0 } };
+        prefs.set(args[0], args[1]); versions.set(args[0], 1);
+        return { meta: { changes: 1 } };
+      }
+      if (sql.includes('UPDATE user_preferences')) {
+        if ((versions.get(args[2]) ?? 0) !== args[3]) return { meta: { changes: 0 } };
+        prefs.set(args[2], args[0]); versions.set(args[2], args[3] + 1);
+        return { meta: { changes: 1 } };
+      }
+      return { meta: { changes: 1 } };
     },
   });
   return { prepare: (sql: string) => stmt(sql), batch: async () => [], prefs };
@@ -114,7 +127,7 @@ test('preferences: PUT merges keys, stale navbar keys never stored', async () =>
     body: JSON.stringify({ preferences }),
   }, e);
   let res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
   res = await putPrefs({ theme: 'primary', mode: 'dark', navTabs: ['Papers'], navDefaults: { tasks: 'plans' } });
   assert.equal(res.status, 200);
   assert.deepEqual((await res.json()).preferences, { theme: 'primary', mode: 'dark' });
@@ -127,7 +140,7 @@ test('preferences: PUT merges keys, stale navbar keys never stored', async () =>
   res = await putPrefs({});
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
 });
 
 test('nav-tabs endpoint removed; stored stale keys dropped on read + next write', async () => {
@@ -143,7 +156,7 @@ test('nav-tabs endpoint removed; stored stale keys dropped on read + next write'
   }, e);
   assert.equal(res.status, 404);
   res = await app.request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: { theme: 'primary' } });
+  assert.deepEqual(await res.json(), { preferences: { theme: 'primary' }, version: 0 });
   res = await app.request('/api/user/preferences', {
     method: 'PUT', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ preferences: { mode: 'dark' } }),
@@ -170,7 +183,7 @@ test('preferences: onboardingSeen + activeSemesterId merge without wiping, per u
   res = await putPrefs({ onboardingSeen: 'yes' });
   assert.equal(res.status, 400);
   res = await appFor({ id: 'u2' }).request('/api/user/preferences', {}, e);
-  assert.deepEqual(await res.json(), { preferences: null });
+  assert.deepEqual(await res.json(), { preferences: null, version: 0 });
 });
 
 test('toggle circle page change reuses dark circular spread, reduced-motion fallback', () => {
@@ -272,7 +285,9 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
   // No slot selected (Attendance/Settings): fade out, keep last place.
   assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
+  // useEffect-based index (approved pre-change timing).
   assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\)/);
+  assert.doesNotMatch(nav, /lastSliderIndex|sliderReady/);
   // Buttons stay above the capsule; original container values intact.
   assert.match(nav, /relative z-10 flex min-w-0 flex-1 flex-col/);
   assert.match(nav, /border-\[#e7e8e3\] bg-\[#f7f8f6\]\/95 px-1\.5 py-1\.5 shadow-\[0_8px_30px_rgba\(31,41,55,0\.16\)\] backdrop-blur-md/);
@@ -360,18 +375,18 @@ test('pair toggle holds two fixed levels, back never walks toggles', () => {
   direct.back(); assert.equal(direct.page, 'home');
 
   // Wiring: toggle circle pops/pushes by pair mode, direct
-  // Target seeds GPA below it, Plans push carries pairLevel.
+  // Target seeds GPA below it in StudentHub seeding, Plans/
+  // Target push carries pairLevel.
   const nav = readFileSync(new URL('../src/web/components/nav/BottomNavBar.tsx', import.meta.url), 'utf8');
   assert.match(nav, /pairToggleMode\(current, destination, routeState\.pairLevel\)/);
   assert.match(nav, /if \(pairMode === 'pop'\) \{[\s\S]*?navigate\(typeof routeState\.planDetail === 'string' \? -2 : -1\);/);
-  assert.match(nav, /pairLevel: pairLevelFor\(destination\)/);
-  assert.match(nav, /location\.pathname === '\/target-gpa' && routeState\.pairLevel !== 1/);
-  assert.match(nav, /navigate\('\/gpa', \{ replace: true, state: \{ activeTab: 'Gpa', pairLevel: 0 \} \}\);/);
   assert.match(nav, /go\(secondary\.destination, true\)/);
   assert.match(nav, /onClick=\{\(\) => go\(destination\)\}/);
   const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
   assert.match(hub, /const selectTab = \(tab: StudentHubTab, pairMode\?: PairToggleMode\)/);
-  assert.match(hub, /pairLevel: tab === 'Plans' && pairMode === 'push' \? 1/);
+  assert.match(hub, /pairLevel: \(tab === 'Plans' \|\| tab === 'Target'\) && pairMode === 'push' \? 1/);
+  assert.match(hub, /navigate\('\/\?tab=gpa', \{ state: \{ activeTab: 'Gpa', pairLevel: 0, seeded: true \} \}\);/);
+  assert.match(hub, /navigate\('\/\?tab=target', \{ state: \{ activeTab: 'Target', pairLevel: 1, seeded: true \} \}\);/);
   assert.match(hub, /const pairUpperOpen = routeState\.pairLevel === 1 && !pairMode;/);
 });
 

@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { CUI_BCS_COURSES, type PresetCourse } from '../../shared/cuiCourses';
+import { CUI_BCS_COURSES, repairCatalogueCourse, type PresetCourse } from '../../shared/cuiCourses';
 import type { AppContext } from '../types';
 import { ensureProgramSchedule } from '../utils/programSchedule';
 
@@ -158,7 +158,18 @@ presetCourseRoutes.get('/api/preset-courses', async (c) => {
         coursesByCode.set(course.code.toUpperCase(), course);
     }
 
-    let courses = [...coursesByCode.values()].sort((a, b) => a.code.localeCompare(b.code));
+    let courses = [...coursesByCode.values()]
+        .map((course) => {
+            const repaired = repairCatalogueCourse(course);
+            if (repaired === course) return course;
+            const catalogue = CUI_BCS_COURSES.find((c) => c.code === course.code.toUpperCase());
+            // Credits repaired from 0: take the catalogue split too
+            // when the row carried no split of its own.
+            return catalogue && course.theoryCredits + course.labCredits === 0
+                ? { ...repaired, theoryCredits: catalogue.theoryCredits, labCredits: catalogue.labCredits, hasLab: catalogue.hasLab }
+                : repaired;
+        })
+        .sort((a, b) => a.code.localeCompare(b.code));
     if (!courses.length) courses = CUI_BCS_COURSES;
 
     c.header('Cache-Control', 'public, max-age=300, s-maxage=300');

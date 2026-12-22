@@ -10,7 +10,7 @@
 - Keep layouts tight and compact; standard cards and list rows use `p-2.5` or `px-3 py-2.5` unless a specific exception is named below.
 - Use the smooth-squared radius hierarchy defined below across StudentHub pages, cards, and controls, except where circular icon buttons (such as the notification bell icon) are intentionally kept round.
 - Use clear states and labels; never imply that an offline change has synced.
-- Shared admin data and personal course preferences must look and behave like different data ownership layers.
+- Shared section data and personal course preferences must look and behave like different data ownership layers.
 - Keep v1 to Today, Timetable, You, onboarding, Guest Mode, and the existing GPA & Marks Calculator. See [PRD](./PRD.md) and [AppFlow](./AppFlow.md); do not add standalone modules or navigation items.
 
 ## 2. Design tokens
@@ -32,7 +32,7 @@ These tokens reflect the current visual palette where possible; compact spacing 
 
 ### Exact radius hierarchy
 
-These are the permitted corner-radius rules for UI in scope: StudentHub routes (including auth/account/support pages and the GPA & Marks Calculator view) and `admin_cuisb` pages. The admin app may retain its existing dark color palette; the radius hierarchy is shared.
+These are the permitted corner-radius rules for UI in scope: StudentHub routes (including auth/account/support pages and the GPA & Marks Calculator view).
 
 | Radius | Apply to |
 |---|---|
@@ -172,7 +172,7 @@ All action buttons use `rounded-md` with compact padding, have a minimum 44×44p
 
 ## 8. Current visual alignment
 
-The current StudentHub palette and mobile content column are suitable foundations. Apply the compact padding standard to StudentHub, calculator, and `admin_cuisb` cards and rows; keep the Today hero at its existing padding and preserve the circular notification bell. The YouTab source is intentionally excluded from this refinement until its upcoming features are implemented; the design target remains documented above. Preserve calculator behavior and calculations; this is a visual consistency requirement, not a calculator redesign.
+The current StudentHub palette and mobile content column are suitable foundations. Apply the compact padding standard to StudentHub and calculator cards and rows; keep the Today hero at its existing padding and preserve the circular notification bell. The YouTab source is intentionally excluded from this refinement until its upcoming features are implemented; the design target remains documented above. Preserve calculator behavior and calculations; this is a visual consistency requirement, not a calculator redesign.
 
 ### GPA & Marks Calculator
 

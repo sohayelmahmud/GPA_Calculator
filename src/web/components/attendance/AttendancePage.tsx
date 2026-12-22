@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import { attendanceCards, attendanceResult, attendanceWithRemaining, type AttendanceCard } from '@shared/attendance';
 import { DEFAULT_ATTENDANCE, type AttendancePreference } from '@shared/preferences';
-import { Card, Icon } from '@/components/shared';
+import { pktToday } from '@shared/studyPlan';
+import { Card, Icon, Skeleton } from '@/components/shared';
 import PillStepper from './PillStepper';
 import {
   cacheStudentHubSchedule, fetchPreferences, fetchStudentHubSchedule,
@@ -22,7 +23,7 @@ function resultLine(card: AttendanceCard, attended: number, missed: number, targ
     const head = `${left} class${left === 1 ? '' : 'es'} left until off on ${card.off.startDate}`;
     if (outcome.status === 'secured') return `${head} — already secured, can miss all ${left}.`;
     if (outcome.status === 'impossible') return `${head} — even attending all stays below ${target}%.`;
-    if (outcome.status === 'must-attend') return `${head} — must attend next ${outcome.mustAttend}.`;
+    if (outcome.status === 'must-attend') return `${head} — must attend at least ${outcome.mustAttend} of them.`;
     if (outcome.status === 'exact') return `${head} — attend the next class to stay at target.`;
     if (outcome.status === 'no-minimum') return `${head} — no minimum required.`;
     return `${head} — can miss ${outcome.canMiss} of them.`;
@@ -50,7 +51,8 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
     if (user?.program && user.semester) {
       return { program: user.program, semester: user.semester, section: user.section ?? null };
     }
-    return loadAcademicProfile(userId) ?? loadAcademicProfile(null);
+    // Signed-in without a profile never falls back to guest profile.
+    return loadAcademicProfile(userId);
   }, [user, userId]);
 
   const save = (next: AttendancePreference) => {
@@ -73,7 +75,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
           return;
         }
         const localAtStart = JSON.stringify(loadAttendance(userId));
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (cancelled || JSON.stringify(loadAttendance(userId)) !== localAtStart) return;
         if (prefs?.attendance) {
           setPref(prefs.attendance);
@@ -105,7 +107,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
     ? loadDroppedCourseCodes(getDroppedCoursesStorageKey(userId, profile.program, profile.semester))
     : [];
   const cards = schedule
-    ? attendanceCards(schedule.courses, schedule.slots, droppedCodes, schedule.classExceptions ?? [], undefined, schedule.makeupClasses ?? [])
+    ? attendanceCards(schedule.courses, schedule.slots, droppedCodes, schedule.classExceptions ?? [], pktToday(), schedule.makeupClasses ?? [])
     : [];
   const activeCards = cards.filter((card) => card.off?.kind !== 'permanent');
   const offCards = cards.filter((card) => card.off?.kind === 'permanent');
@@ -167,7 +169,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="attendance" /></div>
       <h2 className="font-semibold text-[#172235]">Set your programme first</h2>
       <p className="mt-1 text-sm text-[#667085]">Attendance reads your timetable courses.</p>
-      <Link to="/" state={{ activeTab: 'You' }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open profile</Link>
+      <Link to="/?tab=you" state={{ activeTab: 'You' }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open profile</Link>
     </Card>;
   }
 
@@ -179,7 +181,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
         Cancelled classes do not count as held, so do not add them to Missed.
       </p>
       {loadError && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{loadError}</p>}
-      {!schedule && !loadError && <p className="px-1 text-sm text-[#667085]">Loading your courses…</p>}
+      {!schedule && !loadError && <Skeleton rows={4} card />}
       {schedule && cards.length === 0 && (
         <Card className="text-center">
           <h2 className="font-semibold text-[#172235]">No attendance courses</h2>

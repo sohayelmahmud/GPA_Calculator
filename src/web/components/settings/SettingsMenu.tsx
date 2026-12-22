@@ -62,6 +62,7 @@ type Props = {
   initialPage: SettingsPage;
   onLogout: () => void;
   onBack: () => void;
+  showCr?: boolean;
 };
 
 export default function SettingsMenu({
@@ -73,6 +74,7 @@ export default function SettingsMenu({
   initialPage,
   onLogout,
   onBack,
+  showCr,
 }: Props) {
   const [page, setPage] = useState<SettingsPage>(() => settingsFromSearch(window.location.search).page ?? initialPage);
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
@@ -88,6 +90,9 @@ export default function SettingsMenu({
   const [logoutWarning, setLogoutWarning] = useState('');
   const navigate = useNavigate();
   const pushedPagesRef = useRef(0);
+  // What's new can be opened from About or the settings menu; its
+  // back button goes to whichever opened it, so the label follows.
+  const [whatsNewFrom, setWhatsNewFrom] = useState<SettingsPage | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
 
@@ -96,7 +101,8 @@ export default function SettingsMenu({
   // Keep the router state in the entry, or the pop reads as Home.
   const openPage = (nextPage: SettingsPage) => {
     setConfirmingLogout(false);
-    window.history.pushState(historyStateWith(window.history.state, { settingsPage: nextPage }), '', settingsSearch(nextPage) || window.location.pathname);
+    if (nextPage === 'whatsNew') setWhatsNewFrom(pageRef.current);
+    window.history.pushState(historyStateWith(window.history.state, { settingsPage: nextPage, settingsFrom: pageRef.current }), '', settingsSearch(nextPage) || window.location.pathname);
     pushedPagesRef.current += 1;
     setPage(nextPage);
   };
@@ -104,12 +110,16 @@ export default function SettingsMenu({
     if (pushedPagesRef.current > 0) {
       window.history.back();
     } else {
+      // Deep-linked subpage: back to the menu, and the URL must say
+      // so too or a refresh reopens the subpage.
+      window.history.replaceState(historyStateWith(window.history.state, { settingsPage: 'menu' }), '', settingsSearch('menu'));
       setPage('menu');
     }
   };
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
-      const state = event.state as { settingsPage?: SettingsPage } | null;
+      const state = event.state as { settingsPage?: SettingsPage; settingsFrom?: SettingsPage } | null;
+      if (state?.settingsPage === 'whatsNew') setWhatsNewFrom(state.settingsFrom ?? null);
       // A pop landing back on the same settings page is an inner
       // subview closing (MCP token detail -> token list), not a
       // settings page closing: the pushed page is still on the stack.
@@ -133,10 +143,25 @@ export default function SettingsMenu({
     } catch {
       queuedEdits = 0;
     }
+    // Task/plan offline queues are quarantined per account and
+    // resume on this account's next sign-in; only GPA edits are
+    // discarded on sign-out (existing behaviour, warned below).
+    let retainedQueued = 0;
+    try {
+      for (const key of user ? [
+        `studenthub_task_queue_v1:${encodeURIComponent(user.id)}`,
+        `studenthub_study_plan_queue_v1:${encodeURIComponent(user.id)}`,
+      ] : []) {
+        const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+        if (Array.isArray(parsed)) retainedQueued += parsed.length;
+      }
+    } catch { retainedQueued = 0; }
     if (!confirmingLogout) {
       setLogoutWarning(queuedEdits > 0
-        ? `You have ${queuedEdits} unsaved change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
-        : 'Sign out of StudentHub?');
+        ? `You have ${queuedEdits} unsaved GPA change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
+        : retainedQueued > 0
+          ? `Sign out of StudentHub? ${retainedQueued} offline task/plan change${retainedQueued === 1 ? '' : 's'} will stay saved for this account on this device and sync when you sign in again.`
+          : 'Sign out of StudentHub?');
       setConfirmingLogout(true);
       return;
     }
@@ -181,7 +206,7 @@ export default function SettingsMenu({
     );
   }
   if (page === 'aiAccess' && user) {
-    return <AiAccessView onBack={goBackToMenu} />;
+    return <AiAccessView onBack={goBackToMenu} showCr={showCr} />;
   }
   if (page === 'contact') {
     return <ContactView user={user} onBack={goBackToMenu} />;
@@ -201,14 +226,14 @@ export default function SettingsMenu({
     );
   }
   if (page === 'whatsNew') {
-    return <WhatsNewView onBack={goBackToMenu} />;
+    return <WhatsNewView onBack={goBackToMenu} backLabel={whatsNewFrom === 'about' ? 'Back to About' : 'Back to settings'} />;
   }
   if (page === 'privacy') {
     return (
       <PrivacyView
         onBack={goBackToMenu}
         onContact={() => openPage('contact')}
-        onProfile={() => navigate('/profile')}
+        onProfile={() => (user ? openPage('accountSecurity') : navigate('/auth'))}
       />
     );
   }
@@ -231,9 +256,9 @@ export default function SettingsMenu({
               <span className="text-xs text-[#667085]">Dark</span>
               <button type="button" aria-label="Toggle dark mode"
                 onClick={(e) => { const next = mode === 'dark' ? 'light' : 'dark'; spreadMode(next, { x: e.clientX, y: e.clientY }); setMode(next); }}
-                className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition-all duration-300 active:scale-95 ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
+                className={`dark-toggle relative h-7 w-12 shrink-0 rounded-full transition-[transform,background-color] duration-300 active:scale-95 ${mode === 'dark' ? 'bg-[#16336d]' : 'bg-[#d7dce3]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`dark-toggle-knob absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all duration-300 ease-out ${mode === 'dark' ? 'left-[22px]' : 'left-0.5'}`} />
+                <span className={`dark-toggle-knob absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ease-out ${mode === 'dark' ? 'translate-x-5' : 'translate-x-0'}`} />
               </button>
             </span>
           </div>
@@ -245,7 +270,7 @@ export default function SettingsMenu({
               <button key={opt.value} type="button" aria-label={`${opt.title} theme`}
                 onClick={(e) => { spreadTheme(opt.value, { x: e.clientX, y: e.clientY }); setTheme(opt.value); }}
                 className="text-center transition-transform duration-300 active:scale-90" style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`block h-11 w-11 rounded-[13px] border-2 transition-all duration-300 ${theme === opt.value ? 'scale-110 border-[#b45309] ring-2 ring-[#b45309]/30' : 'scale-100 border-[#d7dce3]'}`}
+                <span className={`block h-11 w-11 rounded-[13px] border-2 transition-transform duration-300 ${theme === opt.value ? 'scale-110 border-[#b45309] ring-2 ring-[#b45309]/30' : 'scale-100 border-[#d7dce3]'}`}
                   style={{ background: opt.bg }} />
                 <span className={`mt-1.5 block text-xs font-semibold ${theme === opt.value ? 'text-[#172235]' : 'text-[#667085]'}`}>{opt.title}</span>
               </button>

@@ -15,8 +15,6 @@ No remote D1 query or migration-history inspection was performed. Therefore **th
 | `migrations/0003_program_schedule.sql` | Present locally; creates schedule tables, adds `courses.code`, and indexes. File is untracked. | **Planned / Pending Migration** until verified. Runtime bootstrap also exists but is not equivalent to this constrained schema. |
 | `migrations/0004_user_removed_courses.sql` | Present locally; creates `user_removed_courses`. File is untracked. | **Planned / Pending Migration** until verified. The API currently assumes this table exists. |
 | `migrations/0005_google_and_any_email_auth.sql` | Present locally; makes roll/password credentials nullable and adds Google identity storage. | Applied to local D1 during this task; remote D1 state is unverified. |
-| `admin_config` | Created at runtime by `admin_cuisb/src/auth/password.ts`. | No numbered migration; live status must be checked at runtime. |
-| `roll_course_rules` | Created at runtime by `admin_cuisb/src/routes/rollRules.ts` if that route is invoked. | No numbered migration; router is not mounted by the inspected admin Worker entry point. |
 | `d1_migrations` | Cloudflare D1 migration bookkeeping, not created by application migrations in these repositories. | Provider-managed; inspect with Wrangler rather than application SQL. Do not write application data into it. |
 
 ## 2. Core tables from `migrations/0001_init.sql`
@@ -156,7 +154,7 @@ The migration adds `idx_routine_slots_program_semester` on `(program, semester, 
 
 ### Runtime schema drift
 
-`src/worker/utils/programSchedule.ts` and admin route-local `ensureTables` functions create `course_templates` and `routine_slots` without the migration's `CHECK` constraints and do not always create the same indexes. The GPA Worker also adds `courses.code` conditionally at runtime. Reconcile runtime DDL with numbered migrations and verify the actual remote schema before treating migration files as authoritative.
+`src/worker/utils/programSchedule.ts` creates `course_templates` and `routine_slots` without the migration's `CHECK` constraints and do not always create the same indexes. The GPA Worker also adds `courses.code` conditionally at runtime. Reconcile runtime DDL with numbered migrations and verify the actual remote schema before treating migration files as authoritative.
 
 ## 4. User-level removed courses
 
@@ -176,30 +174,7 @@ The composite key provides one normalized course-code preference per user. D1 st
 
 **Do not label as Currently Live in D1 until migration history and table presence have been checked.** The current `/api/user/removed-courses` Worker route does not create the table at runtime.
 
-## 5. Admin-created tables
-
-### `admin_config`
-
-Created dynamically by `admin_cuisb/src/auth/password.ts`:
-
-- `key TEXT PRIMARY KEY`
-- `value TEXT NOT NULL`
-
-The current password-change flow stores a hash under key `password_hash`. No migration file in the inspected repositories defines this table.
-
-### `roll_course_rules`
-
-Created dynamically by `admin_cuisb/src/routes/rollRules.ts`:
-
-- `id TEXT PRIMARY KEY`
-- `roll_prefix TEXT NOT NULL`
-- `semester_name TEXT NOT NULL`
-- `courses_json TEXT NOT NULL`
-- `created_at INTEGER NOT NULL`
-
-The inspected `admin_cuisb/src/index.ts` does not mount the route module that creates/uses this table. Frontend references therefore do not prove a live workflow or live table.
-
-## 6. Indexes in numbered migrations
+## 5. Indexes in numbered migrations
 
 `0001_init.sql` defines:
 
@@ -219,7 +194,7 @@ The inspected `admin_cuisb/src/index.ts` does not mount the route module that cr
 
 No index for removed-course preferences is required beyond their composite primary key for current lookups by user. If query patterns change, measure before adding indexes.
 
-## 7. Schema alignment gaps
+## 6. Schema alignment gaps
 
 1. Email is nullable unique, while roll is required unique; this conflicts with the target email identity.
 2. Profile fields, course code, schedule tables, and removed-course table are in untracked local migration files and their remote D1 status is unknown.

@@ -4,43 +4,49 @@ import {
   type ResolvedTaskSettings, type TaskSettings,
 } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
+import { ownerScopedKey } from '@shared/accountScope';
 
 const CACHE_KEY = 'studenthub_task_settings_v1';
 
-/** Cached settings render instantly (and guest/offline keeps
- *  working); the account copy in user_preferences wins on load
- *  and every change syncs back to that one preferences row. */
-export function loadCachedTaskSettings(): ResolvedTaskSettings {
+/** Owner-scoped cached settings render instantly (guest/offline
+ *  keeps working); the account copy in user_preferences wins on load
+ *  and every change syncs back to that one preferences row. The
+ *  cache is per account: settings of account A never render or
+ *  upload under account B on a shared phone. */
+export function loadCachedTaskSettings(ownerId: string | null = null): ResolvedTaskSettings {
   try {
-    return resolveTaskSettings(validateTaskSettings(JSON.parse(localStorage.getItem(CACHE_KEY) ?? 'null')));
+    return resolveTaskSettings(validateTaskSettings(
+      JSON.parse(localStorage.getItem(ownerScopedKey(CACHE_KEY, ownerId)) ?? 'null'),
+    ));
   } catch { return resolveTaskSettings(null); }
 }
 
-function cache(settings: ResolvedTaskSettings) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify(settings)); } catch { /* cache only */ }
+function cache(ownerId: string | null, settings: ResolvedTaskSettings) {
+  try { localStorage.setItem(ownerScopedKey(CACHE_KEY, ownerId), JSON.stringify(settings)); } catch { /* cache only */ }
 }
 
-export function useTaskSettings(canUse: boolean, onAccountLoad?: (settings: ResolvedTaskSettings) => void) {
-  const [settings, setSettings] = useState<ResolvedTaskSettings>(loadCachedTaskSettings);
+export function useTaskSettings(ownerId: string | null, onAccountLoad?: (settings: ResolvedTaskSettings) => void) {
+  const [settings, setSettings] = useState<ResolvedTaskSettings>(() => loadCachedTaskSettings(ownerId));
   const loadRef = useRef(onAccountLoad);
   loadRef.current = onAccountLoad;
   useEffect(() => {
-    if (!canUse) return;
+    setSettings(loadCachedTaskSettings(ownerId));
+    if (!ownerId) return;
     let cancelled = false;
-    fetchPreferences().then((prefs) => {
+    fetchPreferences(ownerId).then((prefs) => {
       if (cancelled || !prefs?.taskSettings) return;
       const resolved = resolveTaskSettings(prefs.taskSettings);
       setSettings(resolved);
-      cache(resolved);
+      cache(ownerId, resolved);
       loadRef.current?.(resolved);
     }).catch(() => { /* cached settings stay */ });
     return () => { cancelled = true; };
-  }, [canUse]);
+  }, [ownerId]);
   const update = (patch: TaskSettings) => {
     setSettings((prev) => {
       const next = resolveTaskSettings({ ...prev, ...patch });
-      cache(next);
-      if (canUse) void updatePreferences({ taskSettings: next }).catch(() => { /* local copy kept */ });
+      cache(ownerId, next);
+      if (ownerId) void updatePreferences({ taskSettings: next }, ownerId).catch(() => { /* local copy kept */ });
       return next;
     });
   };

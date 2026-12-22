@@ -9,7 +9,7 @@
 - D1 schema inspection and migration safety precede changes to authentication or user identity.
 - Do not claim a migration is live until the remote D1 migration ledger and resulting schema are verified.
 - Preserve current calculator calculations and user/guest data.
-- Deploy Worker, main frontend, and `admin_cuisb` in coordinated steps because both Workers use the same D1 database.
+- Deploy the Worker and main frontend in coordinated steps against the same D1 database.
 
 ## Phase 1 — Audit & D1 Migration
 
@@ -19,11 +19,10 @@
 
 1. Inspect remote `gpa-db` migration history using the project’s approved Wrangler workflow; compare against `migrations/0001_init.sql`–`0004_user_removed_courses.sql`.
 2. Reconcile local migration files and determine which are already applied, pending, or manually bootstrapped. Back up D1 before structural migration.
-3. Reconcile numbered schedule DDL with `ensureProgramSchedule` and admin `ensureTables`; choose one authoritative schema with matching constraints and indexes.
+3. Reconcile numbered schedule DDL with `ensureProgramSchedule`; choose one authoritative schema with matching constraints and indexes.
 4. Confirm the removed-course table and scoped query behavior. Apply its migration only when safe.
 5. Design the email-identity migration for existing accounts. Preserve user-owned GPA data and decide how legacy required `roll` values are handled; do not silently drop or fabricate identifiers.
 6. Record provider/Google account-linking persistence as a design decision before implementation. Do not invent identity tables/columns.
-7. Decide whether the unmounted admin roll-rule router is in current scope: mount and test it, or remove unsupported frontend links.
 
 ### Acceptance criteria
 
@@ -65,7 +64,7 @@
 3. Keep local cache and pending-sync state; serialize/resolve concurrent updates so a stale request cannot clear a newer pending edit.
 4. Apply one filtered schedule to Today, Timetable, Visible courses, and derived Teacher info.
 5. Remove the redundant local-only Visible/Hidden behavior or make it a separately approved, consistently applied preference; do not let it conflict with Remove/Restore.
-6. Standardize safe response parsing based on the existing StudentHub `parseJsonResponse` pattern across the main app and admin client.
+6. Standardize safe response parsing based on the existing StudentHub `parseJsonResponse` pattern across the main app.
 7. Ensure non-JSON and invalid JSON responses produce explicit recoverable errors and preserve cached state.
 
 ### Acceptance criteria
@@ -75,7 +74,7 @@
 - Failed requests retain pending state and do not produce success-shaped fallbacks.
 - Removed courses and their slots are absent from all derived views; Restore returns both.
 - Guest mode has no course removal or account-preference API calls.
-- HTML, empty, malformed, and unexpected JSON response bodies do not trigger uncaught parsing errors in main or admin API clients.
+- HTML, empty, malformed, and unexpected JSON response bodies do not trigger uncaught parsing errors in the API client.
 
 ## Phase 4 — Today, Timetable, You UI & Radius Standardization
 
@@ -100,29 +99,9 @@
 - Cached content remains visible during revalidation; no-cache failure can be retried.
 - Keyboard, screen-reader, contrast, safe-area, and mobile-width checks pass.
 
-## Phase 5 — `admin_cuisb` Cleanup
+## Phase 5 — QA & Deployment
 
-**Dependencies:** Phase 1 schema ownership and supported-route decisions; coordinate with Phase 4 shared-template assumptions.
-
-### Work
-
-1. Audit course-picker tabs, template editors, timetable section controls, import flows, and reset/delete controls.
-2. Fix stale form state, inconsistent selection controls, and save/delete feedback.
-3. Validate imported JSON/CSV before writes; show field/row-level errors and safe previews.
-4. Use safe API parsing for successful and error responses, including HTML deployment errors.
-5. Resolve `/api/roll-rules` frontend/server mount mismatch.
-6. Verify admin changes affect only intended shared preset/template/slot data and never student-level removals.
-
-### Acceptance criteria
-
-- Each visible admin control maps to a mounted route and has a success/error state.
-- Invalid course/template/timetable input is rejected without partial shared-data corruption.
-- Admin API failures never crash due to response parsing and do not falsely signal success.
-- Template/timetable save, edit, import, and delete remain coherent after changing selected program/semester/section.
-
-## Phase 6 — QA & Deployment
-
-**Dependencies:** Phases 1–5.
+**Dependencies:** Phases 1–4.
 
 ### Verification matrix
 
@@ -132,16 +111,15 @@
 - **Preferences:** two-user isolation, guest restriction, remove/restore, offline queue, reload, reconnect, out-of-order network responses.
 - **Views:** Today hero and empty-rest behavior, timetable weekday selection, Visible courses, derived teachers, GPA route.
 - **Offline:** cold offline with/without cache, stale cache plus API failure, queued profile/preferences update, service-worker navigation fallback.
-- **Parsing:** JSON success, JSON error, malformed JSON, empty response, and HTML response for main and admin APIs.
+- **Parsing:** JSON success, JSON error, malformed JSON, empty response, and HTML response for the API.
 - **Calculator:** existing semester/course/mark/grading and SGPA/CGPA regression cases; guest and authenticated data separation.
-- **Admin:** preset courses, templates, timetable import/edit/delete, users/messages support, and route mounting.
 - **UI:** mobile viewport, keyboard, screen reader names/status, color contrast, safe-area and touch-target checks.
 
 ### Release acceptance criteria
 
-- Build/type-check succeeds for both repositories.
+- Build/type-check succeeds.
 - No migration is marked live without remote verification.
-- Main app and admin app are deployed against a compatible shared schema.
+- The main app is deployed against a compatible shared schema.
 - Smoke tests pass against a non-production environment before production rollout.
 - Offline caches, pending changes, and session behavior are tested on actual supported browsers/devices.
 - Release notes distinguish implemented v1 scope from Phase 2 ideas; no out-of-scope standalone modules are shipped.

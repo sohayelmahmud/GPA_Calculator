@@ -45,6 +45,14 @@ function fakeDb() {
       if (sql.includes('FROM routine_terms')) return null; // legacy mode, no mirror
       if (sql.includes('FROM exam_terms')) return { name: 'FA26' };
       if (sql.includes('FROM routine_option_slots')) return null;
+      if (sql.includes('COALESCE(UPPER(section)')) {
+        // Idempotent-create dedupe lookup: id or exact tuple.
+        return state.slots.find((s) => s.id === args[0]
+          || (s.program === args[1] && s.semester === args[2] && s.section === args[3]
+            && s.course_code === args[4] && s.day_of_week === args[5]
+            && s.start_time === args[6] && s.end_time === args[7]
+            && s.slot_type === args[8] && s.room === args[9] && s.teacher_name === args[10])) ?? null;
+      }
       if (sql.includes('FROM routine_slots WHERE id')) return state.slots.find((s) => s.id === args[0]) ?? null;
       if (sql.includes('FROM routine_slots')) return state.slots[0] ?? null;
       if (sql.includes('FROM tasks WHERE id')) return state.tasks.find((t) => t.id === args[0]) ?? null;
@@ -61,6 +69,9 @@ function fakeDb() {
       if (sql.includes('FROM routine_slots')) {
         return { results: state.slots.filter((r) => r.program === args[0] && r.semester === args[1]
           && args.slice(2).includes(r.section)) };
+      }
+      if (sql.includes('FROM class_exceptions WHERE group_id')) {
+        return { results: state.exceptions.filter((r) => r.group_id === args[0]) };
       }
       if (sql.includes('FROM class_exceptions')) {
         return { results: state.exceptions.filter((r) => r.program === args[0] && r.semester === args[1]) };
@@ -87,8 +98,8 @@ function fakeDb() {
         const i = state.exams.findIndex((e) => e.term === row.term && e.section_short === row.section_short && e.course_code === row.course_code && e.date === row.date);
         if (i >= 0) state.exams[i] = row; else state.exams.push(row);
       } else if (sql.startsWith('UPDATE exam_slots')) {
-        const e = state.exams.find((x) => x.term === args[7] && x.section_short === args[8] && x.course_code === args[9] && x.date === args[10]);
-        if (e) { e.course_code = args[0]; e.date = args[3]; } else changes = 0;
+        const e = state.exams.find((x) => x.term === args[10] && x.program === args[11] && x.semester_no === args[12] && x.section_short === args[13] && x.course_code === args[14] && x.date === args[15]);
+        if (e) { e.program = args[0]; e.semester_no = args[1]; e.section_short = args[2]; e.course_code = args[3]; e.date = args[6]; } else changes = 0;
       } else if (sql.startsWith('DELETE FROM exam_slots')) {
         const before = state.exams.length;
         state.exams = state.exams.filter((x) => !(x.term === args[0] && x.section_short === args[1] && x.course_code === args[2] && x.date === args[3]));

@@ -2,7 +2,7 @@
 
 Last updated: 12 Dec 2026. Live: https://studenthub.cuisb.workers.dev
 Repo: `sohayelmahmud/GPA_Calculator`, branch `studenthub`. Feature work goes on `muse/new-feat` (Jim, 12 Dec 2026), small commits, Jim merges.
-Full history: [work-log.md](./work-log.md) · Current feature plan: [exam-datesheet-plan.md](./exam-datesheet-plan.md). Finished hunts/plans are in [`archive/`](./archive/) — nothing deleted, full detail kept there.
+Full history: [work-log.md](../work-log.md) · Current feature plan: [exam-datesheet-plan.md](./exam-datesheet-plan.md). Finished hunts/plans are in [`archive/`](./) — nothing deleted, full detail kept there.
 
 ## First look — where things stand
 
@@ -62,7 +62,7 @@ Full history: [work-log.md](./work-log.md) · Current feature plan: [exam-datesh
 | [archive/codebase-map.md](./archive/codebase-map.md) | File map, API routes, data flow |
 | [archive/alignment.md](./archive/alignment.md) | Docs target vs code reality, by Plan phase |
 | [archive/fix-plan.md](./archive/fix-plan.md) | Round-1 fix pieces, ordered |
-| [work-log.md](./work-log.md) | Full log of everything, newest first (root, not archived) |
+| [work-log.md](../work-log.md) | Full log of everything, newest first (root, not archived) |
 | [archive/round-2.md](./archive/round-2.md) | Round-2 High/Medium/Low: problem, fix, commit |
 | [archive/round-3.md](./archive/round-3.md) | Round-3 hunt + fix status (archived 12 Dec 2026, all worth-fixing items merged in PR #3/#4) |
 | [archive/course-db-plan.md](./archive/course-db-plan.md) | Course DB plan (archived 12 Dec 2026, implemented) |

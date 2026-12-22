@@ -33,8 +33,11 @@ test('target GPA: OOP before mid average, after mid exact final', () => {
 });
 
 test('target GPA: secured, lab split, custom scale, projection', () => {
+  // Earned 50 before the final, but assignment/quiz averages can
+  // still be pulled down by future items: on-track, not secured
+  // (round-2 audit; secured cases are covered below).
   const secured = courseTarget(course(), [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 50, 50), mark('final', null, 50)], scale, 'D');
-  assert.equal(secured?.status, 'secured');
+  assert.equal(secured?.status, 'on-track');
   const labCourse = course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 }, lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } });
   const lab = courseTarget(labCourse, [mark('assignment', 25, 25, 'lab')], scale, 'A-');
   assert.equal(lab?.parts.length, 2); assert.equal(lab?.parts[1].earned, 25);
@@ -49,7 +52,7 @@ test('target GPA: secured, lab split, custom scale, projection', () => {
 });
 
 const part = (over: Partial<PartTarget>): PartTarget => ({
-  part: 'theory', earned: 40, remainingWeight: 50, requiredAvgPercent: 90, status: 'on-track',
+  part: 'theory', earned: 40, guaranteedEarned: 40, remainingWeight: 50, requiredAvgPercent: 90, status: 'on-track',
   remainingKinds: ['final'], finalMax: 50, requiredFinalMarks: 45, scenarioFinalPercent: null,
   requiredMarks: [{ kind: 'final', need: 45, max: 50 }], ...over,
 });
@@ -117,4 +120,112 @@ test('target GPA preference validation', () => {
   assert.equal(validateTargetGpa({ cgpa: 4.5, semesterId: null, courseTargets: {} }), null);
   assert.deepEqual(validatePreferences({ targetGpa: { cgpa: 3.9, semesterId: 's1', courseTargets: { c1: 'A-' } } }),
     { targetGpa: { cgpa: 3.9, semesterId: 's1', courseTargets: { c1: 'A-' } } });
+});
+
+// Round 2 audit: status / max reachable / tradeoff must agree on one
+// credit-weighted course-percent model with separate pass floors.
+const labCourse2 = () => course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 }, lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } });
+// Theory earned 50, final (50) remaining; lab earned 0, final remaining.
+const theory50Lab0 = [
+  mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', null, 50),
+  mark('assignment', 0, 25, 'lab'), mark('mid', 0, 25, 'lab'), mark('final', null, 50, 'lab'),
+];
+
+test('target GPA round2: A- status agrees with max reachable and tradeoff', () => {
+  const t = courseTarget(labCourse2(), theory50Lab0, scale, 'A-');
+  // Weighted max: (100*3 + 50*1)/4 = 87.5 >= 80, both parts can pass.
+  assert.equal(t?.maxReachablePercent, 87.5);
+  assert.equal(t?.status, 'on-track');
+  assert.ok(t?.tradeoff);
+  for (const c of t!.tradeoff!.columns) {
+    if (c.labStatus === 'impossible') continue;
+    const theoryPercent = 50 + c.theoryFinal;
+    const labPercent = c.labNeed;
+    assert.ok(theoryPercent >= 50 && labPercent >= 50, `pass floor ${theoryPercent}/${labPercent}`);
+    assert.ok((theoryPercent * 3 + labPercent) / 4 >= 80, `course percent ${theoryPercent}/${labPercent}`);
+  }
+  assert.notEqual(t!.tradeoff!.columns[t!.tradeoff!.defaultIndex].labStatus, 'impossible');
+});
+
+test('target GPA round2: D tradeoff never claims a below-pass lab column', () => {
+  const t = courseTarget(labCourse2(), theory50Lab0, scale, 'D');
+  assert.equal(t?.status, 'on-track');
+  assert.ok(t?.tradeoff);
+  // Lab earned 0, so lab final need must reach the 50% pass floor:
+  // the old 13 theory + 11 lab column was an F, not a D.
+  for (const c of t!.tradeoff!.columns) {
+    if (c.labStatus === 'impossible') continue;
+    assert.ok(c.labNeed >= 50, `lab need ${c.labNeed} below pass floor`);
+    assert.ok(50 + c.theoryFinal >= 50);
+  }
+  assert.notEqual(t!.tradeoff!.columns[t!.tradeoff!.defaultIndex].labStatus, 'impossible');
+});
+
+test('target GPA round2: theory pass floor makes low theory columns infeasible', () => {
+  // Theory earned 0 (final only left), lab earned 50 (final left), target D.
+  const marks = [
+    mark('assignment', 0, 10), mark('quiz', 0, 15), mark('mid', 0, 25), mark('final', null, 50),
+    mark('assignment', 25, 25, 'lab'), mark('mid', 25, 25, 'lab'), mark('final', null, 50, 'lab'),
+  ];
+  const t = courseTarget(labCourse2(), marks, scale, 'D');
+  assert.equal(t?.status, 'on-track'); // theory 50 + lab 50 reaches D and passes both
+  assert.ok(t?.tradeoff?.columns.some((c) => c.theoryFinal === 50 && c.labStatus !== 'impossible'));
+  for (const c of t!.tradeoff!.columns) {
+    if (c.labStatus === 'impossible') continue;
+    assert.ok(c.theoryFinal >= 50, `theory final ${c.theoryFinal} below pass floor claimed feasible`);
+  }
+  assert.notEqual(t!.tradeoff!.columns[t!.tradeoff!.defaultIndex].labStatus, 'impossible');
+});
+
+test('target GPA round2: impossible only when weighted max or a pass floor is unreachable', () => {
+  // Lab earned 0 with only final left can reach exactly the 50 floor,
+  // but target A (85) weighted max is 87.5 with theory maxed... use
+  // theory earned 40: max (90*3+50)/4 = 80 < 85 impossible, letter A-.
+  const marks = [
+    mark('assignment', 5, 10), mark('quiz', 10, 15), mark('mid', 25, 25), mark('final', null, 50),
+    mark('assignment', 0, 25, 'lab'), mark('mid', 0, 25, 'lab'), mark('final', null, 50, 'lab'),
+  ];
+  const t = courseTarget(labCourse2(), marks, scale, 'A');
+  assert.equal(t?.maxReachablePercent, 80);
+  assert.equal(t?.status, 'impossible');
+  assert.equal(t?.maxReachableLetter, 'A-');
+  // Lab cannot reach the pass floor at all: best reachable letter is F
+  // even though the weighted percent looks passing.
+  const labDead = [
+    mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 50, 50),
+    mark('assignment', 0, 25, 'lab'), mark('mid', 0, 25, 'lab'), mark('final', 20, 50, 'lab'),
+  ];
+  const dead = courseTarget(labCourse2(), labDead, scale, 'D');
+  assert.equal(dead?.status, 'impossible');
+  assert.equal(dead?.maxReachableLetter, 'F');
+});
+
+test('target GPA round2: secured is a guarantee, future quiz/assignment can pull it down', () => {
+  // Earned exactly 50 (assignment+quiz+mid perfect), final remaining,
+  // target D: a future zero quiz/assignment pulls the average below
+  // 50, so this is on-track, not secured.
+  const atRisk = courseTarget(course(), [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', null, 50)], scale, 'D');
+  assert.equal(atRisk?.status, 'on-track');
+  assert.equal(atRisk?.parts[0].status, 'on-track');
+  // Once the final is graded nothing can pull it down: secured.
+  const done = courseTarget(course(), [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 0, 50)], scale, 'D');
+  assert.equal(done?.status, 'secured');
+});
+
+test('secured waits for a known future quiz even after the final is graded', () => {
+  const marks = [
+    mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25),
+    mark('final', 0, 50), // earned 50 = D floor, all from a/q+mid
+    { ...mark('quiz', null, 15), id: 'future-quiz' },
+  ];
+  // A future 0 quiz halves the quiz component: 50 -> 42.5 < 50.
+  assert.notEqual(courseTarget(course(), marks, scale, 'D')?.status, 'secured');
+  const done = marks.slice(0, 4);
+  assert.equal(courseTarget(course(), done, scale, 'D')?.status, 'secured');
+});
+
+test('missing lab scheme is never secured', () => {
+  const labNoScheme = course({ credits: 4, has_lab: true, theory_credits: 3, lab_credits: 1, scheme: { theory: { assignment: 10, quiz: 15, mid: 25, final: 50 } } });
+  const marks = [mark('assignment', 10, 10), mark('quiz', 15, 15), mark('mid', 25, 25), mark('final', 50, 50)];
+  assert.notEqual(courseTarget(labNoScheme, marks, scale, 'D')?.status, 'secured');
 });

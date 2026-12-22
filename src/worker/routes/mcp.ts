@@ -367,7 +367,14 @@ const TOOLS: Tool[] = [
         inputSchema: obj({}),
         run: async (ctx) => {
             const data = await must(ctx, 'GET', '/api/auth/me');
-            const { hasPassword, ...profile } = data.user ?? {};
+            // Only the fields profile:read promises — no email or
+            // internal id leaking past the scope description.
+            const u = data.user ?? {};
+            const profile = {
+                name: u.name ?? null, roll: u.roll ?? null,
+                program: u.program ?? null, semester: u.semester ?? null,
+                section: u.section ?? null,
+            };
             // Token auth sets no session user on ctx.c; give the CR
             // helpers a shim carrying the token's user.
             const shim = {
@@ -986,12 +993,15 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'cr_update_exam', scope: 'cr:exams:write',
-        description: 'CR: edit an exam entry, identified by its current courseCode and date.',
+        description: 'CR: edit an exam entry, identified by its current courseCode and date. To move it to another section, set program/semester/section to the destination and originalProgram/originalSemester/originalSection to where it currently lives (CR rights needed on both).',
         inputSchema: obj({
             ...targetProps, courseCode: str('New course code'), date: str('New date YYYY-MM-DD'),
             start: str('HH:MM'), end: str('HH:MM'),
             rooms: { type: 'array', items: { type: 'string' } }, teacher: str('Teacher (optional)'),
             originalCourseCode: str('Current course code'), originalDate: str('Current date YYYY-MM-DD'),
+            originalProgram: str('Current program (only when moving sections)'),
+            originalSemester: { type: 'integer', description: 'Current semester (only when moving sections)' },
+            originalSection: str('Current section (only when moving sections)'),
         }, ['courseCode', 'date', 'start', 'end', 'originalCourseCode', 'originalDate']),
         run: (ctx, args) => must(ctx, 'PUT', '/api/studenthub/cr/exams', { ...targetOf(ctx, args), ...args }),
     },

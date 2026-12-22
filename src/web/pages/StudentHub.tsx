@@ -1,23 +1,50 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
-import { localDateString, weekdayOfDate } from '@shared/makeup';
+import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
+import ErrorPage from '@/pages/ErrorPage';
+import { weekdayOfDate } from '@shared/makeup';
+import { diffDays, pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
-import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { PairToggleMode } from '@shared/secondaryNav';
-import PapersPage, { loadRecentPapers, rememberRecentPaper } from '@/components/papers/PapersPage';
-import TasksPage from '@/components/tasks/TasksPage';
-import StudyPlansPage from '@/components/study/StudyPlansPage';
-import PaperViewer from '@/components/papers/PaperViewer';
+import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
+import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
-import TimetableTab from '@/components/schedule/TimetableTab';
 import TodayTab from '@/components/schedule/TodayTab';
-import YouTab from '@/components/you/YouTab';
+import GpaPageLayout from '@/components/gpa/GpaPageLayout';
+import type { useData } from '@/hooks/useData';
+import { Skeleton } from '@/components/shared';
+
+// Heavy tabs load on first open, not with Home: parsing every tab
+// (Tasks/Papers/Plans/You/CR editors) up front was the main-thread
+// jank behind tab/drawer animation on phones. Idle-prefetched
+// below, so taps stay instant and offline tabs still work after
+// the first visit (service worker caches each chunk on fetch).
+const loadTimetableTab = () => import('@/components/schedule/TimetableTab');
+const loadPapersPage = () => import('@/components/papers/PapersPage');
+const loadTasksPage = () => import('@/components/tasks/TasksPage');
+const loadStudyPlansPage = () => import('@/components/study/StudyPlansPage');
+const loadPaperViewer = () => import('@/components/papers/PaperViewer');
+const loadYouTab = () => import('@/components/you/YouTab');
+// GPA/Target/Attendance are tabs in this page now, not separate
+// routes (Jim, 22 Dec 2026); their chunks still load on first
+// open / idle prefetch, never with Home.
+const loadDashboard = () => import('@/components/gpa/Dashboard');
+const loadTargetGpaPage = () => import('@/components/gpa/TargetGpaPage');
+const loadAttendancePage = () => import('@/components/attendance/AttendancePage');
+const TimetableTab = lazy(loadTimetableTab);
+const PapersPage = lazy(loadPapersPage);
+const TasksPage = lazy(loadTasksPage);
+const StudyPlansPage = lazy(loadStudyPlansPage);
+const PaperViewer = lazy(loadPaperViewer);
+const YouTab = lazy(loadYouTab);
+const Dashboard = lazy(loadDashboard);
+const TargetGpaPage = lazy(loadTargetGpaPage);
+const AttendancePage = lazy(loadAttendancePage);
 import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
@@ -27,10 +54,6 @@ import {
   fetchStudentHubExams,
   fetchStudentHubPapers,
   fetchStudentHubTasks,
-  createStudentHubTask,
-  updateStudentHubTask,
-  deleteStudentHubTask,
-  toggleStudentHubTaskDone,
   createStudentHubTaskTag,
   updateStudentHubTaskTag,
   deleteStudentHubTaskTag,
@@ -56,7 +79,6 @@ import {
   loadDroppedCourseCodes,
   loadAcademicProfile,
   loadStudentHubSchedule,
-  loadLastStudentHubTab,
   migrateLegacyDroppedCourseCodes,
   resetRoutineOverrides,
   saveDroppedCourseCodes,
@@ -71,10 +93,12 @@ import {
   loadCachedExams,
   loadCachedPapers,
   loadCachedTasks,
+  saveCachedTasks,
   loadTaskQueue,
   enqueueTaskMutation,
   replayTaskQueue,
-  isNetworkError,
+  newClientOpId,
+  nextTempId,
   updateRemovedCourseCodes,
   updateAcademicProfile,
   fetchCrStatus,
@@ -98,7 +122,6 @@ import {
 } from '@/types/studentHub';
 
 export type { StudentHubTab } from '@/types/studentHub';
-export { default as StudentHubNavigation } from '@/components/nav/BottomNavBar';
 
 // Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
 function formatProfileLine(program: string, semester: number, section: string | null | undefined): string {
@@ -111,19 +134,28 @@ function formatProfileLine(program: string, semester: number, section: string | 
 export default function StudentHub({
   user,
   data,
+  dataHook,
   updateGradeScale,
   resetGradeScale,
   onLogout,
   onUserUpdated,
   onProgramSemesterSelect,
+  onNavRegister,
+  onNavUnregister,
 }: {
   user: AuthUser | null;
   data: AppData;
+  // Whole GPA data hook, spread into Dashboard on the GPA tab.
+  dataHook: ReturnType<typeof useData>;
   updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
   resetGradeScale: () => void;
   onLogout: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
+  // The one app-level BottomNavBar lives in App (Jim, 22 Dec
+  // 2026); StudentHub only reports tab/visibility/handler.
+  onNavRegister?: (activeTab: StudentHubTab, visible: boolean, handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
+  onNavUnregister?: (handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -131,6 +163,9 @@ export default function StudentHub({
     ? location.state as Record<string, unknown>
     : {};
   const requestedTab = routeState.activeTab;
+  // URL wins over history state; bare / is Home, never the last tab.
+  const urlTab = tabFromSearch(location.search);
+  const invalidRoute = hasInvalidSettingsSearch(location.search) || hasInvalidTabSearch(location.search);
   const requestedYouSubpage = routeState.studentHubYouPage;
   const isYouSubpage =
     requestedYouSubpage === 'teachers'
@@ -138,14 +173,9 @@ export default function StudentHub({
     || requestedYouSubpage === 'settings'
     || settingsFromSearch(location.search).page !== null;
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
-    () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
+    () => isYouSubpage ? 'You' : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today',
   );
-  useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
-  // GPA is the pinned last navbar slot but a route page: a stale
-  // 'Gpa' tab state (refresh/deep link) lands on /gpa, not blank.
-  useEffect(() => {
-    if (activeTab === 'Gpa') navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
-  }, [activeTab, navigate]);
+  useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
 
   // Phone back-button rules: Home (Today) is the bottom of the
   // history stack, at most one navbar page sits above it, subpages
@@ -158,13 +188,13 @@ export default function StudentHub({
   const bottomIdxRef = useRef<number | null>(null);
   const pendingTabRef = useRef<StudentHubTab | null>(null);
   useEffect(() => {
-    if (seededRef.current) return;
+    if (seededRef.current || invalidRoute) return;
     seededRef.current = true;
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
     const initialTab = hasSubpage
       ? 'You'
-      : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today';
+      : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today';
     if (routeState.seeded) {
       // Reload mid-stack: the stack is already shaped
       // [Today, navbar?, subpage?], so the bottom is below us.
@@ -181,11 +211,22 @@ export default function StudentHub({
     // popping back to it leaves the previous tab on screen.
     bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
-    if (initialTab !== 'Today') {
-      navigate('/', { state: { activeTab: initialTab, seeded: true } });
+    if (initialTab === 'Target') {
+      // Target reached directly (deep link) has no GPA entry
+      // below it: seed the pair GPA (base) under Target (upper),
+      // so back from Target lands on GPA, then Home.
+      navigate('/?tab=gpa', { state: { activeTab: 'Gpa', pairLevel: 0, seeded: true } });
+      navigate('/?tab=target', { state: { activeTab: 'Target', pairLevel: 1, seeded: true } });
+    } else if (initialTab !== 'Today') {
+      navigate(`/${tabSearch(initialTab)}`, {
+        state: {
+          activeTab: initialTab, seeded: true,
+          pairLevel: initialTab === 'Gpa' || initialTab === 'Tasks' ? 0 : null,
+        },
+      });
     }
     if (hasSubpage) {
-      navigate('/', { state: { ...routeState, activeTab: initialTab, seeded: true } });
+      navigate(`${location.pathname}${location.search}`, { state: { ...routeState, activeTab: initialTab, seeded: true } });
     }
     // Runs once on mount to shape the initial history stack.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -197,11 +238,13 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate('/', { state: { activeTab: pendingTab, seeded: true } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Gpa' || pendingTab === 'Tasks' ? 0 : null } });
       setActiveTab(pendingTab);
       return;
     }
-    const entryTab = tabForHistoryEntry(requestedTab);
+    const entryTab = settingsFromSearch(location.search).page !== null
+      ? 'You'
+      : tabFromSearch(location.search) ?? tabForHistoryEntry(requestedTab);
     if (isStudentHubTab(entryTab) && entryTab !== activeTab) {
       setActiveTab(entryTab);
     }
@@ -249,17 +292,28 @@ export default function StudentHub({
         return;
       }
     }
-    navigate('/', {
+    navigate(`/${tabSearch(tab)}`, {
       replace: mode === 'replace',
       state: {
         activeTab: tab,
         seeded: true,
-        // Plans pushed by the toggle is the pair upper level;
-        // Tasks is the base. Other tabs carry no pair level.
-        pairLevel: tab === 'Plans' && pairMode === 'push' ? 1 : tab === 'Tasks' ? 0 : null,
+        // Plans/Target pushed by the toggle are the pair upper
+        // level; Tasks/GPA are the base. Other tabs: no level.
+        pairLevel: (tab === 'Plans' || tab === 'Target') && pairMode === 'push' ? 1
+          : tab === 'Tasks' || tab === 'Gpa' ? 0 : null,
       },
     });
   };
+  // Report tab/visibility/handler to App's BottomNavBar before
+  // paint, so the slider targets the right slot in the same
+  // frame the tab changes. App guards the state update, so
+  // registering every render cannot loop.
+  const selectTabRef = useRef(selectTab);
+  selectTabRef.current = selectTab;
+  useLayoutEffect(() => {
+    onNavRegister?.(activeTab, !isYouSubpage && !invalidRoute, selectTab);
+  });
+  useLayoutEffect(() => () => onNavUnregister?.(selectTabRef.current), [onNavUnregister]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
     () => getStoredFlag(INSTALL_DISMISSED_KEY),
@@ -284,6 +338,9 @@ export default function StudentHub({
   const [coursePreferenceError, setCoursePreferenceError] = useState('');
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
+  const [homeRetry, setHomeRetry] = useState(0);
+  const [tasksError, setTasksError] = useState('');
+  const [examsError, setExamsError] = useState('');
   const [availablePrograms, setAvailablePrograms] = useState<string[]>([]);
   const [hasConfiguredAvailability, setHasConfiguredAvailability] = useState(false);
   const [profileAvailability, setProfileAvailability] = useState<{
@@ -301,13 +358,21 @@ export default function StudentHub({
   const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
   const [openAddSignal, setOpenAddSignal] = useState(0);
   const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
-  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
+  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(() => loadRecentPapers(user?.id ?? null));
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [crSections, setCrSections] = useState<CrSection[]>([]);
   const [crApplication, setCrApplication] = useState<CrApplication | null>(null);
   const [openProgramPickerSignal, setOpenProgramPickerSignal] = useState(0);
   const [tasks, setTasks] = useState<StudentHubTask[]>([]);
+  // False until cached/fresh tasks land once, so Tasks does not
+  // flash its empty state over tasks that exist (reload, 22 Dec).
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  // Owner+profile the current tasks belong to, set when tasks data
+  // lands. The cache-persist effect below writes only while this
+  // still matches, so switching programme never files the previous
+  // programme's tasks under the new cache key.
+  const tasksOwnerKeyRef = useRef('');
   const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
   useEffect(() => {
     if (!user) { setIsAdmin(false); return; }
@@ -321,7 +386,7 @@ export default function StudentHub({
   useEffect(() => {
     if (!user) { setIsOwner(false); setCrSections([]); setCrApplication(null); return; }
     let cancelled = false;
-    void fetchCrStatus()
+    void fetchCrStatus(user.id)
       .then((status) => {
         if (cancelled) return;
         setIsOwner(status.isOwner);
@@ -488,11 +553,13 @@ export default function StudentHub({
           ? 'Good evening'
           : 'Good night';
 
+  // Campus (PKT) date label, matching today's classes below.
   const today = new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-  }).format(new Date());
+    timeZone: 'UTC',
+  }).format(new Date(`${pktToday(clock)}T12:00:00Z`));
   const hasSavedUserProfile = Boolean(user?.program && user.semester);
   const currentProgram = hasSavedUserProfile ? user?.program : localAcademicProfile?.program;
   const currentSemester = hasSavedUserProfile ? user?.semester : localAcademicProfile?.semester;
@@ -554,8 +621,8 @@ export default function StudentHub({
     if (cached) setExams(cached);
     const refresh = () => {
       void fetchStudentHubExams(currentProgram, currentSemester, currentSection ?? null)
-        .then((list) => { if (!cancelled) setExams(list); })
-        .catch(() => { /* cached list stays */ });
+        .then((list) => { if (!cancelled) { setExams(list); setExamsError(''); } })
+        .catch(() => { if (!cancelled && !cached) setExamsError('Could not load your exams.'); });
     };
     refresh();
     window.addEventListener('online', refresh);
@@ -563,13 +630,16 @@ export default function StudentHub({
       cancelled = true;
       window.removeEventListener('online', refresh);
     };
-  }, [currentProgram, currentSemester, currentSection]);
+  }, [currentProgram, currentSemester, currentSection, homeRetry]);
 
   const visibleSlotIds = visibleSchedule.slots.map((slot) => slot.id);
   const visibleSlotIdsKey = visibleSlotIds.join(',');
   // Server/cached tasks with still-queued offline mutations applied,
   // so what the student did offline is what they see after a reload.
   const applyTasksData = (data: Awaited<ReturnType<typeof fetchStudentHubTasks>>) => {
+    if (user && currentProgram && currentSemester) {
+      tasksOwnerKeyRef.current = `${user.id}:${currentProgram}:${currentSemester}:${currentSection ?? ''}`;
+    }
     const queue = user ? loadTaskQueue(user.id) : [];
     setTasks(applyQueuedOps(data.tasks, queue, (op) => {
       const body = op.body;
@@ -594,6 +664,7 @@ export default function StudentHub({
       } satisfies StudentHubTask;
     }));
     setTaskTags(data.tags);
+    setTasksLoaded(true);
     if (data.isAdmin) setIsAdmin(true);
     if (data.crSections?.length) setCrSections(data.crSections);
     if (data.isOwner) setIsOwner(true);
@@ -603,18 +674,33 @@ export default function StudentHub({
     const data = await fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIds);
     applyTasksData(data);
   };
+  // Cache follows the rendered tasks, optimistic mutations included.
+  // Before this, only a fetch wrote the cache: delete a task, reload
+  // before the next fetch, and the stale cache resurrected it until
+  // fresh data landed (beta check, 22 Dec). Same for a just-created
+  // task vanishing or an edit/done flipping back.
   useEffect(() => {
-    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    if (!tasksLoaded || !user || !currentProgram || !currentSemester) return;
+    if (tasksOwnerKeyRef.current !== `${user.id}:${currentProgram}:${currentSemester}:${currentSection ?? ''}`) return;
+    saveCachedTasks(currentProgram, currentSemester, currentSection ?? null, user.id, {
+      tasks, tags: taskTags, isAdmin, isOwner, crSections,
+    });
+  }, [tasks, taskTags, tasksLoaded, user, currentProgram, currentSemester, currentSection, isAdmin, isOwner, crSections]);
+  useEffect(() => {
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); if (!user) setTasksLoaded(true); return; }
     let cancelled = false;
     const cached = loadCachedTasks(currentProgram, currentSemester, currentSection ?? null, user.id);
     if (cached) applyTasksData(cached);
     const refresh = () => {
       // Replay anything queued offline first, then pull fresh data.
       void replayTaskQueue(user.id)
-        .catch(() => 0)
+        .catch(() => null)
         .then(() => fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : []))
-        .then((data) => { if (!cancelled) applyTasksData(data); })
-        .catch(() => { /* cached tasks stay on screen */ });
+        .then((data) => { if (!cancelled) { applyTasksData(data); setTasksError(''); } })
+        .catch(() => {
+          setTasksLoaded(true); /* cached tasks stay on screen */
+          if (!cancelled && !cached) setTasksError('Could not load your deadlines and tasks.');
+        });
     };
     refresh();
     window.addEventListener('online', refresh);
@@ -623,7 +709,7 @@ export default function StudentHub({
       window.removeEventListener('online', refresh);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey]);
+  }, [user?.id, currentProgram, currentSemester, currentSection, visibleSlotIdsKey, homeRetry]);
 
   // Re-read tasks/tags when entering Tasks: a tag created in
   // Plan settings writes the same task_tags table, but this
@@ -634,23 +720,37 @@ export default function StudentHub({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
+  // Every task mutation queues FIRST (stable temp/idempotency IDs),
+  // then replays. Actions on a temp task fold into its queued
+  // create; actions during replay rewrite to the real ID when the
+  // create settles. Nothing is sent directly, so ordering holds and
+  // an offline mutation is never lost.
+  const queueTaskMutation = (op: Parameters<typeof enqueueTaskMutation>[1]) => {
+    if (!user) return;
+    const ownerId = user.id;
+    enqueueTaskMutation(ownerId, op);
+    void replayTaskQueue(ownerId).then((result) => {
+      if (userIdRef.current !== ownerId) return;
+      if (Object.keys(result.idMap).length) {
+        setTasks((cur) => cur.map((x) => result.idMap[x.id] ? { ...x, id: result.idMap[x.id] } : x));
+      }
+      // A genuine rejection dropped an op: revert optimistic state
+      // to server truth (remaining queued ops re-apply on top). A
+      // dropped create is confirmed never to have existed, so its
+      // optimistic ghost leaves state (and the cache that follows
+      // state) at once — a failed refresh must not keep it alive.
+      const droppedTempIds = result.dropped.flatMap((dropped) => dropped.kind === 'create' ? [dropped.tempId] : []);
+      if (droppedTempIds.length) {
+        setTasks((cur) => cur.filter((x) => !droppedTempIds.includes(x.id)));
+      }
+      if (result.dropped.length) void refreshTasks().catch(() => {});
+    }).catch(() => {});
+  };
+
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;
     setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done, doneAt: done ? new Date().toISOString() : null } : x));
-    if (task.id < 0) {
-      // Not on the server yet: fold into its queued create.
-      if (user) enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });
-      return;
-    }
-    try {
-      await toggleStudentHubTaskDone(task.id, done);
-    } catch (error) {
-      if (user && isNetworkError(error)) {
-        enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });
-      } else {
-        await refreshTasks().catch(() => {});
-      }
-    }
+    queueTaskMutation({ kind: 'done', id: task.id, done });
   };
 
   // Dropped-course deadlines leave student views instantly, even
@@ -666,7 +766,7 @@ export default function StudentHub({
     .filter((code) => !droppedCourseSet.has(code));
   const myCourseCodesKey = myCourseCodes.join(',');
   useEffect(() => {
-    if (!myCourseCodesKey) return;
+    if (!myCourseCodesKey) { setPapers([]); setPaperCourses([]); return; }
     let cancelled = false;
     const codes = myCourseCodesKey.split(',');
     const cached = loadCachedPapers(codes);
@@ -719,6 +819,7 @@ export default function StudentHub({
       const profile = loadAcademicProfile(user.id);
       if (!profile) return;
       try {
+        if (userIdRef.current !== user.id) return;
         const updatedUser = await updateAcademicProfile(profile);
         if (cancelled) return;
         setPendingAcademicProfileSync(user.id, false);
@@ -739,6 +840,18 @@ export default function StudentHub({
   useEffect(() => {
     const timer = window.setInterval(() => setClock(new Date()), 60_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  // Warm the lazy tab chunks once Home is up, one per idle slice in
+  // navbar order (PaperViewer last: only reached from Papers): first
+  // paint stays light, later taps (and offline revisits) hit a
+  // cached chunk. Shared queue with App — see idlePrefetch.
+  useEffect(() => {
+    prefetchOnIdle([
+      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage],
+      [3, loadDashboard], [4, loadStudyPlansPage], [5, loadYouTab],
+      [6, loadTargetGpaPage], [7, loadAttendancePage], [8, loadPaperViewer],
+    ]);
   }, []);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {
@@ -855,12 +968,12 @@ export default function StudentHub({
       cancelled = true;
       window.removeEventListener('online', refresh);
     };
-  }, [currentProgram, currentSemester, currentSection, user?.id]);
+  }, [currentProgram, currentSemester, currentSection, user?.id, homeRetry]);
 
-  const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
+  const todayDate = pktToday(clock); // campus date, not device-local
+  const todayDay = weekdayOfDate(todayDate) as typeof studentHubWeekDays[number];
   // Makeup classes: dropped/hidden courses hide them like regular
   // slots; past dates never reach student views (CR list keeps them).
-  const todayDate = localDateString(clock);
   const visibleMakeup = (schedule.makeupClasses ?? [])
     .filter((makeup) => makeup.date >= todayDate
       && !droppedCourseSet.has(makeup.courseCode.toUpperCase())
@@ -1138,7 +1251,7 @@ export default function StudentHub({
     const mode = loadMode();
     const request = preferencesSyncRef.current.then(async () => {
       if (userIdRef.current !== ownerId) return;
-      await updatePreferences({ theme, mode });
+      await updatePreferences({ theme, mode }, ownerId);
       if (loadTheme() === theme && loadMode() === mode) {
         saveThemeOwner(ownerId);
         setPendingThemeSync(ownerId, false);
@@ -1177,7 +1290,7 @@ export default function StudentHub({
           await syncTheme(ownerId);
         }
         if (hasPendingPreferenceSync(ownerId, 'onboardingSeen')) {
-          await syncOnboardingSeen(ownerId, loadOnboardingSeen());
+          await syncOnboardingSeen(ownerId, loadOnboardingSeen(ownerId));
         }
         if (hasPendingPreferenceSync(ownerId, 'activeSemesterId')) {
           await syncActiveSemesterId(ownerId, loadActiveSemesterId(ownerId));
@@ -1185,9 +1298,12 @@ export default function StudentHub({
         if (hasPendingThemeSync(ownerId)) return;
         const themeAtStart = loadTheme();
         const modeAtStart = loadMode();
-        const onboardingAtStart = loadOnboardingSeen();
+        // Guest preferences never adopt silently: guest theme /
+        // onboarding move only through the explicit guest-merge
+        // choice (GuestMergePrompt), never here.
+        const onboardingAtStart = loadOnboardingSeen(ownerId);
         const semesterAtStart = loadActiveSemesterId(ownerId);
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(ownerId);
         if (cancelled || userIdRef.current !== ownerId) return;
         if (hasPendingThemeSync(ownerId)
           || hasPendingPreferenceSync(ownerId, 'onboardingSeen')
@@ -1200,10 +1316,14 @@ export default function StudentHub({
           saveThemeOwner(ownerId);
           // Settings/Home toggles re-read on this event.
           window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
-        } else if (loadThemeOwner() === null || loadThemeOwner() === ownerId) {
+        } else if (loadThemeOwner() === ownerId) {
+          // This account's own local copy, not yet on the server.
           setPendingThemeSync(ownerId, true);
           await syncTheme(ownerId);
         } else {
+          // No account theme saved: defaults, not the guest theme.
+          // Guest theme stays guest-scoped until the explicit
+          // guest-merge choice adopts it.
           saveTheme('glass', { silent: true });
           saveMode('light', { silent: true });
           saveThemeOwner(ownerId);
@@ -1219,7 +1339,7 @@ export default function StudentHub({
             saveOnboardingSeen(Boolean(prefs.onboardingSeen), ownerId);
           }
         } else if (onboardingAtStart
-          && (loadOnboardingOwner() === null || loadOnboardingOwner() === ownerId)) {
+          && loadOnboardingOwner() === ownerId) {
           saveOnboardingSeen(true, ownerId);
           await syncOnboardingSeen(ownerId, true);
         } else if (loadOnboardingOwner() !== null && loadOnboardingOwner() !== ownerId) {
@@ -1310,18 +1430,20 @@ export default function StudentHub({
   };
   const handleApplyCr = async (message: string, screenshots: Blob[]) => {
     await applyForCr(message, screenshots);
-    const status = await fetchCrStatus().catch(() => null);
+    const status = await fetchCrStatus(user?.id).catch(() => null);
     if (status) {
       setCrSections(status.crSections);
       setCrApplication(status.application);
       setIsOwner(status.isOwner);
     }
   };
+  if (invalidRoute) return <ErrorPage kind="404" />;
   return (
-    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
+      <Suspense fallback={<Skeleton rows={4} card />}>
       {/* Top-right trio lives on Home only (TodayTab header); other
           pages keep their original headers (Jim, 20 Dec 2026). */}
       {activeTab === 'Today' && (
@@ -1336,12 +1458,13 @@ export default function StudentHub({
           schedule={timetableSchedule}
           scheduleLoading={scheduleLoading}
           scheduleError={scheduleError}
+          loadError={scheduleError || tasksError || examsError}
+          onRetry={() => setHomeRetry((n) => n + 1)}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           nextExamPapers={(() => {
-            const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
               .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
-              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
               .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (!upcoming) return null;
@@ -1352,10 +1475,9 @@ export default function StudentHub({
             };
           })()}
           onOpenPapers={() => {
-            const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
               .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
-              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
               .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
@@ -1420,7 +1542,7 @@ export default function StudentHub({
               .catch(() => {});
           }}
           onOpenPaper={(paper, set) => {
-            setRecentPapers(rememberRecentPaper(paper));
+            setRecentPapers(rememberRecentPaper(paper, user?.id ?? null));
             setOpenPaperSet(set);
             setOpenPaper(paper);
           }}
@@ -1429,65 +1551,49 @@ export default function StudentHub({
       {activeTab === 'Tasks' && (
         <TasksPage
           tasks={visibleTasks}
+          loading={!tasksLoaded}
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           canUse={Boolean(user)}
+          userId={user?.id ?? null}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
-            // Optimistic: show the task and close the form instantly;
-            // the request runs in the background (no refetch — the
-            // create response carries the real task). On failure the
-            // refresh below reverts to server truth.
+            // Queue FIRST, then replay: the create is durable with
+            // a stable temp ID + clientOpId before any network
+            // attempt, so toggle/edit/delete in the in-flight
+            // window fold in or rewrite to the real ID — never lost.
             const body = { scope: draft.scope, kind: draft.kind, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place };
+            const queuedTempIds = user
+              ? loadTaskQueue(user.id).flatMap((op) => op.kind === 'create' ? [op.tempId] : [])
+              : [];
             const optimistic: StudentHubTask = {
-              id: editing?.id ?? -Date.now(), scope: draft.scope, kind: draft.kind,
-              program: null, semester: null, section: null,
+              id: editing?.id ?? nextTempId([...tasks.map((t) => t.id), ...queuedTempIds]),
+              scope: draft.scope, kind: draft.kind,
+              program: editing?.program ?? null, semester: editing?.semester ?? null, section: editing?.section ?? null,
               title: draft.title, tag: draft.tags[0]?.title ?? '', tagColor: draft.tags[0]?.color ?? '#16336d',
               tags: draft.tags, courseCode: draft.courseCode || null, slotIds: editing?.slotIds ?? [],
               dueAt: draft.dueAt, place: draft.place || null, createdBy: user?.id ?? '', done: editing?.done ?? false,
             };
             setTasks((cur) => [...cur.filter((x) => x.id !== optimistic.id), optimistic]
               .sort((a, b) => a.dueAt.localeCompare(b.dueAt)));
-            void (async () => {
-              // Editing a task that only exists in the offline queue:
-              // fold the edit into its queued create.
-              if (editing && editing.id < 0) {
-                if (user) enqueueTaskMutation(user.id, { kind: 'update', id: editing.id, body });
-                return;
-              }
-              try {
-                if (editing) { await updateStudentHubTask(editing.id, body); }
-                else {
-                  const res = await createStudentHubTask(body) as { task?: StudentHubTask };
-                  if (res.task) setTasks((cur) => cur.map((x) => x.id === optimistic.id ? res.task! : x));
-                }
-              } catch (error) {
-                if (user && isNetworkError(error)) {
-                  // No internet: keep the optimistic task, replay later.
-                  if (editing) enqueueTaskMutation(user.id, { kind: 'update', id: editing.id, body });
-                  else enqueueTaskMutation(user.id, { kind: 'create', tempId: optimistic.id, body, done: optimistic.done });
-                } else {
-                  await refreshTasks().catch(() => {});
-                }
-              }
-            })();
+            if (editing) {
+              queueTaskMutation({ kind: 'update', id: editing.id, body });
+            } else {
+              queueTaskMutation({
+                kind: 'create', tempId: optimistic.id, clientOpId: newClientOpId(),
+                body, done: optimistic.done,
+              });
+            }
           }}
           onDelete={async (task) => {
             setTasks((cur) => cur.filter((x) => x.id !== task.id));
-            if (task.id < 0) {
-              if (user) enqueueTaskMutation(user.id, { kind: 'delete', id: task.id });
-              return;
-            }
-            void deleteStudentHubTask(task.id).catch((error: unknown) => {
-              if (user && isNetworkError(error)) {
-                enqueueTaskMutation(user.id, { kind: 'delete', id: task.id });
-              } else {
-                void refreshTasks().catch(() => {});
-              }
-            });
+            // Temp task: cancels its queued create, or — if the
+            // create is replaying right now — settling queues a
+            // delete for the real ID. Real task: queued delete.
+            queueTaskMutation({ kind: 'delete', id: task.id });
           }}
           onCreateTag={async (scope, title, color, target) => {
-            setTaskTags((cur) => [...cur, { id: -Date.now(), scope, title, color }]);
+            setTaskTags((cur) => [...cur, { id: nextTempId(cur.map((t) => t.id)), scope, title, color }]);
             void createStudentHubTaskTag({ scope, title, color, program: target?.program ?? currentProgram, semester: target?.semester ?? currentSemester, section: target ? target.section : currentSection })
               .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
@@ -1504,7 +1610,28 @@ export default function StudentHub({
         />
       )}
       {activeTab === 'Plans' && <StudyPlansPage user={user} />}
-      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
+      {activeTab === 'Gpa' && (
+        <GpaPageLayout topLevel>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
+      {activeTab === 'Target' && (
+        <GpaPageLayout title="Target GPA" topLevel>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <TargetGpaPage data={data} userId={user?.id ?? null} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
+      {activeTab === 'Attendance' && (
+        <GpaPageLayout title="Attendance" onBack={() => selectTab('Today')}>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <AttendancePage user={user} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}
@@ -1583,13 +1710,8 @@ export default function StudentHub({
           onSetSection={openSectionSetup}
         />
       )}
+      </Suspense>
       </ErrorBoundary>
-      {!isYouSubpage && (
-        <BottomNavBar
-          activeTab={activeTab}
-          onTabSelect={selectTab}
-        />
-      )}
     </div>
   );
 }

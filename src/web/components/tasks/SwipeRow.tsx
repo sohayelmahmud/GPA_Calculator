@@ -107,7 +107,7 @@ export default function SwipeRow({ children, position, lifted, shift, showHandle
         willChange: lifted || shift ? 'transform' : undefined,
         zIndex: lifted ? 10 : undefined,
         boxShadow: lifted ? '0 12px 28px rgba(0,0,0,0.22)' : undefined,
-        transition: lifted ? 'box-shadow 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
+        transition: lifted ? 'transform 150ms ease' : 'transform 220ms cubic-bezier(0.2, 0, 0, 1)',
       }}>
       <div aria-hidden className="absolute inset-0 flex items-center justify-between text-xs font-extrabold text-white"
         style={{
@@ -122,7 +122,9 @@ export default function SwipeRow({ children, position, lifted, shift, showHandle
       <div style={{ transform: `translateX(${dx}px)`, transition: state.current ? 'none' : 'transform 180ms ease', touchAction: 'pan-y' }}
         onPointerDown={(e) => {
           suppress.current = false;
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
+          // No pointer capture yet: capturing here retargets the
+          // click to this wrapper, so a plain mouse click never
+          // reaches the row's edit handler (Enter still worked).
           state.current = { x: e.clientX, y: e.clientY, dx: 0, held: false };
         }}
         onPointerMove={(e) => {
@@ -130,7 +132,12 @@ export default function SwipeRow({ children, position, lifted, shift, showHandle
           const moveX = e.clientX - st.x; const moveY = e.clientY - st.y;
           if (Math.abs(moveY) > Math.abs(moveX) && Math.abs(moveY) > 12) { end(false); return; }
           st.dx = Math.max(swipeLeft !== 'none' ? -96 : 0, Math.min(swipeRight !== 'none' ? 96 : 0, moveX));
-          if (Math.abs(st.dx) > 8) suppress.current = true;
+          if (Math.abs(st.dx) > 8 && !suppress.current) {
+            // Real swipe: capture now so the drag keeps tracking
+            // outside the row; the click after it is suppressed.
+            suppress.current = true;
+            try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* mouse */ }
+          }
           setDx(st.dx);
         }}
         onPointerUp={() => end(true)}

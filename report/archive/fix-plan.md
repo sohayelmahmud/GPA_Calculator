@@ -25,7 +25,6 @@ Small pieces, one commit each, on `muse/studenthub-fixes`. Jim reviews and merge
 ## Blocked on data / Phase 1 audit
 
 - Import routine options + set active term → timetable editor goes live; then verify add/edit/drop/restore end to end.
-- Fix live catalogue rows: duplicate BCS-1 sections, "MTH092-MTH092" 0 credits, HUM120 missing day (admin/import side).
 - Verify remote D1 migration ledger (0001–0007), then remove runtime DDL from `ensureProgramSchedule`.
 - Section label canonicalisation (BCS-11A class): one stored format + shared formatter; needs a data check first to know existing stored values.
 

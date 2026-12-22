@@ -4,6 +4,7 @@ import type { AppData } from '@shared/types';
 import { pruneTargetGpa, type TargetGpaPreference } from '@shared/preferences';
 import { courseTarget, currentBeforeSemester, projectedTarget, requiredSgpaForTarget, type PartTarget, type TradeoffTable } from '@shared/targetGpa';
 import { classifySemesters } from '@shared/semesterCompletion';
+import { computeCourse } from '@shared/grade';
 import { Card, Icon } from '@/components/shared';
 import {
   fetchPreferences, hasPendingPreferenceSync, loadActiveSemesterId, loadTargetGpa,
@@ -58,6 +59,7 @@ function partLine(part: PartTarget): string {
   // Marks numbers first (Mid /25, Final /50), percent secondary — Jim, 19 Dec 2026.
   // Old avg%-only line kept for reference:
   // return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
+  if (part.requiredAvgPercent <= 0) return `${name}: keep your current average — not yet guaranteed.`;
   if (part.requiredMarks.length > 0) {
     const marks = part.requiredMarks
       .map((item) => {
@@ -80,7 +82,9 @@ const markText = (need: number, max: number) => {
 // table in the same space as the fixed lines. Tap a column to select it.
 function Tradeoff({ table }: { table: TradeoffTable }) {
   const [selected, setSelected] = useState(table.defaultIndex);
-  const column = table.columns[selected] ?? table.columns[table.defaultIndex];
+  const column = table.columns[selected] ?? table.columns[table.defaultIndex] ?? table.columns[0];
+  // No feasible theory/lab split (e.g. pass floors rule every column out).
+  if (!column) return <p className="text-xs text-[#667085]">No feasible theory/lab split for this target.</p>;
   // Selected column: soft tint joining both rows (rounded top/bottom),
   // bold navy numbers, no outline (Jim, 19 Dec 2026).
   const cell = (index: number, content: string, row: 'top' | 'bottom', impossible = false) => (
@@ -97,7 +101,7 @@ function Tradeoff({ table }: { table: TradeoffTable }) {
       <tbody>
         <tr className="border-b border-[#e4e6e1]">
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Theory Final</th>
-          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0), 'top'))}
+          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0), 'top', item.theoryStatus === 'impossible'))}
         </tr>
         <tr>
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Lab Final</th>
@@ -108,7 +112,7 @@ function Tradeoff({ table }: { table: TradeoffTable }) {
       </tbody>
     </table>
     <p className="mt-1 text-xs text-[#667085]">
-      Theory {markText(column.theoryFinal, column.theoryMax)} → Lab need{' '}
+      Theory {markText(column.theoryFinal, column.theoryMax)}{column.theoryStatus === 'impossible' ? ' (below theory pass floor)' : ''} → Lab need{' '}
       {column.labStatus === 'impossible' ? `>${column.labMax} (impossible)` : markText(column.labNeed, column.labMax)}
       {column.labStatus === 'secured' ? ' — already secured' : ''}
     </p>
@@ -146,7 +150,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           return;
         }
         const localAtStart = JSON.stringify(loadTargetGpa(userId));
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (cancelled || JSON.stringify(loadTargetGpa(userId)) !== localAtStart) return;
         if (prefs && 'targetGpa' in prefs && prefs.targetGpa) {
           const server = pruneTargetGpa(prefs.targetGpa, data.courses.map((course) => course.id));
@@ -199,7 +203,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="target" /></div>
       <h2 className="font-semibold text-[#172235]">Add a semester and courses first</h2>
       <p className="mt-1 text-sm text-[#667085]">Target GPA reads your GPA Calculator courses and marks.</p>
-      <Link to="/gpa" className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open GPA Calculator</Link>
+      <Link to="/?tab=gpa" state={{ activeTab: 'Gpa', pairLevel: 0, seeded: true }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open GPA Calculator</Link>
     </Card>;
   }
 
@@ -208,7 +212,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest targets stay on this device. Sign in to sync targets.</p>}
       {projection && projection.projectedSgpa !== null && (
         <div aria-hidden={!heroOut}
-          className={`fixed left-1/2 top-1.5 z-30 w-[calc(100%-1.5rem)] max-w-[26.5rem] -translate-x-1/2 rounded-2xl bg-[#16336d] px-5 py-2.5 text-white shadow-lg transition-all duration-300 ${heroOut ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-3 opacity-0'}`}>
+          className={`fixed left-1/2 top-1.5 z-30 w-[calc(100%-1.5rem)] max-w-[26.5rem] -translate-x-1/2 rounded-2xl bg-[#16336d] px-5 py-2.5 text-white shadow-lg transition-[translate,opacity] duration-300 ${heroOut ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-3 opacity-0'}`}>
           <div className="flex items-start justify-between gap-3 text-center">
             <div className="min-w-0">
               <p className="whitespace-nowrap text-[11px] font-bold uppercase tracking-wide text-[#cbd8f2]">Projected</p>
@@ -241,9 +245,9 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
             Semester picker sits outside the hero as its own row below. */}
         <div className="grid grid-cols-3 gap-2 text-center">
           <div className="min-w-0">
-            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Current CGPA</p>
+            <p className="text-[10px] font-bold uppercase leading-tight tracking-wide text-[#667085] min-[360px]:text-[11px]">Current CGPA</p>
             <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#172235]">{fmt(current.cgpa)}</p>
-            <p className="whitespace-nowrap text-[10px] text-[#667085] min-[360px]:text-[11px]">{current.doneCredits} credits done</p>
+            <p className="text-[10px] leading-tight text-[#667085] min-[360px]:text-[11px]">{current.doneCredits} credits done</p>
           </div>
           <div className="min-w-0">
             <label className="block text-[10px] font-bold uppercase tracking-wide text-[#344054] min-[360px]:text-[11px]">Target CGPA
@@ -260,7 +264,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
             <p className="mt-0.5 whitespace-nowrap text-[10px] text-[#667085]">tap to edit</p>
           </div>
           <div className="min-w-0">
-            <p className="whitespace-nowrap text-[10px] font-bold uppercase tracking-wide text-[#667085] min-[360px]:text-[11px]">Required SGPA</p>
+            <p className="text-[10px] font-bold uppercase leading-tight tracking-wide text-[#667085] min-[360px]:text-[11px]">Required SGPA</p>
             <p className="mt-0.5 text-[22px] font-extrabold leading-tight text-[#16336d]">{required ? fmt(Math.max(0, required.required)) : '—'}</p>
             <p className={`whitespace-nowrap text-[11px] font-extrabold ${required?.status === 'impossible' ? 'text-red-600' : 'text-emerald-700'}`}>
               {required ? (required.status === 'impossible' ? 'Impossible' : required.status === 'secured' ? 'Secured ✓' : 'Achievable ✓') : 'set target'}
@@ -273,22 +277,22 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           : required.status === 'secured'
             ? <p className="mt-1 text-center text-xs text-[#344054]">Already above target — this target is secured.</p>
             : required.firstSemester
-              ? <p className="mt-1 text-center text-xs text-[#344054]">First semester — required SGPA equals your target.</p>
+              ? <p className="mt-1 text-center text-xs text-[#344054]">No earlier semester recorded — required SGPA equals your target.</p>
               : null)}
         {projection && projection.projectedSgpa !== null && <>
           <hr className="my-2.5 border-[#e4e6e1]" />
           <p className="text-[11px] font-bold uppercase tracking-wide text-[#667085]">If every target is hit</p>
           <div className="mt-1.5 grid grid-cols-3 gap-2 text-center">
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Projected SGPA</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">Projected SGPA</p>
               <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedSgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">New CGPA</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">New CGPA</p>
               <p className="mt-0.5 text-xl font-extrabold leading-tight text-[#16336d]">{fmt(projection.projectedCgpa)}</p>
             </div>
             <div className="min-w-0">
-              <p className="whitespace-nowrap text-[11px] font-bold text-[#667085]">Buffer</p>
+              <p className="text-[11px] font-bold leading-tight text-[#667085]">Buffer</p>
               {required
                 ? <p className={`mt-0.5 text-xl font-extrabold leading-tight ${projection.projectedSgpa >= required.required ? 'text-emerald-700' : 'text-red-600'}`}>
                     {projection.projectedSgpa >= required.required ? '+' : '−'}{fmt(Math.abs(projection.projectedSgpa - required.required))}
@@ -318,13 +322,17 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       {courses.map((course) => {
         const letter = pref.courseTargets[course.id] ?? '';
         const target = letter ? courseTarget(course, data.marks, data.gradeScale, letter) : null;
+        // Current marks show whether or not a target grade is picked;
+        // before this, no target read as "no marks yet" (audit fix).
+        const computed = computeCourse(course, data.marks, data.gradeScale);
+        const current = { coursePercent: target?.currentPercent ?? computed.coursePercent, letter: target?.currentLetter ?? computed.letter };
         const chip = target?.status === 'secured' ? 'bg-emerald-100 text-emerald-800'
           : target?.status === 'impossible' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800';
         return <Card key={course.id}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-[#172235]">{course.code ? `${course.code} · ` : ''}{course.name}</h2>
-              <p className="mt-1 text-xs text-[#667085]">{course.credits} credits{target?.currentPercent !== null && target?.currentPercent !== undefined ? ` · now ${fmt(target.currentPercent, 1)}%${target.currentLetter ? ` (${target.currentLetter})` : ''}` : ' · no marks yet'}</p>
+              <p className="mt-1 text-xs text-[#667085]">{course.credits} credits{current.coursePercent !== null && current.coursePercent !== undefined ? ` · now ${fmt(current.coursePercent, 1)}%${current.letter ? ` (${current.letter})` : ''}` : ' · no marks yet'}</p>
             </div>
             {target && <span className={`shrink-0 rounded-full px-2 py-1 text-[11px] font-extrabold ${chip}`}>
               {target.status === 'secured' ? 'Secured' : target.status === 'impossible' ? 'Impossible' : 'On track'}

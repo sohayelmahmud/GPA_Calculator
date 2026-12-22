@@ -21,3 +21,33 @@ export function validateSchemePart(scheme: SchemeWeights, label: string): string
   }
   return null;
 }
+
+export interface CourseCreditsInput {
+  credits: number;
+  has_lab: boolean;
+  theory_credits: number | null;
+  lab_credits: number | null;
+}
+
+// Theory + lab credits must add up to the course credits. A mismatch
+// (credits 3, theory 3, lab 1) used to produce 133.3% course percents.
+// Lab courses must state both parts (either may be 0, e.g. lab-only
+// FYP); theory-only courses may leave both null or state theory=total.
+export function validateCourseCredits(input: CourseCreditsInput): string | null {
+  const { credits, has_lab, theory_credits, lab_credits } = input;
+  if (!Number.isFinite(credits) || credits < 0) return 'Course credits must be 0 or more.';
+  if (has_lab && (theory_credits === null || lab_credits === null)) {
+    return 'Theory and lab credits are required for a lab course.';
+  }
+  if (theory_credits !== null && (!Number.isFinite(theory_credits) || theory_credits < 0)) {
+    return 'Theory credits must be 0 or more.';
+  }
+  if (lab_credits !== null && (!Number.isFinite(lab_credits) || lab_credits < 0)) {
+    return 'Lab credits must be 0 or more.';
+  }
+  if (theory_credits !== null && lab_credits !== null
+    && Math.abs(theory_credits + lab_credits - credits) > 0.001) {
+    return `Theory + lab credits must add up to the course credits (${theory_credits} + ${lab_credits} != ${credits}).`;
+  }
+  return null;
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CharCounter } from '../shared/FieldError';
 import BottomSheet from '../shared/BottomSheet';
 import {
@@ -46,6 +46,7 @@ import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, isColorlessTag } from '../tasks/TasksCard';
 import { crDeadlineGroups, deadlineTag } from '@shared/deadlines';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
+import { pktToday } from '@shared/studyPlan';
 
 export interface CrProfileTarget {
   program: string | null;
@@ -56,6 +57,10 @@ export interface CrProfileTarget {
 interface PageProps {
   crSections: CrSection[];
   isOwner: boolean;
+  // Courses this user dropped for themselves (exams page only):
+  // the CR list stays whole-section, these just get labelled so
+  // its count does not look like it contradicts Home.
+  droppedCourseCodes?: string[];
   profileTarget: CrProfileTarget;
   onBack: () => void;
   onChanged: () => void;
@@ -258,11 +263,11 @@ interface ClassChangeDraft {
 // class-change form opens on the class's next occurrence.
 function nextOccurrence(day: string): string {
   const index = DAYS.indexOf(day);
-  const now = new Date();
-  if (index === -1) return localDateString(now);
-  const todayIndex = (now.getDay() + 6) % 7; // Mon=0 … Sun=6
+  const today = pktToday(); // campus date, not device-local
+  if (index === -1) return today;
+  const todayIndex = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(weekdayOfDate(today));
   const add = (index - todayIndex + 7) % 7;
-  return localDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + add));
+  return new Date(new Date(`${today}T12:00:00Z`).getTime() + add * 86_400_000).toISOString().slice(0, 10);
 }
 
 const CLASS_CHANGE_LABELS: Record<ClassChangeDraft['type'], string> = {
@@ -283,23 +288,28 @@ export function CrTimetablePage(props: PageProps) {
   const [bulkResult, setBulkResult] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
   const draftHybrid = draft?.type === 'Hybrid';
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const [slotList, exceptionList] = await Promise.all([
         fetchCrSlots(target),
         fetchCrClassExceptions(target).catch(() => [] as ClassException[]),
       ]);
+      if (seq !== loadSeq.current) return;
       setSlots(slotList);
       setExceptions(exceptionList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section timetable');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); setChange(null); setBulk(null); setBulkResult(''); }, [targetKey]);
@@ -435,7 +445,7 @@ export function CrTimetablePage(props: PageProps) {
   // shape as the per-class change above (segmented type, From/Until,
   // permanent toggle, note/link, Save placement) — design constant.
   const openBulk = () => {
-    const today = localDateString(new Date());
+    const today = pktToday();
     setError('');
     setBulkResult('');
     setBulk({ scope: 'whole-day', type: 'cancelled', startDate: today, endDate: today, permanent: false, note: '', link: '' });
@@ -851,7 +861,7 @@ export function CrTimetablePage(props: PageProps) {
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => {
-          const today = localDateString(new Date());
+          const today = pktToday();
           const activeChange = exceptions.find((exception) =>
             (exception.slotId === slot.id
               || (exception.courseCode.toUpperCase() === slot.courseCode.toUpperCase()
@@ -915,7 +925,10 @@ export function CrMakeupPage(props: PageProps) {
   const [clashWarning, setClashWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
-  const todayDate = localDateString(new Date());
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
+  const todayDate = pktToday();
   // Any field change re-arms the clash warning.
   const setMakeupDraft = (next: MakeupDraft | null) => {
     setMakeupDraftState(next);
@@ -924,6 +937,7 @@ export function CrMakeupPage(props: PageProps) {
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const [slotList, makeupList] = await Promise.all([
@@ -931,13 +945,14 @@ export function CrMakeupPage(props: PageProps) {
         fetchCrSlots(target).catch(() => [] as CrSlot[]),
         fetchCrMakeup(target),
       ]);
+      if (seq !== loadSeq.current) return;
       setSlots(slotList);
       setMakeupClasses(makeupList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load makeup classes');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load makeup classes');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setMakeupDraft(null); }, [targetKey]);
@@ -1127,6 +1142,14 @@ export function CrMakeupPage(props: PageProps) {
 interface ExamDraft {
   originalCourseCode: string | null;
   originalDate: string | null;
+  // Section the exam currently lives in (captured when the edit
+  // form opens) and the move destination, same section by default.
+  originalProgram: string | null;
+  originalSemester: number | null;
+  originalSection: string | null;
+  moveProgram: string;
+  moveSemester: number;
+  moveSection: string;
   courseCode: string;
   courseName: string;
   date: string;
@@ -1144,17 +1167,23 @@ export function CrExamsPage(props: PageProps) {
   const [draft, setDraft] = useState<ExamDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      setExams(await fetchStudentHubExams(target.program, target.semester, target.section));
+      const examList = await fetchStudentHubExams(target.program, target.semester, target.section);
+      if (seq !== loadSeq.current) return;
+      setExams(examList);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section exams');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section exams');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); }, [targetKey]);
@@ -1167,10 +1196,11 @@ export function CrExamsPage(props: PageProps) {
     }
     setSaving(true);
     setError('');
+    const editing = Boolean(draft.originalCourseCode && draft.originalDate);
     const input = {
-      program: target.program,
-      semester: target.semester,
-      section: target.section,
+      program: editing ? draft.moveProgram : target.program,
+      semester: editing ? draft.moveSemester : target.semester,
+      section: editing ? draft.moveSection : target.section,
       courseCode: draft.courseCode.trim().toUpperCase(),
       date: draft.date,
       start: draft.start,
@@ -1180,7 +1210,19 @@ export function CrExamsPage(props: PageProps) {
     };
     try {
       if (draft.originalCourseCode && draft.originalDate) {
-        await updateCrExam({ ...input, originalCourseCode: draft.originalCourseCode, originalDate: draft.originalDate });
+        await updateCrExam({
+          ...input,
+          originalCourseCode: draft.originalCourseCode, originalDate: draft.originalDate,
+          // Name the section it moves from; unchanged section sends
+          // the same values, which the server treats as in-place.
+          ...(draft.originalProgram && draft.originalSemester && draft.originalSection
+            ? {
+              originalProgram: draft.originalProgram,
+              originalSemester: draft.originalSemester,
+              originalSection: draft.originalSection,
+            }
+            : {}),
+        });
       } else {
         await createCrExam(input);
       }
@@ -1209,7 +1251,15 @@ export function CrExamsPage(props: PageProps) {
     }
   };
 
-  const todayDate = localDateString(new Date());
+  const todayDate = pktToday();
+  // Dropped labels only make sense for the user's own section.
+  const profile = props.profileTarget;
+  const isOwnSection = Boolean(target && profile.program && profile.semester
+    && target.program === profile.program && target.semester === profile.semester
+    && target.section === (profile.section ?? String(profile.semester)));
+  const droppedSet = new Set(isOwnSection
+    ? (props.droppedCourseCodes ?? []).map((code) => code.toUpperCase()) : []);
+  const droppedExamCount = exams.filter((exam) => droppedSet.has(exam.courseCode.toUpperCase())).length;
   const examKey = (exam: StudentHubExam) => `${exam.date}T${exam.startTime}`;
   const upcomingExams = exams.filter((exam) => exam.date >= todayDate)
     .sort((a, b) => examKey(a).localeCompare(examKey(b)));
@@ -1224,15 +1274,24 @@ export function CrExamsPage(props: PageProps) {
         </span>
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-semibold text-[#172235]">{exam.courseCode} · {exam.courseTitle}</p>
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-[#172235]">
+          <span className="min-w-0 truncate">{exam.courseCode} · {exam.courseTitle}</span>
+          {droppedSet.has(exam.courseCode.toUpperCase()) && (
+            <span className="shrink-0 rounded-full bg-[#eef0ec] px-1.5 py-0.5 text-[9px] font-bold text-[#667085]">Dropped</span>
+          )}
+        </p>
         <p className="mt-0.5 truncate text-[11px] text-[#667085]">
           {exam.rooms.join(' / ')}{exam.teacher ? ` · ${exam.teacher}` : ''}
         </p>
       </div>
       <PencilButton
         label={`Edit ${exam.courseCode} exam`}
-        onClick={() => setDraft({
+        onClick={() => target && setDraft({
           originalCourseCode: exam.courseCode, originalDate: exam.date,
+          originalProgram: target.program, originalSemester: target.semester,
+          originalSection: target.section,
+          moveProgram: target.program, moveSemester: target.semester,
+          moveSection: target.section,
           courseCode: exam.courseCode, courseName: exam.courseTitle, date: exam.date,
           start: exam.startTime, end: exam.endTime,
           rooms: exam.rooms.join(', '), teacher: exam.teacher,
@@ -1284,6 +1343,42 @@ export function CrExamsPage(props: PageProps) {
               Teacher
               <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
             </label>
+            {draft.originalCourseCode && (
+              props.isOwner ? (
+                <div>
+                  <p className={labelClass}>Section (change to move this exam)</p>
+                  <div className="mt-1.5">
+                    <OwnerSectionPicker
+                      value={{ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection }}
+                      onChange={(next) => setDraft({
+                        ...draft,
+                        moveProgram: next.program,
+                        moveSemester: next.semester,
+                        moveSection: next.section ?? String(next.semester),
+                      })}
+                    />
+                  </div>
+                </div>
+              ) : options.length > 1 ? (
+                <OverlayPicker
+                  label="Section (change to move this exam)"
+                  placeholder="Select section"
+                  value={crSectionLabel({ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection })}
+                  options={options.map((option) => ({ value: crSectionLabel(option), label: crSectionLabel(option) }))}
+                  onChange={(label) => {
+                    const next = options.find((option) => crSectionLabel(option) === label);
+                    if (next) setDraft({ ...draft, moveProgram: next.program, moveSemester: next.semester, moveSection: next.section });
+                  }}
+                />
+              ) : (
+                <p className={labelClass}>
+                  Section
+                  <span className="mt-1.5 block text-sm font-semibold text-[#172235]">
+                    {crSectionLabel({ program: draft.moveProgram, semester: draft.moveSemester, section: draft.moveSection })}
+                  </span>
+                </p>
+              )
+            )}
             <div className="flex gap-4">
               <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
                 {saving ? 'Saving…' : 'Save'}
@@ -1294,10 +1389,21 @@ export function CrExamsPage(props: PageProps) {
       )}
       {target && !draft && (
         <AddFab label="Add exam" onClick={() => setDraft({
-          originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
-          date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
+          originalCourseCode: null, originalDate: null,
+          originalProgram: null, originalSemester: null, originalSection: null,
+          moveProgram: target.program, moveSemester: target.semester, moveSection: target.section,
+          courseCode: '', courseName: '',
+          date: pktToday(), start: '08:30', end: '11:30',
           rooms: '', teacher: '',
         })} />
+      )}
+      {!loading && exams.length > 0 && (
+        <p className="mt-3 px-1 text-xs text-[#667085]">
+          {exams.length} {exams.length === 1 ? 'exam' : 'exams'} for the whole section
+          {droppedExamCount > 0
+            ? ` · ${droppedExamCount} for a course you dropped, so Home shows ${exams.length - droppedExamCount}`
+            : ''}
+        </p>
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : exams.length ? (
@@ -1346,20 +1452,25 @@ export function CrDeadlinesPage(props: PageProps) {
   const [manageTags, setManageTags] = useState(false);
   const [editTag, setEditTag] = useState<{ id?: number; title: string; color: string; baseTitle?: string } | null>(null);
   const targetKey = target ? crSectionLabel(target) : '';
-  const todayDate = localDateString(new Date());
+  // Stale-load guard: switching section quickly must not let the
+  // previous section's late response overwrite this section's list.
+  const loadSeq = useRef(0);
+  const todayDate = pktToday();
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
       const data = await fetchCrDeadlines(target);
+      if (seq !== loadSeq.current) return;
       setDeadlines(data.tasks);
       setSectionTags(data.tags);
       setError('');
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load section deadlines');
+      if (seq === loadSeq.current) setError(loadError instanceof Error ? loadError.message : 'Unable to load section deadlines');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   };
   useEffect(() => { void load(); setDraft(null); }, [targetKey]);
@@ -1489,6 +1600,11 @@ export function CrDeadlinesPage(props: PageProps) {
           })}
           onDelete={() => void remove(deadline)}
         />
+        {(deadline.slotWarning || deadline.slot_warning) && (
+          <p role="alert" className="mt-1 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+            No matching class slot — check timetable
+          </p>
+        )}
       </div>
     );
   };

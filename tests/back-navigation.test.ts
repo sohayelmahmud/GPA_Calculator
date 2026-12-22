@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backAction, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabHistoryMode, isBottomSheetTrapEntry, tabLayerTrapAction, tabLayerBackAction, type TabLayer } from '../src/shared/backNavigation.ts';
+import { backAction, hasInvalidSettingsSearch, hasInvalidTabSearch, historyStateWith, homeTapDelta, settingsFromSearch, settingsSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch, isBottomSheetTrapEntry, tabLayerTrapAction, tabLayerBackAction, type TabLayer } from '../src/shared/backNavigation.ts';
 
 test('subpage back goes to parent', () => {
   assert.equal(backAction({ tab: 'You', subpage: 'cr-exams' }), 'parent');
@@ -76,9 +76,9 @@ test('settings subpage survives refresh via URL', () => {
   assert.deepEqual(settingsFromSearch('?settings=terms'), { page: 'terms', token: null });
   assert.deepEqual(settingsFromSearch('?settings=bogus'), { page: null, token: null });
   assert.deepEqual(settingsFromSearch(''), { page: null, token: null });
-  assert.equal(settingsSearch('aiAccess', 'abc'), '?settings=aiAccess&token=abc');
-  assert.equal(settingsSearch('contact'), '?settings=contact');
-  assert.equal(settingsSearch('menu'), '');
+  assert.equal(settingsSearch('aiAccess', 'abc'), '?tab=you&settings=aiAccess&token=abc');
+  assert.equal(settingsSearch('contact'), '?tab=you&settings=contact');
+  assert.equal(settingsSearch('menu'), '?tab=you');
 });
 
 test('bottom-sheet trap entry recognised only by its own id', () => {
@@ -196,4 +196,69 @@ test('reorder tabs jiggle, dragging tab stable, reduced motion off', () => {
   // Reorder row gets top padding (margin-compensated) so the jiggling
   // chips' top ring is not clipped by the overflow-x scroll container.
   assert.match(page, /reorderTabsMode \? '-mb-1 -mt-1 pt-1' : ''/);
+});
+
+test('main tabs live in the URL; bare / is Home', () => {
+  // Regression: every tab shared bare /, so refresh/back/deep-link
+  // relied on history state and a remembered last tab reopened
+  // Profile on a direct /.
+  assert.equal(tabSearch('Today'), '');
+  assert.equal(tabSearch('Timetable'), '?tab=calendar');
+  assert.equal(tabSearch('Tasks'), '?tab=tasks');
+  assert.equal(tabSearch('Plans'), '?tab=plans');
+  assert.equal(tabSearch('Papers'), '?tab=papers');
+  assert.equal(tabSearch('Gpa'), '?tab=gpa');
+  assert.equal(tabSearch('Target'), '?tab=target');
+  assert.equal(tabSearch('Attendance'), '?tab=attendance');
+  assert.equal(tabSearch('You'), '?tab=you');
+  assert.equal(tabFromSearch(''), null);
+  assert.equal(tabFromSearch('?tab=calendar'), 'Timetable');
+  assert.equal(tabFromSearch('?tab=tasks'), 'Tasks');
+  assert.equal(tabFromSearch('?tab=papers'), 'Papers');
+  assert.equal(tabFromSearch('?tab=gpa'), 'Gpa');
+  assert.equal(tabFromSearch('?tab=target'), 'Target');
+  assert.equal(tabFromSearch('?tab=attendance'), 'Attendance');
+  assert.equal(tabFromSearch('?tab=you'), 'You');
+  assert.equal(tabFromSearch('?tab=bogus'), null);
+  assert.equal(hasInvalidTabSearch('?tab=bogus'), true);
+  assert.equal(hasInvalidTabSearch('?tab=tasks'), false);
+  assert.equal(hasInvalidTabSearch(''), false);
+  // StudentHub must not seed bare / from the remembered last tab.
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(hub, /loadLastStudentHubTab/);
+  assert.match(hub, /tabFromSearch\(location\.search\)/);
+});
+
+test('unknown settings value is a bad link, not Profile', () => {
+  assert.equal(hasInvalidSettingsSearch('?settings=qa-invalid'), true);
+  assert.equal(hasInvalidSettingsSearch('?tab=you&settings=about'), false);
+  assert.equal(hasInvalidSettingsSearch('?tab=you'), false);
+  const hub = readFileSync(new URL('../src/web/pages/StudentHub.tsx', import.meta.url), 'utf8');
+  assert.match(hub, /if \(invalidRoute\) return <ErrorPage kind="404" \/>;/);
+});
+
+test("What's new back label matches where it was opened from", () => {
+  const menu = readFileSync(new URL('../src/web/components/settings/SettingsMenu.tsx', import.meta.url), 'utf8');
+  assert.match(menu, /whatsNewFrom === 'about' \? 'Back to About' : 'Back to settings'/);
+  assert.match(menu, /settingsFrom: pageRef\.current/);
+});
+
+test('task form stale error and tags dismissal', () => {
+  const page = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /error === 'Title and date required\.' && next\.title\.trim\(\) && next\.date/);
+  const form = readFileSync(new URL('../src/web/components/tasks/TaskForm.tsx', import.meta.url), 'utf8');
+  assert.match(form, /onMouseDown=\{\(\) => setOpenPanel\(null\)\}/);
+  assert.match(form, />Done<\/button>/);
+  // Focus pattern preserved.
+  assert.match(form, /keepFocusOnBlankTap/);
+  assert.match(form, /titleRef\.current\?\.focus\(\{ preventScroll: true \}\)/);
+});
+
+test('drawer/sheet slide is clipped to backdrop and finishes before unmount', () => {
+  const drawer = readFileSync(new URL('../src/web/components/shared/RightDrawer.tsx', import.meta.url), 'utf8');
+  assert.match(drawer, /justify-end overflow-hidden/);
+  assert.match(drawer, /onCloseRef\.current\(\), 300\)/);
+  const sheet = readFileSync(new URL('../src/web/components/shared/BottomSheet.tsx', import.meta.url), 'utf8');
+  assert.match(sheet, /justify-center overflow-hidden/);
+  assert.match(sheet, /onCloseRef\.current\(\), 320\)/);
 });

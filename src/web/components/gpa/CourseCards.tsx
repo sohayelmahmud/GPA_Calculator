@@ -424,7 +424,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label="Import marks"
                   title="Import marks"
-                  className="inline-flex items-center justify-center rounded-full p-1 text-emerald-600 hover:!bg-emerald-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-[#16336d] hover:!bg-[#eef2fa] transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpanded(true);
@@ -453,7 +453,7 @@ export function DetailedCourseCard({
                   type="button"
                   aria-label={editing ? 'Close course settings' : 'Edit course'}
                   title={editing ? 'Close course settings' : 'Edit course'}
-                  className="inline-flex items-center justify-center rounded-full p-1 text-indigo-600 hover:!bg-indigo-50 transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center rounded-full p-1 text-[#16336d] hover:!bg-[#eef2fa] transition-colors cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
                     if (editing) {

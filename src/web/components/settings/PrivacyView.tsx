@@ -82,7 +82,7 @@ export default function PrivacyView({
         <section>
           <h2 className="font-semibold text-[#172235]">Deleting your account</h2>
           <p className="mt-1">
-            You can export or delete your account data from your profile. Deleting removes your account, marks,
+            You can export or delete your account data from Account &amp; security in Settings. Deleting removes your account, marks,
             tasks, saved papers, and messages linked to you. Section deadlines, makeup classes, timetable, or
             exams a CR posted stay, because the whole section relies on them — they no longer point to your
             account.
@@ -93,7 +93,7 @@ export default function PrivacyView({
               onClick={onProfile}
               className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-[#16336d] hover:bg-[#eef2fa]"
             >
-              Open profile
+              Open Account &amp; security
             </button>
             <button
               type="button"

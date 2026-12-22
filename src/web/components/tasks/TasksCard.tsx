@@ -1,15 +1,23 @@
 import { useState, type ReactNode } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries, homeTaskEntries } from '@shared/deadlines';
+import { diffDays, pktToday } from '@shared/studyPlan';
 import { Card, Icon } from '../shared';
 import { useTaskSettings } from './taskSettings';
+import { getActiveAccountOwner } from '@/lib/activeAccount';
 
 export function formatTaskWhen(task: StudentHubTask) {
   const due = new Date(task.dueAt); const now = new Date();
   const time = due.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((day(due) - day(now)) / 86400000);
-  const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow' : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  // Section deadlines are campus (PKT) dates; own tasks stay device-local.
+  // Display time below stays device-local either way.
+  const campus = task.scope === 'section';
+  const diff = campus ? diffDays(pktToday(now), pktToday(due)) : Math.round((day(due) - day(now)) / 86400000);
+  const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow'
+    : campus
+      ? new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${pktToday(due)}T12:00:00Z`))
+      : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return [date, time, task.place].filter(Boolean).join(' · ');
 }
 /** Colorless tag: stored colour 'none' — chip only, neutral
@@ -49,7 +57,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
   const circle = onToggle && (
     <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'}
       onClick={(e) => { e.stopPropagation(); onToggle(task); }}
-      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-[#16336d] bg-[#16336d] text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 36, minWidth: 36 }}>
       <Icon name="check" className="h-4 w-4" />
     </button>
   );
@@ -114,7 +122,7 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
         )}
         {onToggle && (
           <button type="button" aria-label={task.scope === 'section' ? (task.done ? 'Mark not submitted' : 'Mark submitted') : task.done ? 'Mark not done' : 'Mark done'} onClick={() => onToggle(task)}
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 0, minWidth: 0 }}>
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 ${task.done ? 'border-[#16336d] bg-[#16336d] text-white' : 'border-[#98a2b3] text-transparent'}`} style={{ minHeight: 36, minWidth: 36 }}>
             <Icon name="check" className="h-4 w-4" />
           </button>
         )}
@@ -124,11 +132,11 @@ export function TaskEntry({ task, courses, onToggle, onEdit, onDelete, position 
     </div>
   );
 }
-export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggle }: {
-  tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onOpenTasks?: () => void; onToggle?: (t: StudentHubTask) => void;
+export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggle, loadError = '' }: {
+  tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onOpenTasks?: () => void; onToggle?: (t: StudentHubTask) => void; loadError?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { settings } = useTaskSettings(true);
+  const { settings } = useTaskSettings(getActiveAccountOwner());
   // Deadlines card: CR section deadlines only. Own tasks get
   // their own Tasks card below when Show on Home is on (Jim,
   // 16 Dec 2026) — today always, upcoming capped by the picker.
@@ -171,7 +179,9 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
       {hasAny ? <>
         {group('Next 24 hours', next24, 'text-red-700')}
         {group('Upcoming', shownUpcoming, 'text-[#667085]')}
-      </> : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
+      </> : loadError
+        ? <p role="alert" className="mt-2 text-xs font-semibold text-red-700">Deadlines could not be loaded — this is not an all-clear.</p>
+        : <p className="mt-2 text-xs text-[#667085]">No deadlines in the next 24 hours.</p>}
     </Card>
     {settings.showOnHome && (own.today.length > 0 || own.upcoming.length > 0) && (
       <Card compact dense className="mt-2">

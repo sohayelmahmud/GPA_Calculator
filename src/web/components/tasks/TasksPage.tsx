@@ -12,15 +12,19 @@ import MoveTaskSheet from './MoveTaskSheet';
 import { useTaskSettings } from './taskSettings';
 import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
+import { ownerScopedKey } from '@shared/accountScope';
 import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type TaskTarget } from './taskDraft';
 import SwipeRow, { SWIPE_META } from './SwipeRow';
 import { ListReorder, ReorderList } from './ReorderList';
 import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
 import { customNamesForTabs, displayTaskListTabs, manageReorderTabOrder, swapTaskListTab } from '@shared/taskLists';
 
-export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
+export default function TasksPage({ tasks, tags, courses, canUse, loading = false, userId = null, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
   canUse: boolean;
+  /** Tasks not loaded yet: never show the empty state. */
+  loading?: boolean;
+  userId?: string | null;
   onToggle: (t: StudentHubTask) => Promise<void>;
   onSave: (draft: Draft & { dueAt: string }, editing: StudentHubTask | null) => Promise<void>;
   onDelete: (t: StudentHubTask) => Promise<void>;
@@ -32,7 +36,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   // the list Tasks opens on. No custom default any more.
   const [view, setView] = useState<string>('personal');
   const viewTouched = useRef(false);
-  const { settings, updateTaskSettings } = useTaskSettings(canUse);
+  const { settings, updateTaskSettings } = useTaskSettings(userId);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homePickerOpen, setHomePickerOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
@@ -58,11 +62,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
 
 
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_groups_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
   });
   const [tabOrder, setTabOrder] = useState<string[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_list_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_list_order_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
   });
   // A reorder/create before the account copy loads must win over
@@ -80,9 +84,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const tabOrderRef = useRef(tabOrder);
   tabOrderRef.current = tabOrder;
   useEffect(() => {
-    if (!canUse) return;
+    if (!canUse || !userId) return;
     let cancelled = false;
-    fetchPreferences().then((prefs) => {
+    fetchPreferences(userId).then((prefs) => {
       if (cancelled) return;
       groupsLoaded.current = true;
       if (!prefs) return;
@@ -98,23 +102,23 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         void updatePreferences({
           taskGroups: customGroupsRef.current,
           taskListOrder: tabOrderRef.current,
-        }).catch(() => { /* local copy kept */ });
+        }, userId).catch(() => { /* local copy kept */ });
       }
       if (prefs.taskGroups && !groupsTouched.current) {
         setCustomGroups(prefs.taskGroups);
-        try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_groups_v1', userId), JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
       }
       if (prefs.taskListOrder && !groupsTouched.current) {
         setTabOrder(prefs.taskListOrder);
-        try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(prefs.taskListOrder)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_list_order_v1', userId), JSON.stringify(prefs.taskListOrder)); } catch { /* cache only */ }
       }
       if (prefs.taskOrder) {
         setTaskOrder(prefs.taskOrder);
-        try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(prefs.taskOrder)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_order_v1', userId), JSON.stringify(prefs.taskOrder)); } catch { /* cache only */ }
       }
     }).catch(() => { /* local groups/order stay */ });
     return () => { cancelled = true; };
-  }, [canUse]);
+  }, [canUse, userId]);
 
   const groupTabs = useMemo(() => {
     const tabs = [{ slug: 'personal', name: 'Personal' }];
@@ -143,18 +147,18 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     groupsTouched.current = true;
     customGroupsRef.current = next;
     setCustomGroups(next);
-    try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
+    try { localStorage.setItem(ownerScopedKey('studenthub_task_groups_v1', userId), JSON.stringify(next)); } catch { /* cache only */ }
     if (nextTabOrder) {
       tabOrderRef.current = nextTabOrder;
       setTabOrder(nextTabOrder);
-      try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(nextTabOrder)); } catch { /* cache only */ }
+      try { localStorage.setItem(ownerScopedKey('studenthub_task_list_order_v1', userId), JSON.stringify(nextTabOrder)); } catch { /* cache only */ }
     }
-    if (canUse && !groupsLoaded.current) {
+    if (canUse && userId && !groupsLoaded.current) {
       // Account copy not loaded yet: sync after it arrives (above)
       // instead of overwriting lists this device has not seen.
       groupsSyncPending.current = true;
-    } else if (canUse) {
-      void updatePreferences(nextTabOrder ? { taskGroups: next, taskListOrder: nextTabOrder } : { taskGroups: next })
+    } else if (canUse && userId) {
+      void updatePreferences(nextTabOrder ? { taskGroups: next, taskListOrder: nextTabOrder } : { taskGroups: next }, userId ?? undefined)
         .catch(() => { /* local copy kept */ });
     }
   };
@@ -401,11 +405,12 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [error, setError] = useState('');
+  const [tagError, setTagError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [taskOrder, setTaskOrder] = useState<number[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_order_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
   const tabRowRef = useRef<HTMLDivElement>(null);
@@ -416,7 +421,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   }, [view, groupTabs.length, reorderTabsMode]);
 
   const closeSettings = () => {
-    setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
+    setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName(''); setTagError('');
   };
   const reorderManagedLists = (names: string[]) => {
     persistGroups(names, manageReorderTabOrder(displayTabs, names));
@@ -440,7 +445,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     setFormKey((k) => k + 1);
     setFormOpen(true); setError('');
   };
-  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); };
+  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); setError(''); };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task);
@@ -458,6 +463,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     let next = has ? draft.tags.filter((t) => t.title.toLowerCase() !== tag.title.toLowerCase()) : [...draft.tags, tag];
     if (tag.group === 'Priority' && !has) next = [...draft.tags.filter((t) => t.group !== 'Priority'), tag];
     setDraft({ ...draft, tags: next });
+  };
+  const updateDraft = (next: Draft) => {
+    setDraft(next);
+    if (error === 'Title and date required.' && next.title.trim() && next.date) setError('');
   };
   const submit = async () => {
     if (!draft) return;
@@ -509,8 +518,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     while (k < ids.length) next.push(ids[k++]);
     const clean = [...new Set(next)].slice(0, 500);
     setTaskOrder(clean);
-    try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
-    if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
+    try { localStorage.setItem(ownerScopedKey('studenthub_task_order_v1', userId), JSON.stringify(clean)); } catch { /* cache only */ }
+    if (canUse && userId) void updatePreferences({ taskOrder: clean }, userId).catch(() => { /* local copy kept */ });
   };
   const list = (items: StudentHubTask[]) => (
     <ReorderList items={items} onReorder={persistOrder}
@@ -726,7 +735,6 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               <div className="border-b border-[#e7e8e3] pb-3">
                 <div className="flex items-center gap-2.5 py-2.5">
                   <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[#172235]">Personal</span>
-                  <span className="text-xs font-semibold text-[#98a2b3]">Default</span>
                 </div>
                 {customNames.length === 0
                   ? <p className="py-2 text-xs text-[#98a2b3]">No custom lists yet.</p>
@@ -773,20 +781,23 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
               </div>
             )}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
-              onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
+              onClick={() => { setTagError(''); setSettingsPanel(settingsPanel === 'tags' ? null : 'tags'); }}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
               Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
-            {settingsPanel === 'tags' && canAdd && (
+            {settingsPanel === 'tags' && canAdd && (<>
+              {tagError && (
+                <p role="alert" className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{tagError}</p>
+              )}
               <ManageTagsPanel
                 tags={editableTags}
                 showPriority
                 onCreate={(title, color) => onCreateTag('personal', title, color, null)}
                 onUpdate={(tag) => onUpdateTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
                 onDelete={(tag) => onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
-                onError={setError}
+                onError={setTagError}
               />
-            )}
+            </>)}
             <div aria-hidden className="h-5" />
             {([
               ['showOverdue', 'Show overdue'],
@@ -798,7 +809,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                   onClick={() => updateTaskSettings({ [key]: !settings[key] })}
                   className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings[key] ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                   style={{ minHeight: 0, minWidth: 0 }}>
-                  <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings[key] ? 'left-[22px]' : 'left-0.5'}`} />
+                  <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings[key] ? 'translate-x-5' : 'translate-x-0'}`} />
                 </button>
               </div>
             ))}
@@ -819,7 +830,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                     onClick={() => updateTaskSettings({ showOnHome: !settings.showOnHome })}
                     className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnHome ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                     style={{ minHeight: 0, minWidth: 0 }}>
-                    <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnHome ? 'left-[22px]' : 'left-0.5'}`} />
+                    <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings.showOnHome ? 'translate-x-5' : 'translate-x-0'}`} />
                   </button>
                 </div>
                 <div className="relative flex items-center justify-between py-2.5">
@@ -855,7 +866,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
                 onClick={() => updateTaskSettings({ showOnCalendar: !settings.showOnCalendar })}
                 className={`relative h-7 w-12 shrink-0 rounded-full transition-colors ${settings.showOnCalendar ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
                 style={{ minHeight: 0, minWidth: 0 }}>
-                <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${settings.showOnCalendar ? 'left-[22px]' : 'left-0.5'}`} />
+                <span className={`absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${settings.showOnCalendar ? 'translate-x-5' : 'translate-x-0'}`} />
               </button>
             </div>
             <div aria-hidden className="h-5" />
@@ -889,7 +900,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
-          <TaskForm draft={draft} setDraft={setDraft} editing={editing} courses={courses}
+          <TaskForm draft={draft} setDraft={updateDraft} editing={editing} courses={courses}
             tagGroups={tagGroups} toggleTag={toggleTag} saving={saving} error={error}
             onSubmit={() => void submit()}
             onDelete={() => { if (editing) void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); }); }} />
@@ -901,7 +912,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
           onMove={(task, date) => { moveTask(task, date); setMove(null); }} />
       )}
       <div className="-mx-3">
-        {visible.length === 0
+        {loading && visible.length === 0 ? null : visible.length === 0
           || (todayList.length === 0 && groups.upcoming.length === 0
             && (!settings.showOverdue || groups.overdue.length === 0)
             && (!settings.showDone || groups.done.length === 0))
@@ -925,7 +936,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
       </div>
       {canAdd && !formOpen && !move && (
         <button type="button" aria-label="Add task" onClick={startAdd}
-          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#e44332] text-white active:scale-95"
+          className="fixed bottom-24 right-5 z-40 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[#16336d] text-white active:scale-95"
           style={{ minHeight: 0, minWidth: 0 }}>
           <Icon name="plus" className="h-7 w-7" />
         </button>

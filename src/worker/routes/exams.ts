@@ -39,6 +39,8 @@ examRoutes.get('/api/studenthub/exams', async (c) => {
         )
         .bind(termRow.name, program, semester, sectionShort)
         .all<{ course_code: string; course_title: string; teacher: string; date: string; start_time: string; end_time: string; rooms_json: string }>();
+    // Public datesheet, identical for the whole section.
+    c.header('Cache-Control', 'public, max-age=300, s-maxage=300');
     return c.json({
         term: termRow.name,
         exams: rows.results.map((row) => ({
