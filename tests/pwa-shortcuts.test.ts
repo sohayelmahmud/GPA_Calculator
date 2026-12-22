@@ -31,3 +31,14 @@ test('install toast dismiss does not cover the Install button', () => {
   assert.match(toast, /style=\{\{ minHeight: 0, minWidth: 0 \}\}[^>]*aria-label="Dismiss install prompt"|aria-label="Dismiss install prompt" style=\{\{ minHeight: 0, minWidth: 0 \}\}/);
   assert.match(toast, /className="shrink-0 rounded-full bg-\[#16336d\][^"]*">Install<\/button>/);
 });
+
+test('Open Graph + Twitter meta present with absolute image', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<title>StudentHub<\/title>/);
+  assert.match(html, /property="og:title" content="StudentHub"/);
+  assert.match(html, /property="og:description" content="Your campus, organized\./);
+  assert.match(html, /property="og:type" content="website"/);
+  assert.match(html, /property="og:image" content="https:\/\/studenthub\.cuisb\.workers\.dev\/icons\/studenthub-512\.png"/);
+  assert.match(html, /name="twitter:card" content="summary"/);
+  assert.ok(existsSync(new URL('../public/icons/studenthub-512.png', import.meta.url)));
+});
