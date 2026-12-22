@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import type { AppData } from '@shared/types';
 import type { AuthUser } from '@/pages/Auth';
 import { confirmDialog, promptDialog } from '../shared/ConfirmDialog';
+import TurnstileWidget from '../shared/TurnstileWidget';
 import { firstErrorField, passwordError as validatePassword, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '../shared/FieldError';
 
@@ -38,6 +39,11 @@ export default function Profile({
   const [passwordSaved, setPasswordSaved] = useState(false);
   const [passwordSubmitting, setPasswordSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  // Google-only delete re-authenticates with a 'delete-account'
+  // code; requesting it needs Turnstile, same as AccountSecurity.
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const [widgetKey, setWidgetKey] = useState(0);
+  const hasSiteKey = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
   const clearError = (field: string) => setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
 
   useEffect(() => {
@@ -156,17 +162,57 @@ export default function Profile({
 
   const handleDeleteAccount = async () => {
     if (!(await confirmDialog('Delete your account and all saved data? This cannot be undone.', { title: 'Delete account', confirmLabel: 'Delete', danger: true }))) return;
-    let currentPassword = '';
+    // Re-authentication: current password, or — Google-only — a
+    // 'delete-account' code sent to the account email. A session
+    // alone (or an empty password) is rejected by the backend.
+    let proof: { currentPassword: string } | { otp: string };
     if (user?.hasPassword) {
-      currentPassword = (await promptDialog('Enter your current password to delete your account.', { title: 'Confirm password', confirmLabel: 'Delete', danger: true, password: true })) ?? '';
+      const currentPassword = (await promptDialog('Enter your current password to delete your account.', { title: 'Confirm password', confirmLabel: 'Delete', danger: true, password: true })) ?? '';
       if (!currentPassword) return;
+      proof = { currentPassword };
+    } else {
+      if (!user?.email) {
+        setPasswordError('No email address is associated with this account.');
+        return;
+      }
+      if (hasSiteKey && !turnstileToken) {
+        setPasswordError('Complete the security check below before deleting your account.');
+        return;
+      }
+      try {
+        const sendResponse = await fetch('/api/auth/send-otp', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: user.email, purpose: 'delete-account', turnstileToken }),
+        });
+        const sendResult = (await sendResponse.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+        if (!sendResponse.ok || !sendResult?.ok) {
+          throw new Error(sendResult?.error || 'Unable to send the verification code');
+        }
+      } catch (requestError) {
+        setPasswordError(requestError instanceof Error ? requestError.message : 'Unable to send the verification code');
+        return;
+      } finally {
+        if (hasSiteKey) {
+          setTurnstileToken('');
+          setWidgetKey((current) => current + 1);
+        }
+      }
+      const otp = ((await promptDialog(`Enter the 6-digit code sent to ${user.email} to delete your account.`, { title: 'Confirm deletion', confirmLabel: 'Delete', danger: true })) ?? '').trim();
+      if (!otp) return;
+      if (!/^\d{6}$/.test(otp)) {
+        setPasswordError('Enter the 6-digit verification code.');
+        return;
+      }
+      proof = { otp };
     }
     try {
       const response = await fetch('/api/account', {
         method: 'DELETE',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword }),
+        body: JSON.stringify(proof),
       });
       if (!response.ok) {
         const result = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -363,13 +409,18 @@ export default function Profile({
           Export data
         </button>
         {user ? (
-          <button
-            type="button"
-            className="rounded-md px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-            onClick={handleDeleteAccount}
-          >
-            Delete account
-          </button>
+          <>
+            <button
+              type="button"
+              className="rounded-md px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+              onClick={handleDeleteAccount}
+            >
+              Delete account
+            </button>
+            {!user.hasPassword && hasSiteKey && (
+              <TurnstileWidget key={widgetKey} onVerify={setTurnstileToken} onExpire={() => setTurnstileToken('')} />
+            )}
+          </>
         ) : (
           <button
             type="button"

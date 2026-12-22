@@ -3,6 +3,7 @@ import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries, homeTaskEntries } from '@shared/deadlines';
 import { Card, Icon } from '../shared';
 import { useTaskSettings } from './taskSettings';
+import { getActiveAccountOwner } from '@/lib/activeAccount';
 
 export function formatTaskWhen(task: StudentHubTask) {
   const due = new Date(task.dueAt); const now = new Date();
@@ -128,7 +129,7 @@ export default function TasksCard({ tasks, courses, onOpen, onOpenTasks, onToggl
   tasks: StudentHubTask[]; courses?: Array<{ code: string; title?: string; name?: string }>; onOpen: () => void; onOpenTasks?: () => void; onToggle?: (t: StudentHubTask) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const { settings } = useTaskSettings(true);
+  const { settings } = useTaskSettings(getActiveAccountOwner());
   // Deadlines card: CR section deadlines only. Own tasks get
   // their own Tasks card below when Show on Home is on (Jim,
   // 16 Dec 2026) — today always, upcoming capped by the picker.

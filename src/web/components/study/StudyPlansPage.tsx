@@ -21,9 +21,11 @@ import {
   createStudentHubTaskTag, deleteStudentHubTaskTag, updateStudentHubTaskTag,
 } from '@/lib/studentHubApi';
 import {
-  clearGuestPlans, fetchPlans, hasPendingPlanSync, loadCachedPlans,
+  fetchPlans, hasPendingPlanSync, loadCachedPlans,
   persistPlan, replayPlanQueue, saveCachedPlans,
 } from '@/lib/studyPlans';
+import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
+import { nextTempId } from '@shared/offlineQueue';
 
 export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const userId = user?.id ?? null;
@@ -53,14 +55,16 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
   const [exams, setExams] = useState<StudentHubExam[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'tags' | null>(null);
-  const { settings: planSettings, updatePlanSettings } = usePlanSettings(Boolean(userId));
+  const { settings: planSettings, updatePlanSettings } = usePlanSettings(userId);
   const syncedForRef = useRef<string | null>(null);
 
   const profile = useMemo(() => {
     if (user?.program && user.semester) {
       return { program: user.program, semester: user.semester, section: user.section ?? null };
     }
-    return loadAcademicProfile(userId) ?? loadAcademicProfile(null);
+    // Signed-in without a profile: never fall back to the guest
+    // profile (it may be another student's on a shared phone).
+    return loadAcademicProfile(userId);
   }, [user, userId]);
 
   // Course/exam link choices come from the student's own timetable.
@@ -92,8 +96,9 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     return () => { cancelled = true; };
   }, [profile, userId]);
 
-  // Sync: guest plans merge up on sign-in; queued offline changes
-  // replay before pulling, and a pending local copy wins over server.
+  // Sync: queued offline changes replay before pulling, and a
+  // pending local copy wins over server. Guest plans merge only
+  // through the explicit guest-merge choice, never here.
   useEffect(() => {
     setPlans(loadCachedPlans(userId));
     if (!userId || syncedForRef.current === userId) return;
@@ -101,21 +106,8 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     let cancelled = false;
     void (async () => {
       try {
-        const guestPlans = loadCachedPlans(null);
-        if (guestPlans.length) {
-          const mine = loadCachedPlans(userId);
-          const merged = [...mine];
-          for (const guest of guestPlans) {
-            if (!merged.some((plan) => plan.id === guest.id)) merged.push(guest);
-          }
-          setPlans(merged);
-          for (const guest of guestPlans) {
-            persistPlan(userId, merged, { kind: 'upsert', plan: guest });
-          }
-          clearGuestPlans();
-        }
         await replayPlanQueue(userId);
-        const server = await fetchPlans();
+        const server = await fetchPlans(userId);
         if (cancelled) return;
         const local = loadCachedPlans(userId);
         const pending = hasPendingPlanSync(userId);
@@ -127,6 +119,13 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
       } catch { syncedForRef.current = null; }
     })();
     return () => { cancelled = true; };
+  }, [userId]);
+
+  // Explicit guest merge added plans to this account's cache.
+  useEffect(() => {
+    const onMerged = () => setPlans(loadCachedPlans(userId));
+    window.addEventListener(GUEST_MERGED_EVENT, onMerged);
+    return () => window.removeEventListener(GUEST_MERGED_EVENT, onMerged);
   }, [userId]);
 
   useEffect(() => {
@@ -153,7 +152,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     ? { program: profile.program, semester: profile.semester, section: profile.section }
     : { program: '', semester: 0, section: null };
   const createPlanTag = async (title: string, color: string) => {
-    setTaskTags((cur) => [...cur, { id: -Date.now(), title, color, group: 'Personal' }]);
+    setTaskTags((cur) => [...cur, { id: nextTempId(cur.flatMap((t) => t.id === undefined ? [] : [t.id])), title, color, group: 'Personal' }]);
     try {
       await createStudentHubTaskTag({ scope: 'personal', title, color, ...tagTarget });
       await refreshTaskTags();

@@ -1,0 +1,125 @@
+import { isGlobalAccountCacheKey, isGuestWorkKey } from '../../shared/accountScope.ts';
+
+// Who the session on this device belongs to right now. Every queued
+// sync/replay captures its owner when the work is created and checks
+// this registry immediately before sending, so work queued by account
+// A can never execute under account B's cookie on a shared phone.
+// It waits in A's quarantined queue instead and resumes when A
+// signs in again.
+
+const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
+export const ACCOUNT_CHANGE_EVENT = 'studenthub:account-change';
+export const GUEST_MERGED_EVENT = 'studenthub:guest-merged';
+
+function initialOwner(): string | null {
+  try {
+    const raw = localStorage.getItem(CACHED_USER_KEY);
+    const cached = raw ? JSON.parse(raw) as { id?: unknown } : null;
+    return typeof cached?.id === 'string' ? cached.id : null;
+  } catch {
+    return null;
+  }
+}
+
+let activeOwnerId: string | null = initialOwner();
+
+export function getActiveAccountOwner(): string | null {
+  return activeOwnerId;
+}
+
+export function isActiveAccountOwner(ownerId: string | null | undefined): boolean {
+  return (ownerId ?? null) === activeOwnerId;
+}
+
+export class OwnerMismatchError extends Error {
+  readonly ownerMismatch = true;
+  constructor(ownerId: string) {
+    super(`Queued work for a previous account was not sent under the current account (${ownerId}).`);
+    this.name = 'OwnerMismatchError';
+  }
+}
+
+export function isOwnerMismatch(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object'
+    && (error as { ownerMismatch?: unknown }).ownerMismatch === true);
+}
+
+/** Fail closed before a request leaves the device. */
+export function assertActiveAccountOwner(ownerId: string): void {
+  if (activeOwnerId !== ownerId) throw new OwnerMismatchError(ownerId);
+}
+
+/** Remove every global (unscoped) account-derived cache. Guest work
+ *  awaiting an explicit merge choice and owner-scoped quarantined
+ *  queues/caches survive; the next account can neither see nor
+ *  upload them. Opened-paper files in the service-worker cache are
+ *  account-derived too, so they go as well. */
+export function clearGlobalAccountCaches(): void {
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && isGlobalAccountCacheKey(key) && !isGuestWorkKey(key)) doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+  } catch { /* storage unavailable */ }
+  try { sessionStorage.removeItem('studenthub_last_tab_v1'); } catch { /* ignore */ }
+  try {
+    if (typeof caches !== 'undefined') void caches.delete('studenthub-papers-v1').catch(() => false);
+  } catch { /* ignore */ }
+}
+
+/** Record the session owner. Call BEFORE setUser so child effects
+ *  that fire on the new user already see the right owner. A change
+ *  (login, logout, A→B) clears global caches first. */
+export function setActiveAccountOwner(ownerId: string | null): void {
+  if (activeOwnerId === ownerId) return;
+  activeOwnerId = ownerId;
+  clearGlobalAccountCaches();
+  try {
+    window.dispatchEvent(new CustomEvent(ACCOUNT_CHANGE_EVENT, { detail: { ownerId } }));
+  } catch { /* ignore */ }
+}
+
+// --- Cross-tab replay lease -------------------------------------------
+// Two tabs replaying the same owner's queue could double-create or
+// settle each other's ops. A short localStorage lease (renewed while
+// replaying) makes one tab the replayer; the other tab's queued ops
+// are picked up because the replayer re-reads the queue each round.
+
+export interface ReplayLease {
+  renew: () => boolean;
+  release: () => void;
+}
+
+const LEASE_MS = 15_000;
+
+export function acquireReplayLease(kind: string, ownerId: string): ReplayLease | null {
+  const key = `studenthub_replay_lease_v1:${kind}:${encodeURIComponent(ownerId)}`;
+  const token = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const write = (): boolean => {
+    try {
+      const raw = localStorage.getItem(key);
+      const current = raw ? JSON.parse(raw) as { token?: string; expires?: number } : null;
+      if (current && current.token !== token && typeof current.expires === 'number'
+        && current.expires > Date.now()) return false;
+      localStorage.setItem(key, JSON.stringify({ token, expires: Date.now() + LEASE_MS }));
+      return true;
+    } catch {
+      return true; // storage unavailable: same-tab guard still applies
+    }
+  };
+  if (!write()) return null;
+  const timer = window.setInterval(() => { write(); }, LEASE_MS / 3);
+  return {
+    renew: write,
+    release: () => {
+      window.clearInterval(timer);
+      try {
+        const raw = localStorage.getItem(key);
+        const current = raw ? JSON.parse(raw) as { token?: string } : null;
+        if (current?.token === token) localStorage.removeItem(key);
+      } catch { /* ignore */ }
+    },
+  };
+}

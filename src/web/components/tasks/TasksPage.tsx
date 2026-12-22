@@ -12,15 +12,17 @@ import MoveTaskSheet from './MoveTaskSheet';
 import { useTaskSettings } from './taskSettings';
 import type { TaskSwipeAction } from '@shared/preferences';
 import { fetchPreferences, updatePreferences } from '@/lib/studentHubApi';
+import { ownerScopedKey } from '@shared/accountScope';
 import { PRIORITY, dateStr, emptyDraft, pad, type Draft, type TaskTagSel, type TaskTarget } from './taskDraft';
 import SwipeRow, { SWIPE_META } from './SwipeRow';
 import { ListReorder, ReorderList } from './ReorderList';
 import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
 import { customNamesForTabs, displayTaskListTabs, manageReorderTabOrder, swapTaskListTab } from '@shared/taskLists';
 
-export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
+export default function TasksPage({ tasks, tags, courses, canUse, userId = null, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
   canUse: boolean;
+  userId?: string | null;
   onToggle: (t: StudentHubTask) => Promise<void>;
   onSave: (draft: Draft & { dueAt: string }, editing: StudentHubTask | null) => Promise<void>;
   onDelete: (t: StudentHubTask) => Promise<void>;
@@ -32,7 +34,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   // the list Tasks opens on. No custom default any more.
   const [view, setView] = useState<string>('personal');
   const viewTouched = useRef(false);
-  const { settings, updateTaskSettings } = useTaskSettings(canUse);
+  const { settings, updateTaskSettings } = useTaskSettings(userId);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homePickerOpen, setHomePickerOpen] = useState(false);
   const [settingsPanel, setSettingsPanel] = useState<'lists' | 'tags' | 'home' | 'swipeLeft' | 'swipeRight' | null>(null);
@@ -58,11 +60,11 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
 
 
   const [customGroups, setCustomGroups] = useState<string[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_groups_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_groups_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
   });
   const [tabOrder, setTabOrder] = useState<string[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_list_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_list_order_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
     catch { return []; }
   });
   // A reorder/create before the account copy loads must win over
@@ -80,9 +82,9 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const tabOrderRef = useRef(tabOrder);
   tabOrderRef.current = tabOrder;
   useEffect(() => {
-    if (!canUse) return;
+    if (!canUse || !userId) return;
     let cancelled = false;
-    fetchPreferences().then((prefs) => {
+    fetchPreferences(userId).then((prefs) => {
       if (cancelled) return;
       groupsLoaded.current = true;
       if (!prefs) return;
@@ -98,23 +100,23 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
         void updatePreferences({
           taskGroups: customGroupsRef.current,
           taskListOrder: tabOrderRef.current,
-        }).catch(() => { /* local copy kept */ });
+        }, userId).catch(() => { /* local copy kept */ });
       }
       if (prefs.taskGroups && !groupsTouched.current) {
         setCustomGroups(prefs.taskGroups);
-        try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_groups_v1', userId), JSON.stringify(prefs.taskGroups)); } catch { /* cache only */ }
       }
       if (prefs.taskListOrder && !groupsTouched.current) {
         setTabOrder(prefs.taskListOrder);
-        try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(prefs.taskListOrder)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_list_order_v1', userId), JSON.stringify(prefs.taskListOrder)); } catch { /* cache only */ }
       }
       if (prefs.taskOrder) {
         setTaskOrder(prefs.taskOrder);
-        try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(prefs.taskOrder)); } catch { /* cache only */ }
+        try { localStorage.setItem(ownerScopedKey('studenthub_task_order_v1', userId), JSON.stringify(prefs.taskOrder)); } catch { /* cache only */ }
       }
     }).catch(() => { /* local groups/order stay */ });
     return () => { cancelled = true; };
-  }, [canUse]);
+  }, [canUse, userId]);
 
   const groupTabs = useMemo(() => {
     const tabs = [{ slug: 'personal', name: 'Personal' }];
@@ -143,18 +145,18 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     groupsTouched.current = true;
     customGroupsRef.current = next;
     setCustomGroups(next);
-    try { localStorage.setItem('studenthub_task_groups_v1', JSON.stringify(next)); } catch { /* cache only */ }
+    try { localStorage.setItem(ownerScopedKey('studenthub_task_groups_v1', userId), JSON.stringify(next)); } catch { /* cache only */ }
     if (nextTabOrder) {
       tabOrderRef.current = nextTabOrder;
       setTabOrder(nextTabOrder);
-      try { localStorage.setItem('studenthub_task_list_order_v1', JSON.stringify(nextTabOrder)); } catch { /* cache only */ }
+      try { localStorage.setItem(ownerScopedKey('studenthub_task_list_order_v1', userId), JSON.stringify(nextTabOrder)); } catch { /* cache only */ }
     }
-    if (canUse && !groupsLoaded.current) {
+    if (canUse && userId && !groupsLoaded.current) {
       // Account copy not loaded yet: sync after it arrives (above)
       // instead of overwriting lists this device has not seen.
       groupsSyncPending.current = true;
-    } else if (canUse) {
-      void updatePreferences(nextTabOrder ? { taskGroups: next, taskListOrder: nextTabOrder } : { taskGroups: next })
+    } else if (canUse && userId) {
+      void updatePreferences(nextTabOrder ? { taskGroups: next, taskListOrder: nextTabOrder } : { taskGroups: next }, userId ?? undefined)
         .catch(() => { /* local copy kept */ });
     }
   };
@@ -405,7 +407,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
   const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [taskOrder, setTaskOrder] = useState<number[]>(() => {
-    try { const v = JSON.parse(localStorage.getItem('studenthub_task_order_v1') ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
+    try { const v = JSON.parse(localStorage.getItem(ownerScopedKey('studenthub_task_order_v1', userId)) ?? '[]'); return Array.isArray(v) ? v.filter((x) => Number.isInteger(x)) : []; }
     catch { return []; }
   });
   const tabRowRef = useRef<HTMLDivElement>(null);
@@ -509,8 +511,8 @@ export default function TasksPage({ tasks, tags, courses, canUse, onToggle, onSa
     while (k < ids.length) next.push(ids[k++]);
     const clean = [...new Set(next)].slice(0, 500);
     setTaskOrder(clean);
-    try { localStorage.setItem('studenthub_task_order_v1', JSON.stringify(clean)); } catch { /* cache only */ }
-    if (canUse) void updatePreferences({ taskOrder: clean }).catch(() => { /* local copy kept */ });
+    try { localStorage.setItem(ownerScopedKey('studenthub_task_order_v1', userId), JSON.stringify(clean)); } catch { /* cache only */ }
+    if (canUse && userId) void updatePreferences({ taskOrder: clean }, userId).catch(() => { /* local copy kept */ });
   };
   const list = (items: StudentHubTask[]) => (
     <ReorderList items={items} onReorder={persistOrder}

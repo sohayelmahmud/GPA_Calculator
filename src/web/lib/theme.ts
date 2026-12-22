@@ -1,3 +1,6 @@
+import { ACCOUNT_CHANGE_EVENT, getActiveAccountOwner } from './activeAccount.ts';
+import { ownerScopedKey } from '../../shared/accountScope.ts';
+
 export type AppTheme = 'primary' | 'glass';
 export type AppMode = 'light' | 'dark';
 const THEME_KEY = 'studenthub_theme_v1';
@@ -5,26 +8,38 @@ const MODE_KEY = 'studenthub_mode_v1';
 const OWNER_KEY = 'studenthub_theme_owner_v1';
 const PENDING_KEY = 'studenthub_theme_pending_sync_v1';
 export const THEME_CHANGE_EVENT = 'studenthub:theme-change';
-export function loadTheme(): AppTheme {
-  try { return localStorage.getItem(THEME_KEY) === 'primary' ? 'primary' : 'glass'; } catch { return 'glass'; }
+// Theme/mode caches are owner-scoped: account A's dark mode must
+// not render for account B or a guest, and A's pending sync still
+// finds A's values quarantined when A signs in again.
+export function loadTheme(ownerId?: string | null): AppTheme {
+  try { return localStorage.getItem(ownerScopedKey(THEME_KEY, ownerId === undefined ? getActiveAccountOwner() : ownerId)) === 'primary' ? 'primary' : 'glass'; } catch { return 'glass'; }
 }
-export function loadMode(): AppMode {
-  try { return localStorage.getItem(MODE_KEY) === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
+export function loadMode(ownerId?: string | null): AppMode {
+  try { return localStorage.getItem(ownerScopedKey(MODE_KEY, ownerId === undefined ? getActiveAccountOwner() : ownerId)) === 'dark' ? 'dark' : 'light'; } catch { return 'light'; }
 }
 export function applyTheme(theme: AppTheme = loadTheme(), mode: AppMode = loadMode()) {
   document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.mode = mode;
 }
+if (typeof window !== 'undefined') {
+  // New account/guest: apply THEIR cached theme immediately.
+  window.addEventListener(ACCOUNT_CHANGE_EVENT, () => {
+    applyTheme();
+    try {
+      window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
+    } catch {}
+  });
+}
 function notifyThemeChange() {
   try { window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT)); } catch {}
 }
 export function saveTheme(theme: AppTheme, opts?: { silent?: boolean }) {
-  try { localStorage.setItem(THEME_KEY, theme); } catch {}
+  try { localStorage.setItem(ownerScopedKey(THEME_KEY, getActiveAccountOwner()), theme); } catch {}
   applyTheme(theme, loadMode());
   if (!opts?.silent) notifyThemeChange();
 }
 export function saveMode(mode: AppMode, opts?: { silent?: boolean }) {
-  try { localStorage.setItem(MODE_KEY, mode); } catch {}
+  try { localStorage.setItem(ownerScopedKey(MODE_KEY, getActiveAccountOwner()), mode); } catch {}
   applyTheme(loadTheme(), mode);
   if (!opts?.silent) notifyThemeChange();
 }

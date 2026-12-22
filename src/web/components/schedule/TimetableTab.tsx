@@ -271,14 +271,14 @@ export default function TimetableTab({
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   // Own tasks join Calendar only when Show on Calendar is on in
   // Task settings (default off, Jim 16 Dec 2026).
-  const { settings: taskSettings } = useTaskSettings(true);
+  const { settings: taskSettings } = useTaskSettings(userId);
   // Dots on past dates too — Calendar keeps past deadlines (Jim, 15 Dec 2026).
   const deadlineDates = calendarDeadlineDates(
     taskSettings.showOnCalendar ? [...deadlines, ...ownTasks] : deadlines,
     taskSettings.showOnCalendar);
   // Plan topics join Calendar only when Show on Calendar is on in
   // Plan settings (default off, Jim 20 Dec 2026).
-  const { settings: planSettings } = usePlanSettings(Boolean(userId));
+  const { settings: planSettings } = usePlanSettings(userId);
   const { plans: studyPlans, toggleItem: togglePlanItem } = usePlans(userId);
   const planDates = new Set(planSettings.showOnCalendar
     ? studyPlans.filter((plan) => !plan.archived)

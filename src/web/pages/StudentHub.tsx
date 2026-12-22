@@ -27,10 +27,6 @@ import {
   fetchStudentHubExams,
   fetchStudentHubPapers,
   fetchStudentHubTasks,
-  createStudentHubTask,
-  updateStudentHubTask,
-  deleteStudentHubTask,
-  toggleStudentHubTaskDone,
   createStudentHubTaskTag,
   updateStudentHubTaskTag,
   deleteStudentHubTaskTag,
@@ -74,7 +70,8 @@ import {
   loadTaskQueue,
   enqueueTaskMutation,
   replayTaskQueue,
-  isNetworkError,
+  newClientOpId,
+  nextTempId,
   updateRemovedCourseCodes,
   updateAcademicProfile,
   fetchCrStatus,
@@ -301,7 +298,7 @@ export default function StudentHub({
   const [openPaperSet, setOpenPaperSet] = useState<StudentHubPaper[]>([]);
   const [openAddSignal, setOpenAddSignal] = useState(0);
   const [openPaperCourse, setOpenPaperCourse] = useState<{ code: string; signal: number } | null>(null);
-  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(loadRecentPapers);
+  const [recentPapers, setRecentPapers] = useState<StudentHubPaper[]>(() => loadRecentPapers(user?.id ?? null));
   const [isAdmin, setIsAdmin] = useState(false);
   const [isOwner, setIsOwner] = useState(false);
   const [crSections, setCrSections] = useState<CrSection[]>([]);
@@ -321,7 +318,7 @@ export default function StudentHub({
   useEffect(() => {
     if (!user) { setIsOwner(false); setCrSections([]); setCrApplication(null); return; }
     let cancelled = false;
-    void fetchCrStatus()
+    void fetchCrStatus(user.id)
       .then((status) => {
         if (cancelled) return;
         setIsOwner(status.isOwner);
@@ -611,7 +608,7 @@ export default function StudentHub({
     const refresh = () => {
       // Replay anything queued offline first, then pull fresh data.
       void replayTaskQueue(user.id)
-        .catch(() => 0)
+        .catch(() => null)
         .then(() => fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : []))
         .then((data) => { if (!cancelled) applyTasksData(data); })
         .catch(() => { /* cached tasks stay on screen */ });
@@ -634,23 +631,30 @@ export default function StudentHub({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
 
+  // Every task mutation queues FIRST (stable temp/idempotency IDs),
+  // then replays. Actions on a temp task fold into its queued
+  // create; actions during replay rewrite to the real ID when the
+  // create settles. Nothing is sent directly, so ordering holds and
+  // an offline mutation is never lost.
+  const queueTaskMutation = (op: Parameters<typeof enqueueTaskMutation>[1]) => {
+    if (!user) return;
+    const ownerId = user.id;
+    enqueueTaskMutation(ownerId, op);
+    void replayTaskQueue(ownerId).then((result) => {
+      if (userIdRef.current !== ownerId) return;
+      if (Object.keys(result.idMap).length) {
+        setTasks((cur) => cur.map((x) => result.idMap[x.id] ? { ...x, id: result.idMap[x.id] } : x));
+      }
+      // A genuine rejection dropped an op: revert optimistic state
+      // to server truth (remaining queued ops re-apply on top).
+      if (result.dropped.length) void refreshTasks().catch(() => {});
+    }).catch(() => {});
+  };
+
   const toggleTask = async (task: StudentHubTask) => {
     const done = !task.done;
     setTasks((cur) => cur.map((x) => x.id === task.id ? { ...x, done, doneAt: done ? new Date().toISOString() : null } : x));
-    if (task.id < 0) {
-      // Not on the server yet: fold into its queued create.
-      if (user) enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });
-      return;
-    }
-    try {
-      await toggleStudentHubTaskDone(task.id, done);
-    } catch (error) {
-      if (user && isNetworkError(error)) {
-        enqueueTaskMutation(user.id, { kind: 'done', id: task.id, done });
-      } else {
-        await refreshTasks().catch(() => {});
-      }
-    }
+    queueTaskMutation({ kind: 'done', id: task.id, done });
   };
 
   // Dropped-course deadlines leave student views instantly, even
@@ -666,7 +670,7 @@ export default function StudentHub({
     .filter((code) => !droppedCourseSet.has(code));
   const myCourseCodesKey = myCourseCodes.join(',');
   useEffect(() => {
-    if (!myCourseCodesKey) return;
+    if (!myCourseCodesKey) { setPapers([]); setPaperCourses([]); return; }
     let cancelled = false;
     const codes = myCourseCodesKey.split(',');
     const cached = loadCachedPapers(codes);
@@ -719,6 +723,7 @@ export default function StudentHub({
       const profile = loadAcademicProfile(user.id);
       if (!profile) return;
       try {
+        if (userIdRef.current !== user.id) return;
         const updatedUser = await updateAcademicProfile(profile);
         if (cancelled) return;
         setPendingAcademicProfileSync(user.id, false);
@@ -1138,7 +1143,7 @@ export default function StudentHub({
     const mode = loadMode();
     const request = preferencesSyncRef.current.then(async () => {
       if (userIdRef.current !== ownerId) return;
-      await updatePreferences({ theme, mode });
+      await updatePreferences({ theme, mode }, ownerId);
       if (loadTheme() === theme && loadMode() === mode) {
         saveThemeOwner(ownerId);
         setPendingThemeSync(ownerId, false);
@@ -1177,7 +1182,7 @@ export default function StudentHub({
           await syncTheme(ownerId);
         }
         if (hasPendingPreferenceSync(ownerId, 'onboardingSeen')) {
-          await syncOnboardingSeen(ownerId, loadOnboardingSeen());
+          await syncOnboardingSeen(ownerId, loadOnboardingSeen(ownerId));
         }
         if (hasPendingPreferenceSync(ownerId, 'activeSemesterId')) {
           await syncActiveSemesterId(ownerId, loadActiveSemesterId(ownerId));
@@ -1185,9 +1190,11 @@ export default function StudentHub({
         if (hasPendingThemeSync(ownerId)) return;
         const themeAtStart = loadTheme();
         const modeAtStart = loadMode();
-        const onboardingAtStart = loadOnboardingSeen();
+        // Guest seen migrates up only when no account owns it yet.
+        const onboardingAtStart = loadOnboardingSeen(ownerId)
+          || (loadOnboardingOwner() === null && loadOnboardingSeen(null));
         const semesterAtStart = loadActiveSemesterId(ownerId);
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(ownerId);
         if (cancelled || userIdRef.current !== ownerId) return;
         if (hasPendingThemeSync(ownerId)
           || hasPendingPreferenceSync(ownerId, 'onboardingSeen')
@@ -1201,6 +1208,12 @@ export default function StudentHub({
           // Settings/Home toggles re-read on this event.
           window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
         } else if (loadThemeOwner() === null || loadThemeOwner() === ownerId) {
+          if (loadThemeOwner() === null) {
+            // First account on this device adopts the guest theme.
+            saveTheme(loadTheme(null), { silent: true });
+            saveMode(loadMode(null), { silent: true });
+            window.dispatchEvent(new CustomEvent(THEME_CHANGE_EVENT, { detail: { fromServer: true } }));
+          }
           setPendingThemeSync(ownerId, true);
           await syncTheme(ownerId);
         } else {
@@ -1310,7 +1323,7 @@ export default function StudentHub({
   };
   const handleApplyCr = async (message: string, screenshots: Blob[]) => {
     await applyForCr(message, screenshots);
-    const status = await fetchCrStatus().catch(() => null);
+    const status = await fetchCrStatus(user?.id).catch(() => null);
     if (status) {
       setCrSections(status.crSections);
       setCrApplication(status.application);
@@ -1420,7 +1433,7 @@ export default function StudentHub({
               .catch(() => {});
           }}
           onOpenPaper={(paper, set) => {
-            setRecentPapers(rememberRecentPaper(paper));
+            setRecentPapers(rememberRecentPaper(paper, user?.id ?? null));
             setOpenPaperSet(set);
             setOpenPaper(paper);
           }}
@@ -1432,62 +1445,45 @@ export default function StudentHub({
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           canUse={Boolean(user)}
+          userId={user?.id ?? null}
           onToggle={toggleTask}
           onSave={async (draft, editing) => {
-            // Optimistic: show the task and close the form instantly;
-            // the request runs in the background (no refetch — the
-            // create response carries the real task). On failure the
-            // refresh below reverts to server truth.
+            // Queue FIRST, then replay: the create is durable with
+            // a stable temp ID + clientOpId before any network
+            // attempt, so toggle/edit/delete in the in-flight
+            // window fold in or rewrite to the real ID — never lost.
             const body = { scope: draft.scope, kind: draft.kind, title: draft.title, tags: draft.tags, courseCode: draft.courseCode || null, dueAt: draft.dueAt, place: draft.place };
+            const queuedTempIds = user
+              ? loadTaskQueue(user.id).flatMap((op) => op.kind === 'create' ? [op.tempId] : [])
+              : [];
             const optimistic: StudentHubTask = {
-              id: editing?.id ?? -Date.now(), scope: draft.scope, kind: draft.kind,
-              program: null, semester: null, section: null,
+              id: editing?.id ?? nextTempId([...tasks.map((t) => t.id), ...queuedTempIds]),
+              scope: draft.scope, kind: draft.kind,
+              program: editing?.program ?? null, semester: editing?.semester ?? null, section: editing?.section ?? null,
               title: draft.title, tag: draft.tags[0]?.title ?? '', tagColor: draft.tags[0]?.color ?? '#16336d',
               tags: draft.tags, courseCode: draft.courseCode || null, slotIds: editing?.slotIds ?? [],
               dueAt: draft.dueAt, place: draft.place || null, createdBy: user?.id ?? '', done: editing?.done ?? false,
             };
             setTasks((cur) => [...cur.filter((x) => x.id !== optimistic.id), optimistic]
               .sort((a, b) => a.dueAt.localeCompare(b.dueAt)));
-            void (async () => {
-              // Editing a task that only exists in the offline queue:
-              // fold the edit into its queued create.
-              if (editing && editing.id < 0) {
-                if (user) enqueueTaskMutation(user.id, { kind: 'update', id: editing.id, body });
-                return;
-              }
-              try {
-                if (editing) { await updateStudentHubTask(editing.id, body); }
-                else {
-                  const res = await createStudentHubTask(body) as { task?: StudentHubTask };
-                  if (res.task) setTasks((cur) => cur.map((x) => x.id === optimistic.id ? res.task! : x));
-                }
-              } catch (error) {
-                if (user && isNetworkError(error)) {
-                  // No internet: keep the optimistic task, replay later.
-                  if (editing) enqueueTaskMutation(user.id, { kind: 'update', id: editing.id, body });
-                  else enqueueTaskMutation(user.id, { kind: 'create', tempId: optimistic.id, body, done: optimistic.done });
-                } else {
-                  await refreshTasks().catch(() => {});
-                }
-              }
-            })();
+            if (editing) {
+              queueTaskMutation({ kind: 'update', id: editing.id, body });
+            } else {
+              queueTaskMutation({
+                kind: 'create', tempId: optimistic.id, clientOpId: newClientOpId(),
+                body, done: optimistic.done,
+              });
+            }
           }}
           onDelete={async (task) => {
             setTasks((cur) => cur.filter((x) => x.id !== task.id));
-            if (task.id < 0) {
-              if (user) enqueueTaskMutation(user.id, { kind: 'delete', id: task.id });
-              return;
-            }
-            void deleteStudentHubTask(task.id).catch((error: unknown) => {
-              if (user && isNetworkError(error)) {
-                enqueueTaskMutation(user.id, { kind: 'delete', id: task.id });
-              } else {
-                void refreshTasks().catch(() => {});
-              }
-            });
+            // Temp task: cancels its queued create, or — if the
+            // create is replaying right now — settling queues a
+            // delete for the real ID. Real task: queued delete.
+            queueTaskMutation({ kind: 'delete', id: task.id });
           }}
           onCreateTag={async (scope, title, color, target) => {
-            setTaskTags((cur) => [...cur, { id: -Date.now(), scope, title, color }]);
+            setTaskTags((cur) => [...cur, { id: nextTempId(cur.map((t) => t.id)), scope, title, color }]);
             void createStudentHubTaskTag({ scope, title, color, program: target?.program ?? currentProgram, semester: target?.semester ?? currentSemester, section: target ? target.section : currentSection })
               .then(() => refreshTasks()).catch(() => refreshTasks().catch(() => {}));
           }}
@@ -1504,7 +1500,7 @@ export default function StudentHub({
         />
       )}
       {activeTab === 'Plans' && <StudyPlansPage user={user} />}
-      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper)); setOpenPaper(paper); }} onBack={closePaper} />}
+      {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab
           user={user}

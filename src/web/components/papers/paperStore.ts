@@ -1,4 +1,5 @@
 import type { PendingSaved } from '../../../shared/savedPapers';
+import { isActiveAccountOwner } from '../../lib/activeAccount.ts';
 const BOOKMARK_KEY = 'studenthub_bookmarked_papers_v1';
 const PAGES_KEY = 'studenthub_paper_pages_v1';
 /** Bookmarks are per account: scope = user id, null = guest (legacy keys).
@@ -22,14 +23,19 @@ export function toggleBookmark(id: number, scope: BookmarkScope = null, currentl
   try { localStorage.setItem(scoped(BOOKMARK_KEY, scope), JSON.stringify(next)); } catch {}
   return on;
 }
-export function loadPageCounts(): Record<number, number> { const v = read<Record<number, number>>(PAGES_KEY, {}); return v && typeof v === 'object' ? v : {}; }
-export function rememberPageCount(id: number, pages: number) {
-  try { localStorage.setItem(PAGES_KEY, JSON.stringify({ ...loadPageCounts(), [id]: pages })); } catch {}
+// Page counts are owner-scoped like bookmarks: which papers an
+// account opened must not leak to the next account on this phone.
+export function loadPageCounts(scope: BookmarkScope = null): Record<number, number> { const v = read<Record<number, number>>(scoped(PAGES_KEY, scope), {}); return v && typeof v === 'object' ? v : {}; }
+export function rememberPageCount(id: number, pages: number, scope: BookmarkScope = null) {
+  try { localStorage.setItem(scoped(PAGES_KEY, scope), JSON.stringify({ ...loadPageCounts(scope), [id]: pages })); } catch {}
 }
 
-export async function fetchSavedPapers(): Promise<number[] | null> {
+export async function fetchSavedPapers(scope?: BookmarkScope): Promise<number[] | null> {
+  // Owner-bound: never deliver account A's saved list into B's UI.
+  if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
   try {
     const res = await fetch('/api/studenthub/papers/saved', { credentials: 'include' });
+    if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
     if (!res.ok) return null;
     const data = await res.json() as { saved?: number[] };
     return Array.isArray(data.saved) ? data.saved : [];
@@ -74,7 +80,10 @@ export function markBookmarksSynced(scope: BookmarkScope = null) {
   try { localStorage.setItem(scoped(SYNCED_KEY, scope), '1'); } catch {}
 }
 /** Desired-state save (idempotent). Returns server state or null on failure. */
-export async function setSavedPaper(id: number, on: boolean): Promise<boolean | null> {
+export async function setSavedPaper(id: number, on: boolean, scope?: BookmarkScope): Promise<boolean | null> {
+  // Owner-bound: a bookmark toggle queued by account A must not write
+  // under account B; it stays in A's pending map instead.
+  if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
   try {
     const res = await fetch(`/api/studenthub/papers/${id}/save`, {
       method: 'POST', credentials: 'include',
@@ -91,7 +100,7 @@ export function applyBookmarkToggle(id: number, scope: BookmarkScope, currentlyO
   const on = toggleBookmark(id, scope, currentlyOn);
   if (scope) {
     setPendingSaved(id, on, scope);
-    void setSavedPaper(id, on).then((result) => {
+    void setSavedPaper(id, on, scope).then((result) => {
       if (result === on && loadPendingSaved(scope)[id] === on) setPendingSaved(id, null, scope);
     });
   }

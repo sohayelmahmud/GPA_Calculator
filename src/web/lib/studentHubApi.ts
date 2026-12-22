@@ -16,8 +16,11 @@ import { validateGridFavourites, type GridFeature } from '@shared/gridMenu';
 export type { GridFeature } from '@shared/gridMenu';
 export type { AttendancePreference, TargetGpaPreference } from '@shared/preferences';
 export type { UserPreferences } from '@shared/preferences';
-import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type TaskQueueOp } from '@shared/offlineQueue';
-export type { TaskQueueOp } from '@shared/offlineQueue';
+import { enqueueTaskOp, isRetryableReplayStatus, isValidTaskQueue, replayTaskOps, type ReplayResult, type TaskQueueOp } from '@shared/offlineQueue';
+import { acquireReplayLease, assertActiveAccountOwner, getActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch } from './activeAccount';
+import { ownerScopedKey } from '@shared/accountScope';
+export type { TaskQueueOp, ReplayResult } from '@shared/offlineQueue';
+export { nextTempId } from '@shared/offlineQueue';
 
 export const ACADEMIC_PROFILE_KEY = 'studenthub_academic_profile_v1';
 export const INSTALL_DISMISSED_KEY = 'studenthub_install_dismissed_v1';
@@ -51,8 +54,12 @@ export function saveLastStudentHubTab(tab: StudentHubTab): void {
 }
 
 /** Account customization, or null when never saved. */
-export async function fetchPreferences(): Promise<UserPreferences | null> {
+export async function fetchPreferences(ownerId?: string): Promise<UserPreferences | null> {
+  // Owner-bound: a fetch started for account A must not deliver A's
+  // preferences into account B's UI after a shared-phone switch.
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const response = await fetch('/api/user/preferences', { credentials: 'include' });
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const result = await parseJsonResponse<{ preferences?: unknown }>(response, 'Unable to load preferences');
   if (result.preferences === null || result.preferences === undefined) return null;
   const prefs = validatePreferences(result.preferences);
@@ -61,7 +68,8 @@ export async function fetchPreferences(): Promise<UserPreferences | null> {
 }
 
 /** Merge a patch (theme/mode/…) into account customization. */
-export async function updatePreferences(patch: UserPreferences): Promise<UserPreferences> {
+export async function updatePreferences(patch: UserPreferences, ownerId?: string): Promise<UserPreferences> {
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const response = await fetch('/api/user/preferences', {
     method: 'PUT',
     credentials: 'include',
@@ -79,13 +87,21 @@ export async function updatePreferences(patch: UserPreferences): Promise<UserPre
 // Same pattern as theme: local renders instantly (guest stays
 // local-only), account copy in user_preferences wins on sign-in,
 // per-user pending flag retries an offline change on reconnect.
-export function loadOnboardingSeen(): boolean {
-  try { return localStorage.getItem(ONBOARDING_SEEN_KEY) === '1'; } catch { return true; }
+export function loadOnboardingSeen(ownerId?: string | null): boolean {
+  try {
+    return localStorage.getItem(
+      ownerScopedKey(ONBOARDING_SEEN_KEY, ownerId === undefined ? getActiveAccountOwner() : ownerId),
+    ) === '1';
+  } catch { return true; }
 }
 export function saveOnboardingSeen(seen: boolean, ownerId?: string | null): void {
   try {
-    if (seen) localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
-    else localStorage.removeItem(ONBOARDING_SEEN_KEY);
+    const key = ownerScopedKey(
+      ONBOARDING_SEEN_KEY,
+      ownerId === undefined ? getActiveAccountOwner() : ownerId,
+    );
+    if (seen) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
     if (ownerId !== undefined) {
       if (ownerId) localStorage.setItem(ONBOARDING_OWNER_KEY, ownerId);
       else localStorage.removeItem(ONBOARDING_OWNER_KEY);
@@ -136,7 +152,11 @@ export function syncPreferenceKey(
 ): Promise<void> {
   setPendingPreferenceSync(ownerId, key, true);
   const request = preferenceSyncChain.then(async () => {
-    await updatePreferences(patch);
+    // Recheck at send time, not queue time: account A may have
+    // signed out and B signed in while this push waited its turn.
+    // The pending flag stays set, so A retries on their next sign-in.
+    assertActiveAccountOwner(ownerId);
+    await updatePreferences(patch, ownerId);
     if (isCurrent()) setPendingPreferenceSync(ownerId, key, false);
   });
   preferenceSyncChain = request.catch(() => undefined);
@@ -145,7 +165,7 @@ export function syncPreferenceKey(
 
 export function syncOnboardingSeen(ownerId: string, seen: boolean): Promise<void> {
   return syncPreferenceKey(ownerId, 'onboardingSeen', { onboardingSeen: seen },
-    () => loadOnboardingSeen() === seen && loadOnboardingOwner() === ownerId);
+    () => loadOnboardingSeen(ownerId) === seen && loadOnboardingOwner() === ownerId);
 }
 
 const GRID_FAVOURITES_KEY = 'studenthub_grid_favourites_v1';
@@ -596,6 +616,7 @@ export async function fetchStudentHubAvailability(
   program?: string,
   semester?: number,
 ): Promise<StudentHubAvailability> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams();
   if (program) query.set('program', program);
   if (semester) query.set('semester', String(semester));
@@ -620,7 +641,7 @@ export async function fetchStudentHubAvailability(
       semesters: result.semesters ?? [],
       sectionChoices: normalizeSectionChoices(result.sectionChoices),
     };
-    writeCache(availabilityCacheKey(program, semester), availability);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(availabilityCacheKey(program, semester), availability);
     return availability;
   } catch (error) {
     const cached = loadCachedAvailability(program, semester);
@@ -823,6 +844,7 @@ export async function fetchStudentHubExams(
   semester: number,
   section: string | null,
 ): Promise<StudentHubExam[]> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams({ program, semester: String(semester) });
   if (section) query.set('section', section);
   try {
@@ -835,7 +857,7 @@ export async function fetchStudentHubExams(
       response,
       'Unable to load exam datesheet',
     );
-    writeCache(examsCacheKey(program, semester, section), result.exams ?? []);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(examsCacheKey(program, semester, section), result.exams ?? []);
     return result.exams ?? [];
   } catch (error) {
     // Exact-section cache only: another section's datesheet offline
@@ -873,6 +895,7 @@ export function loadCachedPapers(codes: string[]): StudentHubPapersData | null {
 }
 
 export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHubPapersData> {
+  const ownerAtStart = getActiveAccountOwner();
   const query = new URLSearchParams({ codes: codes.join(',') });
   try {
     let response = await fetch(`/api/studenthub/papers?${query.toString()}`);
@@ -885,7 +908,7 @@ export async function fetchStudentHubPapers(codes: string[]): Promise<StudentHub
       allCourses?: StudentHubPaperCourse[];
     }>(response, 'Unable to load past papers');
     const data = { papers: result.papers ?? [], allCourses: result.allCourses ?? [] };
-    writeCache(papersCacheKey(codes), data);
+    if (isActiveAccountOwner(ownerAtStart)) writeCache(papersCacheKey(codes), data);
     return data;
   } catch (error) {
     const cached = loadCachedPapers(codes);
@@ -935,7 +958,9 @@ export async function fetchStudentHubTasks(program: string, semester: number, se
     const response = await fetch(`/api/studenthub/tasks?${query.toString()}`, { credentials: 'include' });
     const data = await parseJsonResponse<StudentHubTasksData>(response, 'Unable to load tasks');
     const normalized = { tasks: data.tasks ?? [], tags: data.tags ?? [], isAdmin: Boolean(data.isAdmin), isOwner: Boolean(data.isOwner), crSections: data.crSections ?? [] };
-    writeCache(tasksCacheKey(program, semester, section, cacheId), normalized);
+    if (!cacheId || isActiveAccountOwner(cacheId)) {
+      writeCache(tasksCacheKey(program, semester, section, cacheId), normalized);
+    }
     return normalized;
   } catch (error) {
     const cached = loadCachedTasks(program, semester, section, cacheId);
@@ -971,38 +996,70 @@ export function enqueueTaskMutation(userId: string, op: TaskQueueOp): void {
   writeCache(taskQueueKey(userId), enqueueTaskOp(loadTaskQueue(userId), op));
 }
 
-let replayInFlight: Promise<number> | null = null;
+const replayInFlightByOwner = new Map<string, Promise<ReplayResult>>();
 
-// Replays queued ops in order. Returns how many were applied.
-// Stops at the first retryable failure — network, 5xx, and 401/408/
-// 429 exactly like the GPA queue — with that op and the rest still
-// queued, so offline edits survive a session expiring and replay
-// after re-login. Only a genuine rejection (other 4xx — validation,
-// permission gone, task deleted) drops its op, so it cannot block
-// the queue forever.
-export function replayTaskQueue(userId: string): Promise<number> {
-  if (replayInFlight) return replayInFlight;
-  replayInFlight = (async () => {
-    const { applied } = await replayTaskOps(
-      loadTaskQueue(userId),
-      async (op) => {
-        if (op.kind === 'create') {
-          const res = await createStudentHubTask(op.body) as { task?: StudentHubTask };
-          if (op.done && res.task) await toggleStudentHubTaskDone(res.task.id, true);
-        } else if (op.kind === 'update') {
-          await updateStudentHubTask(op.id, op.body);
-        } else if (op.kind === 'delete') {
-          await deleteStudentHubTask(op.id);
-        } else {
-          await toggleStudentHubTaskDone(op.id, op.done);
-        }
-      },
-      (error) => isNetworkError(error) || isRetryableReplayStatus((error as { status?: number })?.status),
-      (remaining) => writeCache(taskQueueKey(userId), remaining),
-    );
-    return applied;
-  })().finally(() => { replayInFlight = null; });
-  return replayInFlight;
+export function newClientOpId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `op-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+}
+
+// Replays queued ops in order for ONE owner. Returns applied/dropped
+// counts and the temp->real ID map. Stops at the first retryable
+// failure — network, 5xx, and 401/408/429 exactly like the GPA queue
+// — with that op and the rest still queued, so offline edits survive
+// a session expiring and replay after re-login. Only a genuine
+// rejection (other 4xx) drops its op. If the account switches
+// mid-replay, replay stops before the next op: the rest stays in the
+// owner's quarantined queue and never runs under the next account.
+export function replayTaskQueue(userId: string): Promise<ReplayResult> {
+  const existing = replayInFlightByOwner.get(userId);
+  if (existing) return existing;
+  const run = (async (): Promise<ReplayResult> => {
+    if (!isActiveAccountOwner(userId)) {
+      return { applied: 0, remaining: loadTaskQueue(userId), dropped: [], idMap: {} };
+    }
+    const lease = acquireReplayLease('tasks', userId);
+    if (!lease) {
+      // Another tab is replaying this queue and re-reads it each
+      // round, so ops queued here are picked up there.
+      return { applied: 0, remaining: loadTaskQueue(userId), dropped: [], idMap: {} };
+    }
+    try {
+      return await replayTaskOps({
+        load: () => loadTaskQueue(userId),
+        save: (queue) => writeCache(taskQueueKey(userId), queue),
+        shouldContinue: () => isActiveAccountOwner(userId) && lease.renew(),
+        isRetryable: (error) => isOwnerMismatch(error)
+          || isNetworkError(error)
+          || isRetryableReplayStatus((error as { status?: number })?.status),
+        apply: async (op) => {
+          assertActiveAccountOwner(userId);
+          if (op.kind === 'create') {
+            // The queued clientOpId is the idempotency key: if the
+            // first POST landed but its response was lost, the
+            // replayed POST must return the same task, not create a
+            // duplicate. On the wire the backend names it clientId
+            // (8-128 chars of [A-Za-z0-9._:-]; newClientOpId's UUID
+            // and fallback both fit).
+            const body = op.clientOpId ? { ...op.body, clientId: op.clientOpId } : op.body;
+            const res = await createStudentHubTask(body) as { task?: StudentHubTask };
+            return { realId: res.task?.id };
+          }
+          if (op.kind === 'update') await updateStudentHubTask(op.id, op.body);
+          else if (op.kind === 'delete') await deleteStudentHubTask(op.id);
+          else await toggleStudentHubTaskDone(op.id, op.done);
+          return undefined;
+        },
+      });
+    } finally {
+      lease.release();
+    }
+  })().finally(() => { replayInFlightByOwner.delete(userId); });
+  replayInFlightByOwner.set(userId, run);
+  return run;
 }
 // CR Section deadlines page list (past included). No cache: CR
 // management is an online action; students read deadlines from the
@@ -1038,21 +1095,30 @@ async function crRequest<T>(path: string, init: RequestInit, fallback: string): 
   return parseJsonResponse<T>(response, fallback);
 }
 
-export async function fetchCrStatus(): Promise<CrStatus> {
+export async function fetchCrStatus(ownerId?: string): Promise<CrStatus> {
+  const owner = ownerId ?? getActiveAccountOwner();
+  if (!owner) throw new Error('Sign in to load CR status.');
+  assertActiveAccountOwner(owner);
+  // Owner-scoped cache: CR/owner state of account A must never render
+  // under account B or a guest on a shared phone.
+  const cacheKey = ownerScopedKey('studenthub_cr_status_v1', owner);
   try {
     const data = await crRequest<Partial<CrStatus>>('/api/studenthub/cr/status', {}, 'Unable to load CR status');
+    assertActiveAccountOwner(owner);
     const status = {
       crSections: data.crSections ?? [],
       isOwner: Boolean(data.isOwner),
       application: data.application ?? null,
     };
-    writeCache('studenthub_cr_status_v1', status);
+    writeCache(cacheKey, status);
     return status;
   } catch (error) {
-    // Offline: last known CR/owner state keeps the profile card and
-    // edit entries visible; server still enforces on every write.
-    const cached = readCache<CrStatus>('studenthub_cr_status_v1');
-    if (cached && Array.isArray(cached.crSections)) return cached;
+    if (isOwnerMismatch(error)) throw error;
+    // Offline: this owner's last known CR/owner state keeps the
+    // profile card and edit entries visible; server still enforces
+    // on every write.
+    const cached = readCache<CrStatus>(cacheKey);
+    if (cached && Array.isArray(cached.crSections) && isActiveAccountOwner(owner)) return cached;
     throw error;
   }
 }

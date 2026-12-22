@@ -110,7 +110,7 @@ export default function Dashboard({
           return;
         }
         const localAtStart = loadActiveSemesterId(userId);
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (cancelled || loadActiveSemesterId(userId) !== localAtStart) return;
         if (prefs && 'activeSemesterId' in prefs) {
           const serverId = prefs.activeSemesterId ?? null;

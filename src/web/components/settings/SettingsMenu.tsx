@@ -133,10 +133,25 @@ export default function SettingsMenu({
     } catch {
       queuedEdits = 0;
     }
+    // Task/plan offline queues are quarantined per account and
+    // resume on this account's next sign-in; only GPA edits are
+    // discarded on sign-out (existing behaviour, warned below).
+    let retainedQueued = 0;
+    try {
+      for (const key of user ? [
+        `studenthub_task_queue_v1:${encodeURIComponent(user.id)}`,
+        `studenthub_study_plan_queue_v1:${encodeURIComponent(user.id)}`,
+      ] : []) {
+        const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+        if (Array.isArray(parsed)) retainedQueued += parsed.length;
+      }
+    } catch { retainedQueued = 0; }
     if (!confirmingLogout) {
       setLogoutWarning(queuedEdits > 0
-        ? `You have ${queuedEdits} unsaved change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
-        : 'Sign out of StudentHub?');
+        ? `You have ${queuedEdits} unsaved GPA change${queuedEdits === 1 ? '' : 's'} waiting to sync. Sign out and discard ${queuedEdits === 1 ? 'it' : 'them'}?`
+        : retainedQueued > 0
+          ? `Sign out of StudentHub? ${retainedQueued} offline task/plan change${retainedQueued === 1 ? '' : 's'} will stay saved for this account on this device and sync when you sign in again.`
+          : 'Sign out of StudentHub?');
       setConfirmingLogout(true);
       return;
     }

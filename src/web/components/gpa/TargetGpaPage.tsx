@@ -146,7 +146,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           return;
         }
         const localAtStart = JSON.stringify(loadTargetGpa(userId));
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (cancelled || JSON.stringify(loadTargetGpa(userId)) !== localAtStart) return;
         if (prefs && 'targetGpa' in prefs && prefs.targetGpa) {
           const server = pruneTargetGpa(prefs.targetGpa, data.courses.map((course) => course.id));

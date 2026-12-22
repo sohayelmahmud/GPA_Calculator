@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useCallback, type FormEvent } from 'react'
 import { emailError, firstErrorField, otpError, passwordError, type FieldErrors } from '@shared/fieldValidation';
 import { FieldError, focusFirstInvalid, invalidFieldClass, invalidProps } from '@/components/shared/FieldError';
 import { Link } from 'react-router-dom';
-import { clearGuestData, hasGuestData, loadGuestData } from '@/hooks/useData';
+import { hasGuestData } from '@/hooks/useData';
+import { loadCachedPlans } from '@/lib/studyPlans';
+import { loadGuestBookmarks } from '@/components/papers/paperStore';
 import TurnstileWidget from '@/components/shared/TurnstileWidget';
 import type { AuthUser } from '@shared/types';
 import { Icon } from '@/components/shared';
@@ -52,7 +54,6 @@ export default function Auth({ onAuthenticated }: Props) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [syncGuest, setSyncGuest] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [widgetKey, setWidgetKey] = useState(0);
   const [honeypot, setHoneypot] = useState('');
@@ -64,7 +65,10 @@ export default function Auth({ onAuthenticated }: Props) {
   const clearError = (field: string) => setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: '' } : prev));
   const showErrors = (errors: FieldErrors, order: string[]) => { setFieldErrors(errors); if (firstErrorField(errors, order)) requestAnimationFrame(() => focusFirstInvalid(formRef.current)); return Boolean(firstErrorField(errors, order)); };
 
-  const guestHasData = hasGuestData();
+  // Any guest work (GPA, plans, saved papers) asks for an explicit
+  // merge choice after sign-in — never merged silently here.
+  const guestHasData = hasGuestData() || loadCachedPlans(null).length > 0
+    || loadGuestBookmarks().length > 0;
   const hasSiteKey = Boolean(import.meta.env.VITE_TURNSTILE_SITE_KEY);
 
   useEffect(() => {
@@ -212,36 +216,8 @@ export default function Auth({ onAuthenticated }: Props) {
           throw new Error(getAuthResponseError(response, result?.error, 'create your account'));
         }
 
-        if (hasGuestData()) {
-          let guestSynced = false;
-          if (syncGuest) {
-            const guest = loadGuestData();
-            const syncResponse = await fetch('/api/sync-guest', {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                semesters: guest.semesters,
-                courses: guest.courses,
-                marks: guest.marks,
-                previousSemesters: guest.previousSemesters,
-                gradeScale: guest.gradeScale.map(({ min_percent, grade_point, letter }) => ({
-                  min_percent,
-                  grade_point,
-                  letter,
-                })),
-              }),
-            }).catch(() => null);
-            guestSynced = syncResponse?.ok ?? false;
-          }
-          // Only clear guest data when the user chose not to sync, or the
-          // sync actually succeeded. A failed sync must not delete the
-          // only copy of their guest courses/marks.
-          if (!syncGuest || guestSynced) {
-            clearGuestData();
-          }
-        }
-
+        // Guest work is NOT merged or cleared here. After sign-in
+        // the student explicitly chooses add / keep / discard.
         onAuthenticated(result.user);
       } catch (err) {
         setError(getAuthRequestError(err, 'Unable to create your account. Please try again.'));
@@ -323,21 +299,8 @@ export default function Auth({ onAuthenticated }: Props) {
 
         {guestHasData && mode !== 'reset' && (
           <div className="mt-3 rounded-lg border border-[#dce4f2] bg-[#eef2fa] px-3 py-2 text-xs text-[#1c2f54]">
-            {mode === 'register' ? (
-              <label className="flex cursor-pointer items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={syncGuest}
-                  onChange={(e) => setSyncGuest(e.target.checked)}
-                  className="mt-0.5 rounded-md border-indigo-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>
-                  Sync my current guest semesters & courses to this new account (uncheck to start fresh)
-                </span>
-              </label>
-            ) : (
-              'Logging in will load your cloud account data. Want to keep your current guest data? Switch to Create Account.'
-            )}
+            You have guest work on this device. After signing in, you will be
+            asked whether to add it to your account — it is never added automatically.
           </div>
         )}
 
@@ -569,9 +532,7 @@ export default function Auth({ onAuthenticated }: Props) {
                 ? 'Login'
                 : mode === 'reset'
                   ? 'Reset Password'
-                  : guestHasData && syncGuest
-                    ? 'Create Account & Sync'
-                    : 'Create Account'}
+                  : 'Create Account'}
           </button>
 
           {mode === 'reset' && (

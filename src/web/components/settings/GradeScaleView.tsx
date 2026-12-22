@@ -36,7 +36,7 @@ export default function GradeScaleView({ data, updateGradeScale, resetGradeScale
           await syncAttendance(userId, loadAttendance(userId) ?? DEFAULT_ATTENDANCE);
           return;
         }
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (prefs?.attendance) {
           setAttendance(prefs.attendance);
           saveAttendance(userId, prefs.attendance);

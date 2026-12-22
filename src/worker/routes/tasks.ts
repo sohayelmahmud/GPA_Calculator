@@ -25,7 +25,13 @@ async function ensureTables(c: any) {
     `CREATE TABLE IF NOT EXISTS task_done (task_id INTEGER NOT NULL, user_id TEXT NOT NULL, done_at TEXT NOT NULL, PRIMARY KEY(task_id,user_id))`,
     `CREATE TABLE IF NOT EXISTS task_tags (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL, program TEXT, semester INTEGER, section TEXT, title TEXT NOT NULL, color TEXT NOT NULL, created_by TEXT NOT NULL, UNIQUE(scope,program,semester,section,title,created_by))`,
   ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
-  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT"]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
+  for (const sql of ["ALTER TABLE tasks ADD COLUMN tags_json TEXT", "ALTER TABLE tasks ADD COLUMN course_code TEXT", "ALTER TABLE task_tags ADD COLUMN base_title TEXT", "ALTER TABLE task_tags ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", "ALTER TABLE tasks ADD COLUMN slot_ids_json TEXT", "ALTER TABLE tasks ADD COLUMN kind TEXT",
+    // client_id: stable idempotency key for offline-queue create
+    // replay (see POST /tasks). Unique per creator, so a replayed
+    // create returns the original task instead of a duplicate.
+    "ALTER TABLE tasks ADD COLUMN client_id TEXT",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_client_id ON tasks(created_by, client_id) WHERE client_id IS NOT NULL",
+  ]) { try { await c.env.gpa_db.prepare(sql).run(); } catch { /* exists */ } }
 }
 const norm = (v: unknown) => typeof v === 'string' && v.trim() ? v.trim() : null;
 function profile(c: any, body: any = {}) {
@@ -232,9 +238,36 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const p = target ?? profile(c, body);
   if (v.scope === 'section' && !(await canManageSection(c, p.program, p.semester, p.section))) return c.json({ error: 'Only the section CR can create section tasks for that section' }, 403);
   const slotIds = v.scope === 'section' && v.courseCode ? await slotIdsForCourse(c, p, v.courseCode) : null;
-  const r = await c.env.gpa_db.prepare(
-    `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString()).run();
+  // Idempotency for offline replay: the client sends a stable
+  // clientId (body clientId / idempotencyKey, or Idempotency-Key
+  // header) generated once per create and kept in the queued op.
+  // If the first attempt actually reached the server but the
+  // response was lost, the replay hits the (created_by, client_id)
+  // unique index, inserts nothing, and gets the original task
+  // back with deduped: true instead of creating a duplicate.
+  // Creates without a clientId keep the original behaviour.
+  const rawClientId = body.clientId ?? body.idempotencyKey ?? c.req.header('Idempotency-Key');
+  const clientId = typeof rawClientId === 'string' && /^[A-Za-z0-9._:-]{8,128}$/.test(rawClientId.trim())
+    ? rawClientId.trim() : null;
+  if (rawClientId !== undefined && rawClientId !== null && !clientId) {
+    return c.json({ error: 'Invalid clientId' }, 400);
+  }
+  const insertSql = clientId
+    ? `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
+    : `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : [])];
+  const r = await c.env.gpa_db.prepare(insertSql).bind(...insertBinds).run();
+  if (clientId && !r.meta.changes) {
+    const existing = await c.env.gpa_db.prepare(
+      `SELECT t.*, CASE WHEN d.task_id IS NULL THEN 0 ELSE 1 END AS done, d.done_at AS done_at
+       FROM tasks t LEFT JOIN task_done d ON d.task_id=t.id AND d.user_id=?
+       WHERE t.created_by=? AND t.client_id=?`)
+      .bind(user.id, user.id, clientId).first();
+    if (existing) return c.json({ id: existing.id, task: mapTask(existing), deduped: true }, 200);
+    // Index said duplicate but the row is gone (deleted between):
+    // fall through is unsafe, so ask the client to retry as new.
+    return c.json({ error: 'Task already created with this clientId' }, 409);
+  }
   return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
 });
 

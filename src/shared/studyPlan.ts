@@ -404,3 +404,54 @@ export function isValidStudyPlanQueue(value: unknown): value is StudyPlanQueueOp
     return false;
   });
 }
+
+const planOpId = (op: StudyPlanQueueOp) => (op.kind === 'upsert' ? op.plan.id : op.planId);
+
+/** Merge one settled plan op into the CURRENT queue. A newer op for
+ *  the same plan queued during replay (edit, toggle, delete, or a
+ *  re-create after delete) is different from the settled op and
+ *  stays queued; only an identical op is removed. Replay therefore
+ *  never overwrites mutations queued while it ran. */
+export function settleStudyPlanOp(
+  current: StudyPlanQueueOp[],
+  settled: StudyPlanQueueOp,
+): StudyPlanQueueOp[] {
+  return current.filter((op) => !(
+    planOpId(op) === planOpId(settled)
+    && JSON.stringify(op) === JSON.stringify(settled)
+  ));
+}
+
+export interface ReplayStudyPlanOptions {
+  load: () => StudyPlanQueueOp[];
+  save: (queue: StudyPlanQueueOp[]) => void;
+  apply: (op: StudyPlanQueueOp) => Promise<void>;
+  isRetryable: (error: unknown) => boolean;
+  /** Owner check before every op; false stops with queue intact. */
+  shouldContinue?: () => boolean;
+}
+
+/** Storage-driven plan replay, same contract as the task queue:
+ *  re-read after each op, merge, never snapshot-overwrite. */
+export async function replayStudyPlanOps(
+  options: ReplayStudyPlanOptions,
+): Promise<{ applied: number; remaining: StudyPlanQueueOp[]; dropped: StudyPlanQueueOp[] }> {
+  const { load, save, apply, isRetryable, shouldContinue } = options;
+  let applied = 0;
+  const dropped: StudyPlanQueueOp[] = [];
+  for (;;) {
+    if (shouldContinue && !shouldContinue()) break;
+    const queue = load();
+    if (!queue.length) break;
+    const op = queue[0];
+    try {
+      await apply(op);
+      applied += 1;
+    } catch (error) {
+      if (isRetryable(error)) break;
+      dropped.push(op);
+    }
+    save(settleStudyPlanOp(load(), op));
+  }
+  return { applied, remaining: load(), dropped };
+}

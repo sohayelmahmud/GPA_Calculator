@@ -300,15 +300,35 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const [revoking, setRevoking] = useState(false);
   const revoke = async (token: Token) => {
     const ok = await confirmDialog(
       `Revoke “${token.name}”? Any assistant using it loses access immediately.`,
       { title: 'Revoke token', confirmLabel: 'Revoke', danger: true },
     );
     if (!ok) return;
-    await fetch(`/api/user/mcp-tokens/${token.id}`, { method: 'DELETE', credentials: 'include' }).catch(() => null);
-    await load();
-    window.history.back();
+    setRevoking(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/user/mcp-tokens/${token.id}`, {
+        method: 'DELETE', credentials: 'include',
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? `Revoke failed (HTTP ${res.status}).`);
+      }
+      // Success only now: refresh the list and go back. On any
+      // failure the token stays listed as active with a retryable
+      // error — never a false "revoked".
+      await load();
+      window.history.back();
+    } catch (e) {
+      setError(e instanceof Error && e.message && !/fetch|network/i.test(e.message)
+        ? `${e.message} The token is still active — try again.`
+        : 'Could not revoke the token. Check your connection and try again — the token is still active.');
+    } finally {
+      setRevoking(false);
+    }
   };
 
   const mcpUrl = `${window.location.origin}/mcp`;
@@ -452,10 +472,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
         {!dead && (
           <button
             type="button"
-            className="w-full rounded-[10px] border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700"
+            disabled={revoking}
+            className="w-full rounded-[10px] border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 disabled:opacity-60"
             onClick={() => void revoke(selected)}
           >
-            Revoke token
+            {revoking ? 'Revoking…' : 'Revoke token'}
           </button>
         )}
       </main>

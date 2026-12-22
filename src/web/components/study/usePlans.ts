@@ -3,6 +3,7 @@ import type { StudyPlan } from '@shared/studyPlan';
 import {
   fetchPlans, hasPendingPlanSync, loadCachedPlans, persistPlan,
 } from '@/lib/studyPlans';
+import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 
 /** Light plans reader for Home/Calendar cards: cached copy first
  *  (instant, offline), server copy refreshes it when signed in and
@@ -14,11 +15,13 @@ export function usePlans(userId: string | null) {
     setPlans(loadCachedPlans(userId));
     if (!userId) return;
     let cancelled = false;
-    fetchPlans().then((server) => {
+    fetchPlans(userId).then((server) => {
       if (cancelled || hasPendingPlanSync(userId)) return;
       setPlans(server);
     }).catch(() => { /* cached plans stay */ });
-    return () => { cancelled = true; };
+    const onMerged = () => setPlans(loadCachedPlans(userId));
+    window.addEventListener(GUEST_MERGED_EVENT, onMerged);
+    return () => { cancelled = true; window.removeEventListener(GUEST_MERGED_EVENT, onMerged); };
   }, [userId]);
 
   const toggleItem = (plan: StudyPlan, itemId: string) => {

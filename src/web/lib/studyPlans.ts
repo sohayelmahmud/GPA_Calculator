@@ -1,8 +1,11 @@
 import {
-  enqueueStudyPlanOp, isValidStudyPlanQueue, validateStudyPlan,
+  enqueueStudyPlanOp, isValidStudyPlanQueue, replayStudyPlanOps, validateStudyPlan,
   type StudyPlan, type StudyPlanQueueOp,
 } from '@shared/studyPlan';
 import { isNetworkError } from './studentHubApi';
+import {
+  acquireReplayLease, assertActiveAccountOwner, isActiveAccountOwner, isOwnerMismatch,
+} from './activeAccount';
 
 // Study Plans storage: local cache is the working copy (guest plans
 // live here only), signed-in changes queue as whole-plan upserts and
@@ -63,8 +66,10 @@ async function planRequest(path: string, init: RequestInit): Promise<Record<stri
   return parsed ?? {};
 }
 
-export async function fetchPlans(): Promise<StudyPlan[]> {
+export async function fetchPlans(ownerId?: string): Promise<StudyPlan[]> {
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const result = await planRequest('/api/studenthub/study-plans', {});
+  if (ownerId) assertActiveAccountOwner(ownerId);
   const plans = Array.isArray(result.plans) ? result.plans : [];
   return plans.map((plan) => validateStudyPlan(plan)).filter((plan): plan is StudyPlan => plan !== null);
 }
@@ -79,32 +84,43 @@ async function applyOp(op: StudyPlanQueueOp): Promise<void> {
   }
 }
 
-let replayInFlight: Promise<number> | null = null;
+const replayInFlightByOwner = new Map<string, Promise<number>>();
 
-/** Replay queued ops in order. Retryable failures (offline, 5xx,
- *  401/408/429) stop replay with the queue intact; genuine 4xx
- *  rejections drop so they cannot block the queue forever. */
+/** Replay queued ops in order for ONE owner, merging progress with
+ *  mutations queued during replay (never snapshot-overwriting).
+ *  Retryable failures (offline, 5xx, 401/408/429) stop replay with
+ *  the queue intact; genuine 4xx rejections drop so they cannot
+ *  block the queue forever. An account switch stops replay before
+ *  the next op — the rest stays quarantined for its owner. */
 export function replayPlanQueue(userId: string): Promise<number> {
-  if (replayInFlight) return replayInFlight;
-  replayInFlight = (async () => {
-    let applied = 0;
-    let queue = loadQueue(userId);
-    while (queue.length) {
-      const [op, ...rest] = queue;
-      try {
-        await applyOp(op);
-        applied += 1;
-      } catch (error) {
-        const status = (error as { status?: number })?.status;
-        if (isNetworkError(error) || !status || status >= 500 || status === 401 || status === 408 || status === 429) break;
-        // Genuine rejection: drop this op, keep replaying.
-      }
-      queue = rest;
-      writeJson(queueKey(userId), queue);
+  const existing = replayInFlightByOwner.get(userId);
+  if (existing) return existing;
+  const run = (async (): Promise<number> => {
+    if (!isActiveAccountOwner(userId)) return 0;
+    const lease = acquireReplayLease('plans', userId);
+    if (!lease) return 0; // another tab replays and re-reads the queue
+    try {
+      const { applied } = await replayStudyPlanOps({
+        load: () => loadQueue(userId),
+        save: (queue) => writeJson(queueKey(userId), queue),
+        shouldContinue: () => isActiveAccountOwner(userId) && lease.renew(),
+        isRetryable: (error) => {
+          const status = (error as { status?: number })?.status;
+          return isOwnerMismatch(error) || isNetworkError(error) || !status
+            || status >= 500 || status === 401 || status === 408 || status === 429;
+        },
+        apply: async (op) => {
+          assertActiveAccountOwner(userId);
+          await applyOp(op);
+        },
+      });
+      return applied;
+    } finally {
+      lease.release();
     }
-    return applied;
-  })().finally(() => { replayInFlight = null; });
-  return replayInFlight;
+  })().finally(() => { replayInFlightByOwner.delete(userId); });
+  replayInFlightByOwner.set(userId, run);
+  return run;
 }
 
 /** Save locally at once; signed-in also queues + tries to sync now. */

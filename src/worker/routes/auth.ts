@@ -73,70 +73,208 @@ async function getActiveSessionUserId(c: Context<AppContext>): Promise<string | 
     return session?.user_id ?? null;
 }
 
+// Canonical OTP purposes. 'email-change' was an early alias for
+// 'change-email'; it is normalized before storage so a code is
+// always bound to exactly one purpose string.
+// - register / reset: no signed-in user (reset binds the resolved
+//   account id, register binds null).
+// - change-email: code goes to the NEW address, bound to the
+//   signed-in user asking for the change.
+// - confirm-email-change / delete-account: code goes to the
+//   CURRENT address, bound to the signed-in user; this is the
+//   re-authentication for accounts with no password (Google-only),
+//   and an accepted alternative for password accounts.
+// - set-password: code goes to the current address, bound to the
+//   signed-in Google-only user setting their first password.
+type OtpPurpose = 'register' | 'reset' | 'change-email' | 'set-password' | 'confirm-email-change' | 'delete-account';
+const SESSION_OTP_PURPOSES: OtpPurpose[] = ['change-email', 'set-password', 'confirm-email-change', 'delete-account'];
+
 const sendOtpSchema = z.object({
-    email: z.string().trim().toLowerCase().email(),
-    purpose: z.enum(['register', 'reset', 'change-email', 'email-change', 'set-password']).default('register'),
-    turnstileToken: z.string().optional(),
+    email: z.string().trim().toLowerCase().max(150).email(),
+    purpose: z.enum(['register', 'reset', 'change-email', 'email-change', 'set-password', 'confirm-email-change', 'delete-account'])
+        .default('register')
+        .transform((value): OtpPurpose => value === 'email-change' ? 'change-email' : value),
+    turnstileToken: z.string().max(4096).optional(),
     company_url: z.string().optional(),
 });
 
 
-let otpAttemptsColumnReady: Promise<void> | null = null;
-async function recordWrongOtp(db: D1Database, email: string): Promise<void> {
-    // Attempts counter: one wrong guess no longer deletes the victim's
-    // code (griefing), but 5 wrong guesses invalidate it (brute force).
-    otpAttemptsColumnReady ??= db
-        .prepare('ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0')
-        .run()
-        .then(() => undefined)
-        .catch(() => undefined);
-    await otpAttemptsColumnReady;
-    await db
-        .prepare('UPDATE otp_codes SET attempts = attempts + 1 WHERE email = ?')
-        .bind(email)
-        .run();
-    await db
-        .prepare('DELETE FROM otp_codes WHERE email = ? AND attempts >= 5')
-        .bind(email)
-        .run();
+// --- Auth tables (runtime ensure, same pattern as tasks) -----------
+// Cache only the success flag, never the promise: a promise created
+// in one request must not be awaited by another (Workers forbids
+// I/O on behalf of a different request). Concurrent first requests
+// each run the idempotent DDL in their own context; duplicate-column
+// errors are expected once the columns exist. The same schema is
+// recorded in migrations/0024_otp_binding_and_task_client_id.sql —
+// apply it before deploying this code, or let this ensure create it
+// and skip that migration's ALTERs (they would fail as duplicates).
+let authTablesEnsured = false;
+async function ensureAuthTables(db: D1Database): Promise<void> {
+    if (authTablesEnsured) return;
+    for (const sql of [
+        'ALTER TABLE otp_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE otp_codes ADD COLUMN purpose TEXT',
+        'ALTER TABLE otp_codes ADD COLUMN user_id TEXT',
+        'CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL)',
+        'CREATE TABLE IF NOT EXISTS otp_send_limits (key TEXT PRIMARY KEY, sends INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL)',
+    ]) {
+        try { await db.prepare(sql).run(); } catch { /* already exists */ }
+    }
+    authTablesEnsured = true;
 }
 
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_TTL_MS = 1000 * 60 * 15;
+const OTP_RESEND_COOLDOWN_MS = 1000 * 60;
+// Daily send caps (fixed 24h window from the first send). The email
+// cap stops one inbox being spammed / one code being re-rolled all
+// day to reset the guess budget; the IP cap is deliberately loose
+// because a whole campus can share one NAT address.
+const OTP_SEND_CAP_PER_EMAIL = 10;
+const OTP_SEND_CAP_PER_IP = 50;
+const OTP_SEND_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-let loginAttemptsTableReady: Promise<void> | null = null;
-async function ensureLoginAttemptsTable(db: D1Database): Promise<void> {
-    loginAttemptsTableReady ??= db
-        .prepare('CREATE TABLE IF NOT EXISTS login_attempts (key TEXT PRIMARY KEY, failures INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL)')
-        .run()
-        .then(() => undefined)
-        .catch(() => undefined);
-    await loginAttemptsTableReady;
-}
-async function loginRateLimited(db: D1Database, key: string): Promise<boolean> {
-    await ensureLoginAttemptsTable(db);
+// Old logic (kept for reference, replaced below): verification read
+// the row, compared the hash, and only then incremented attempts
+// for a wrong guess (recordWrongOtp). Parallel guesses could all
+// compare against the live code before any increment landed, and
+// the row carried no purpose/user, so a code for one flow verified
+// at another endpoint for the same email.
+//
+// claimOtpAttempt atomically spends one of the 5 guesses BEFORE the
+// hash is compared: a single conditional UPDATE increments attempts
+// only while the row still matches this exact email + purpose +
+// bound user, is unexpired, and has attempts left. At most 5
+// comparisons can ever happen against one code, however parallel.
+// A guess at the wrong purpose/user matches no row and does not
+// burn the real code's budget. On a correct guess the row is
+// deleted and only the request that actually deleted it proceeds,
+// so one code is single-use even under parallel correct guesses.
+async function verifyOtp(
+    db: D1Database,
+    claim: { email: string; otp: string; purpose: OtpPurpose; userId: string | null },
+): Promise<boolean> {
+    await ensureAuthTables(db);
     const row = await db
-        .prepare('SELECT failures, window_start FROM login_attempts WHERE key = ?')
-        .bind(key)
-        .first<{ failures: number; window_start: number }>();
+        .prepare(
+            `UPDATE otp_codes SET attempts = attempts + 1
+             WHERE email = ? AND purpose = ?
+               AND ((? IS NULL AND user_id IS NULL) OR user_id = ?)
+               AND expires_at > ? AND attempts < ?
+             RETURNING otp_hash, attempts`,
+        )
+        .bind(claim.email, claim.purpose, claim.userId, claim.userId, Date.now(), OTP_MAX_ATTEMPTS)
+        .first<{ otp_hash: string; attempts: number }>();
     if (!row) return false;
-    if (Date.now() - row.window_start > 15 * 60 * 1000) return false;
-    return row.failures >= 10;
+    const expectedHash = await hashOtp(claim.email, claim.otp, claim.purpose, claim.userId);
+    if (expectedHash !== row.otp_hash) {
+        // Budget spent: kill the code so even the correct guess is
+        // dead afterwards (same end state as the old recordWrongOtp).
+        if (row.attempts >= OTP_MAX_ATTEMPTS) {
+            await db.prepare('DELETE FROM otp_codes WHERE email = ? AND otp_hash = ?')
+                .bind(claim.email, row.otp_hash).run();
+        }
+        return false;
+    }
+    const consumed = await db
+        .prepare('DELETE FROM otp_codes WHERE email = ? AND otp_hash = ?')
+        .bind(claim.email, row.otp_hash)
+        .run();
+    return consumed.meta.changes === 1;
 }
-async function recordLoginFailure(db: D1Database, key: string): Promise<void> {
-    await ensureLoginAttemptsTable(db);
-    const now = Date.now();
+
+// Atomically claim one send against a daily cap. The conditional
+// upsert only increments while the window is expired (reset to 1)
+// or the count is still under the cap; changes=0 means capped, so
+// parallel resends cannot slip past the limit together.
+async function claimOtpSend(db: D1Database, key: string, cap: number, now: number): Promise<boolean> {
+    const result = await db
+        .prepare(
+            `INSERT INTO otp_send_limits (key, sends, window_start) VALUES (?, 1, ?)
+             ON CONFLICT(key) DO UPDATE SET
+               sends = CASE WHEN ? - window_start > ? THEN 1 ELSE sends + 1 END,
+               window_start = CASE WHEN ? - window_start > ? THEN ? ELSE window_start END
+             WHERE ? - window_start > ? OR sends < ?`,
+        )
+        .bind(key, now, now, OTP_SEND_WINDOW_MS, now, OTP_SEND_WINDOW_MS, now, now, OTP_SEND_WINDOW_MS, cap)
+        .run();
+    return result.meta.changes === 1;
+}
+// Give a claimed send back when the code never actually went out
+// (cooldown lost the race, or the mail provider failed), so a
+// student is not charged daily budget for an email they never got.
+async function releaseOtpSend(db: D1Database, key: string): Promise<void> {
     await db
+        .prepare('UPDATE otp_send_limits SET sends = sends - 1 WHERE key = ? AND sends > 0')
+        .bind(key)
+        .run()
+        .catch(() => undefined);
+}
+
+// --- Login throttle --------------------------------------------------
+// Old logic (kept for reference, replaced below): the throttle key
+// was the raw identifier + IP and failures were recorded after the
+// password check, so roll punctuation / email spellings of one
+// account each got their own budget and a parallel burst could all
+// pass the check before any failure landed.
+//
+// Now the identifier is resolved to an account first and the key is
+// that account id + IP (unresolved identifiers key on their
+// canonical form + IP). One attempt slot is claimed atomically
+// BEFORE the password is verified: at most 10 attempts per account
+// per IP in a 15-minute window, however parallel. A successful
+// login clears the counter, so the claim only ever bites after
+// repeated failures. Keying by IP as well means an attacker cannot
+// lock the student out from a different network.
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+async function claimLoginAttempt(db: D1Database, key: string): Promise<boolean> {
+    await ensureAuthTables(db);
+    const now = Date.now();
+    const result = await db
         .prepare(
             `INSERT INTO login_attempts (key, failures, window_start) VALUES (?, 1, ?)
              ON CONFLICT(key) DO UPDATE SET
-               failures = CASE WHEN ? - window_start > 900000 THEN 1 ELSE failures + 1 END,
-               window_start = CASE WHEN ? - window_start > 900000 THEN ? ELSE window_start END`,
+               failures = CASE WHEN ? - window_start > ? THEN 1 ELSE failures + 1 END,
+               window_start = CASE WHEN ? - window_start > ? THEN ? ELSE window_start END
+             WHERE ? - window_start > ? OR failures < ?`,
         )
-        .bind(key, now, now, now, now)
+        .bind(key, now, now, LOGIN_WINDOW_MS, now, LOGIN_WINDOW_MS, now, now, LOGIN_WINDOW_MS, LOGIN_MAX_ATTEMPTS)
         .run();
+    return result.meta.changes === 1;
 }
 async function clearLoginFailures(db: D1Database, key: string): Promise<void> {
-    await ensureLoginAttemptsTable(db);
+    await ensureAuthTables(db);
     await db.prepare('DELETE FROM login_attempts WHERE key = ?').bind(key).run();
+}
+
+// Canonical email for account resolution / throttle keying: lower
+// case, +tag stripped, and for Gmail/Googlemail (where dots in the
+// local part are ignored by the provider) dots removed and the
+// domain folded to gmail.com. Dots are kept for other domains,
+// where they can be a different mailbox.
+function canonicalEmail(email: string): string {
+    const lower = email.trim().toLowerCase();
+    const at = lower.lastIndexOf('@');
+    if (at <= 0) return lower;
+    let local = lower.slice(0, at);
+    let domain = lower.slice(at + 1);
+    const plus = local.indexOf('+');
+    if (plus >= 0) local = local.slice(0, plus);
+    if (domain === 'gmail.com' || domain === 'googlemail.com') {
+        local = local.replace(/\./g, '');
+        domain = 'gmail.com';
+    }
+    return `${local}@${domain}`;
+}
+// Canonical form of a login identifier that did not resolve to an
+// account: emails canonicalize as above; anything else is treated
+// as a roll spelling, so sp26bcs114 / SP26.BCS.114 / sp26-bcs-114
+// share one budget even before the account is found.
+function canonicalIdentifier(rawId: string): string {
+    if (rawId.includes('@')) return canonicalEmail(rawId);
+    return normalizeRoll(rawId).replace(/[^A-Z0-9]/g, '');
 }
 
 authRoutes.post('/api/auth/send-otp', async (c) => {
@@ -146,8 +284,12 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
     if (parsed.data.company_url?.trim()) return c.json({ ok: true });
 
     const { email, purpose } = parsed.data;
+    await ensureAuthTables(c.env.gpa_db);
+    // Session-bound purposes: the code is issued to a signed-in
+    // account and bound to it, so it cannot be replayed against a
+    // different account that happens to share the email spelling.
     let activeUser: { id: string; email: string | null; password_hash: string | null } | null = null;
-    if (purpose === 'change-email' || purpose === 'email-change' || purpose === 'set-password') {
+    if (SESSION_OTP_PURPOSES.includes(purpose)) {
         const userId = await getActiveSessionUserId(c);
         if (!userId) return c.json({ error: 'Please sign in to verify this account change.' }, 401);
         activeUser = await c.env.gpa_db
@@ -167,8 +309,12 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
     }
 
     const roll = extractRollFromEmail(email);
+    // Who the issued code will be bound to. Register has no account
+    // yet (null); reset binds the resolved account so the code only
+    // ever resets that account.
+    let boundUserId: string | null = activeUser?.id ?? null;
 
-    if (purpose === 'change-email' || purpose === 'email-change') {
+    if (purpose === 'change-email') {
         if (email === activeUser?.email?.toLowerCase()) {
             return c.json({ error: 'Enter a different email address.' }, 400);
         }
@@ -188,38 +334,90 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
             return c.json({ error: 'Use the email address currently linked to this account.' }, 400);
         }
     }
+    if (purpose === 'confirm-email-change' || purpose === 'delete-account') {
+        // Re-authentication code: it must go to the address already
+        // on the account, never an address the requester supplies.
+        if (!activeUser?.email || email !== activeUser.email.toLowerCase()) {
+            return c.json({ error: 'Use the email address currently linked to this account.' }, 400);
+        }
+    }
 
     const existing = purpose === 'register'
         ? await c.env.gpa_db
             .prepare('SELECT id FROM users WHERE LOWER(email) = ? OR (? IS NOT NULL AND roll = ?)')
             .bind(email, roll, roll)
-            .first()
+            .first<{ id: string }>()
         : purpose === 'reset'
             ? await c.env.gpa_db
                 .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
                 .bind(email)
-                .first()
+                .first<{ id: string }>()
             : null;
 
     if (purpose === 'register' && existing) {
         return c.json({ error: 'This student account is already registered. Please sign in.' }, 409);
     }
-    if (purpose === 'reset' && !existing) {
-        return c.json({ error: 'No account found with this email.' }, 404);
+    if (purpose === 'reset') {
+        if (!existing) return c.json({ error: 'No account found with this email.' }, 404);
+        boundUserId = existing.id;
     }
 
+    const now = Date.now();
+    // Fast-path resend cooldown (the atomic claim below is the real
+    // guard): a code sent under a minute ago is still fresh.
     const existingOtp = await c.env.gpa_db
         .prepare('SELECT expires_at FROM otp_codes WHERE email = ?')
         .bind(email)
         .first<{ expires_at: number }>();
-    const now = Date.now();
-    if (existingOtp && existingOtp.expires_at - now > 1000 * 60 * 14) {
+    if (existingOtp && existingOtp.expires_at - now > OTP_TTL_MS - OTP_RESEND_COOLDOWN_MS) {
         return c.json({ error: 'Please wait 1 minute before requesting another code.' }, 429);
     }
 
+    // Daily caps, claimed atomically before anything is sent.
+    // Released again if the cooldown race is lost or sending fails.
+    const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
+    const emailCapKey = `otp:email:${email}`;
+    const ipCapKey = `otp:ip:${ip}`;
+    if (!(await claimOtpSend(c.env.gpa_db, emailCapKey, OTP_SEND_CAP_PER_EMAIL, now))) {
+        return c.json({ error: 'Too many codes requested for this email today. Please try again tomorrow.' }, 429);
+    }
+    if (!(await claimOtpSend(c.env.gpa_db, ipCapKey, OTP_SEND_CAP_PER_IP, now))) {
+        await releaseOtpSend(c.env.gpa_db, emailCapKey);
+        return c.json({ error: 'Too many codes requested from this network today. Please try again tomorrow.' }, 429);
+    }
+    const releaseCaps = async () => {
+        await releaseOtpSend(c.env.gpa_db, emailCapKey);
+        await releaseOtpSend(c.env.gpa_db, ipCapKey);
+    };
+
     const otp = generateOtp();
-    const otpHash = await hashOtp(email, otp);
-    const expiresAt = now + 1000 * 60 * 15;
+    const otpHash = await hashOtp(email, otp, purpose, boundUserId);
+    const expiresAt = now + OTP_TTL_MS;
+
+    // Atomically claim the code slot: the row is only replaced when
+    // the previous code is at least a minute old (or absent), so
+    // parallel resends cannot each send a code and reset the guess
+    // budget — exactly one of them wins, the rest get the cooldown.
+    // Old logic: INSERT OR REPLACE unconditionally, after a
+    // read-only cooldown check both racers could pass.
+    const claimed = await c.env.gpa_db
+        .prepare(
+            `INSERT INTO otp_codes (email, otp_hash, expires_at, attempts, purpose, user_id)
+             VALUES (?, ?, ?, 0, ?, ?)
+             ON CONFLICT(email) DO UPDATE SET
+               otp_hash = excluded.otp_hash,
+               expires_at = excluded.expires_at,
+               attempts = 0,
+               purpose = excluded.purpose,
+               user_id = excluded.user_id
+             WHERE otp_codes.expires_at <= ?`,
+        )
+        .bind(email, otpHash, expiresAt, purpose, boundUserId, now + OTP_TTL_MS - OTP_RESEND_COOLDOWN_MS)
+        .run();
+    if (claimed.meta.changes !== 1) {
+        await releaseCaps();
+        return c.json({ error: 'Please wait 1 minute before requesting another code.' }, 429);
+    }
 
     const requestUrl = new URL(c.req.url);
     const isLocalDevelopment = requestUrl.hostname === 'localhost'
@@ -231,14 +429,16 @@ authRoutes.post('/api/auth/send-otp', async (c) => {
     } else {
         const sent = await sendBrevoOtpEmail(c.env, email, otp, purpose);
         if (!sent) {
+            // The code never arrived: remove it and refund the caps.
+            await c.env.gpa_db
+                .prepare('DELETE FROM otp_codes WHERE email = ? AND otp_hash = ?')
+                .bind(email, otpHash)
+                .run()
+                .catch(() => undefined);
+            await releaseCaps();
             return c.json({ error: 'Failed to send verification email. Please try again.' }, 502);
         }
     }
-
-    await c.env.gpa_db
-        .prepare('INSERT OR REPLACE INTO otp_codes (email, otp_hash, expires_at) VALUES (?, ?, ?)')
-        .bind(email, otpHash, expiresAt)
-        .run();
 
     return c.json({ ok: true });
 });
@@ -417,21 +617,13 @@ authRoutes.post('/api/auth/register', async (c) => {
 
     const { name, email, otp, password } = parsed.data;
     const extractedRoll = extractRollFromEmail(email);
-
-    const otpRow = await c.env.gpa_db
-        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
-        .bind(email)
-        .first<{ otp_hash: string; expires_at: number }>();
-
     const now = Date.now();
-    if (!otpRow || otpRow.expires_at < now) {
-        return c.json({ error: 'Verification code expired or not found. Please request a new code.' }, 400);
-    }
 
-    const expectedHash = await hashOtp(email, otp);
-    if (expectedHash !== otpRow.otp_hash) {
-        await recordWrongOtp(c.env.gpa_db, email);
-        return c.json({ error: 'Invalid verification code.' }, 400);
+    // Only a code issued for registration (bound to no account yet)
+    // can create the account; a reset/change code for the same
+    // email does not verify here and is not burned by trying.
+    if (!(await verifyOtp(c.env.gpa_db, { email, otp, purpose: 'register', userId: null }))) {
+        return c.json({ error: 'Invalid or expired verification code. Please request a new code.' }, 400);
     }
 
     const existing = await c.env.gpa_db
@@ -457,9 +649,7 @@ authRoutes.post('/api/auth/register', async (c) => {
         c.env.gpa_db
             .prepare('INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)')
             .bind(sessionId, userId, expiresAt),
-        c.env.gpa_db
-            .prepare('DELETE FROM otp_codes WHERE email = ?')
-            .bind(email),
+        // The OTP row was already consumed atomically by verifyOtp.
     ]);
     setSessionCookie(c, sessionId);
 
@@ -479,8 +669,24 @@ authRoutes.post('/api/auth/register', async (c) => {
 
 const loginSchema = z.object({
     identifier: z.string().trim().min(1).max(150),
-    password: z.string().min(1),
+    // Passwords are capped at 128 when set; capping here too stops
+    // a huge password forcing an expensive hash on every guess.
+    password: z.string().min(1).max(128),
 });
+
+type LoginUserRow = UserRow & { password_hash: string | null; salt: string | null };
+async function findUserByEmail(db: D1Database, email: string): Promise<LoginUserRow | null> {
+    return db
+        .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE LOWER(email) = ?')
+        .bind(email)
+        .first<LoginUserRow>();
+}
+async function findUserByRoll(db: D1Database, roll: string): Promise<LoginUserRow | null> {
+    return db
+        .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE roll = ?')
+        .bind(roll)
+        .first<LoginUserRow>();
+}
 
 authRoutes.post('/api/auth/login', async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -488,31 +694,45 @@ authRoutes.post('/api/auth/login', async (c) => {
     if (!parsed.success) return c.json({ error: 'Invalid credentials' }, 400);
 
     const rawId = parsed.data.identifier.trim();
-    const isEmail = rawId.includes('@');
-    const rateKey = `${rawId.toLowerCase()}|${c.req.header('CF-Connecting-IP') ?? 'unknown'}`;
-    if (await loginRateLimited(c.env.gpa_db, rateKey)) {
-        return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
+    const ip = c.req.header('CF-Connecting-IP') ?? 'unknown';
+
+    // Resolve the account across every spelling of the same login:
+    // exact email, the roll inside a student email (any punctuation),
+    // canonical Gmail variant, or a bare roll (any punctuation).
+    // The throttle then keys on the resolved account, so all of
+    // those spellings share one attempt budget per IP.
+    let user: LoginUserRow | null = null;
+    if (rawId.includes('@')) {
+        const email = rawId.toLowerCase();
+        user = await findUserByEmail(c.env.gpa_db, email);
+        if (!user) {
+            const roll = extractRollFromEmail(email);
+            if (roll) user = await findUserByRoll(c.env.gpa_db, roll);
+        }
+        if (!user) {
+            const canonical = canonicalEmail(email);
+            if (canonical !== email) user = await findUserByEmail(c.env.gpa_db, canonical);
+        }
+    } else {
+        user = await findUserByRoll(c.env.gpa_db, normalizeRoll(rawId));
     }
 
-    const user = isEmail
-        ? await c.env.gpa_db
-            .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE LOWER(email) = ?')
-            .bind(rawId.toLowerCase())
-            .first<UserRow & { password_hash: string | null; salt: string | null }>()
-        : await c.env.gpa_db
-            .prepare('SELECT id, name, roll, email, program, semester, section, password_hash, salt FROM users WHERE roll = ?')
-            .bind(normalizeRoll(rawId))
-            .first<UserRow & { password_hash: string | null; salt: string | null }>();
+    const rateKey = user
+        ? `user:${user.id}|${ip}`
+        : `id:${canonicalIdentifier(rawId)}|${ip}`;
+    // Claim the attempt slot before verifying the password, so a
+    // parallel burst is bounded by the same cap as sequential tries.
+    if (!(await claimLoginAttempt(c.env.gpa_db, rateKey))) {
+        return c.json({ error: 'Too many failed attempts. Try again in 15 minutes.' }, 429);
+    }
 
     if (!user || !hasStoredPassword(user.password_hash) || !user.salt) {
         // Dummy verify so unknown accounts take the same time as wrong passwords.
         await verifyPassword(parsed.data.password, '00'.repeat(16), 'pbkdf2:100000:' + '00'.repeat(32));
-        await recordLoginFailure(c.env.gpa_db, rateKey);
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
 
     if (!(await verifyPassword(parsed.data.password, user.salt, user.password_hash))) {
-        await recordLoginFailure(c.env.gpa_db, rateKey);
         return c.json({ error: 'Invalid email/roll number or password' }, 401);
     }
     await clearLoginFailures(c.env.gpa_db, rateKey);
@@ -552,25 +772,19 @@ authRoutes.post('/api/auth/reset-password', async (c) => {
     if (!parsed.success) return c.json({ error: 'Please fill all fields correctly.' }, 400);
 
     const { email, otp, newPassword } = parsed.data;
-    const otpRow = await c.env.gpa_db
-        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
-        .bind(email)
-        .first<{ otp_hash: string; expires_at: number }>();
-
-    if (!otpRow || otpRow.expires_at < Date.now()) {
-        return c.json({ error: 'Verification code expired or invalid.' }, 400);
-    }
-
-    const expectedHash = await hashOtp(email, otp);
-    if (expectedHash !== otpRow.otp_hash) {
-        await recordWrongOtp(c.env.gpa_db, email);
-        return c.json({ error: 'Invalid verification code.' }, 400);
-    }
-
     const user = await c.env.gpa_db
         .prepare('SELECT id FROM users WHERE LOWER(email) = ?')
         .bind(email)
         .first<{ id: string }>();
+
+    // Only a reset code bound to this account verifies here. Check
+    // the code before revealing whether the account exists: a
+    // wrong-purpose code (e.g. a register code for an address with
+    // no account yet) is simply invalid, and the attempt does not
+    // burn that code's budget.
+    if (!(await verifyOtp(c.env.gpa_db, { email, otp, purpose: 'reset', userId: user?.id ?? null }))) {
+        return c.json({ error: 'Invalid or expired verification code.' }, 400);
+    }
     if (!user) return c.json({ error: 'Account not found.' }, 404);
 
     const { hash, salt } = await hashPassword(newPassword);
@@ -578,12 +792,19 @@ authRoutes.post('/api/auth/reset-password', async (c) => {
         c.env.gpa_db
             .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
             .bind(hash, salt, user.id),
-        c.env.gpa_db
-            .prepare('DELETE FROM otp_codes WHERE email = ?')
-            .bind(email),
+        // Recovery revokes every session: whoever held an old
+        // session (possibly the reason for the reset) is signed
+        // out everywhere and must log in with the new password.
+        // MCP tokens are deliberately NOT revoked here (owner
+        // decision); they are managed from the token settings.
         c.env.gpa_db
             .prepare('DELETE FROM sessions WHERE user_id = ?')
             .bind(user.id),
+        // A student who reset because login was throttled should
+        // not stay locked out behind the old failure counter.
+        c.env.gpa_db
+            .prepare('DELETE FROM login_attempts WHERE key LIKE ?')
+            .bind(`user:${user.id}|%`),
     ]);
 
     return c.json({ ok: true });
@@ -598,18 +819,67 @@ authRoutes.post('/api/auth/logout', async (c) => {
     return c.json({ ok: true });
 });
 
+
+// Re-authentication for sensitive account changes (email change,
+// account deletion). A stolen session alone is not enough: the
+// request must also prove the current password, or a fresh code
+// sent to the email already on the account (the only option for
+// Google-only accounts with no password). Returns an error message
+// to send back, or null when re-authentication passed. `otpPurpose`
+// names which code the client should have requested.
+async function reauthenticate(
+    c: Context<AppContext>,
+    account: { id: string; email: string | null; password_hash: string | null; salt: string | null },
+    proof: { currentPassword?: string; otp?: string },
+    otpPurpose: 'confirm-email-change' | 'delete-account',
+): Promise<string | null> {
+    if (proof.currentPassword) {
+        if (!hasStoredPassword(account.password_hash) || !account.salt) {
+            return 'This account has no password. Enter the code sent to your current email instead.';
+        }
+        const matches = await verifyPassword(proof.currentPassword, account.salt, account.password_hash);
+        return matches ? null : 'Current password is incorrect.';
+    }
+    if (proof.otp) {
+        if (!account.email) return 'Add an email address to this account first.';
+        const ok = await verifyOtp(c.env.gpa_db, {
+            email: account.email.toLowerCase(),
+            otp: proof.otp,
+            purpose: otpPurpose,
+            userId: account.id,
+        });
+        return ok ? null : 'Invalid or expired verification code. Request a new code.';
+    }
+    return hasStoredPassword(account.password_hash)
+        ? 'Enter your current password to confirm this change.'
+        : 'Enter the code sent to your current email to confirm this change.';
+}
+
 authRoutes.delete('/api/account', async (c) => {
     const user = c.get('user');
+    await ensureAuthTables(c.env.gpa_db);
     const accountRow = await c.env.gpa_db
-        .prepare('SELECT password_hash, salt FROM users WHERE id = ?')
+        .prepare('SELECT email, password_hash, salt FROM users WHERE id = ?')
         .bind(user.id)
-        .first<{ password_hash: string | null; salt: string | null }>();
-    if (accountRow && hasStoredPassword(accountRow.password_hash) && accountRow.salt) {
-        const body = await c.req.json().catch(() => null) as { currentPassword?: string } | null;
-        if (!body?.currentPassword || !(await verifyPassword(body.currentPassword, accountRow.salt, accountRow.password_hash))) {
-            return c.json({ error: 'Enter your current password to delete your account.' }, 401);
-        }
-    }
+        .first<{ email: string | null; password_hash: string | null; salt: string | null }>();
+    if (!accountRow) return c.json({ error: 'Account not found.' }, 404);
+    // Old logic: only password accounts confirmed anything; a
+    // Google-only account could be deleted with the session alone.
+    // Now every account re-authenticates — current password, or a
+    // 'delete-account' code sent to the current email.
+    const body = await c.req.json().catch(() => null) as { currentPassword?: string; otp?: string } | null;
+    const proof = {
+        currentPassword: typeof body?.currentPassword === 'string' && body.currentPassword.length <= 128
+            ? body.currentPassword : undefined,
+        otp: typeof body?.otp === 'string' && /^\d{6}$/.test(body.otp.trim()) ? body.otp.trim() : undefined,
+    };
+    const reauthError = await reauthenticate(
+        c,
+        { id: user.id, ...accountRow },
+        proof,
+        'delete-account',
+    );
+    if (reauthError) return c.json({ error: reauthError }, 401);
     await c.env.gpa_db.prepare(
         `CREATE TABLE IF NOT EXISTS user_preferences (
             user_id TEXT PRIMARY KEY, prefs_json TEXT NOT NULL, updated_at INTEGER NOT NULL
@@ -628,7 +898,11 @@ authRoutes.delete('/api/account', async (c) => {
         c.env.gpa_db.prepare('DELETE FROM grade_scale WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM previous_semesters WHERE user_id = ?').bind(user.id),
         c.env.gpa_db.prepare('DELETE FROM semesters WHERE user_id = ?').bind(user.id),
-        c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE email = ?').bind(user.email ?? ''),
+        // Codes bound to this account (any address) and its login
+        // throttle counters go too; the daily send cap for the
+        // email stays, so delete-and-recreate cannot spam codes.
+        c.env.gpa_db.prepare('DELETE FROM otp_codes WHERE user_id = ? OR email = ?').bind(user.id, (accountRow.email ?? '').toLowerCase()),
+        c.env.gpa_db.prepare('DELETE FROM login_attempts WHERE key LIKE ?').bind(`user:${user.id}|%`),
         c.env.gpa_db.prepare('DELETE FROM messages WHERE user_id = ? OR LOWER(email) = ?').bind(user.id, (user.email ?? '').toLowerCase()),
         c.env.gpa_db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
     ]);
@@ -723,8 +997,13 @@ authRoutes.get('/api/auth/security', async (c) => {
 });
 
 const changeEmailSchema = z.object({
-    email: z.string().trim().toLowerCase().email(),
+    email: z.string().trim().toLowerCase().max(150).email(),
     otp: z.string().trim().regex(/^\d{6}$/),
+    // Re-authentication: current password, or a
+    // 'confirm-email-change' code sent to the CURRENT address.
+    // The `otp` above only proves control of the NEW address.
+    currentPassword: z.string().min(1).max(128).optional(),
+    currentEmailOtp: z.string().trim().regex(/^\d{6}$/).optional(),
 });
 
 authRoutes.put('/api/auth/email', async (c) => {
@@ -732,22 +1011,16 @@ authRoutes.put('/api/auth/email', async (c) => {
     if (!parsed.success) return c.json({ error: 'Enter a valid email address and 6-digit code.' }, 400);
 
     const user = c.get('user');
-    const { email, otp } = parsed.data;
+    const { email, otp, currentPassword, currentEmailOtp } = parsed.data;
     if (email === user.email?.toLowerCase()) {
         return c.json({ error: 'Enter a different email address.' }, 400);
     }
 
-    const otpRow = await c.env.gpa_db
-        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
-        .bind(email)
-        .first<{ otp_hash: string; expires_at: number }>();
-    if (!otpRow || otpRow.expires_at < Date.now()) {
-        return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
-    }
-    if (await hashOtp(email, otp) !== otpRow.otp_hash) {
-        await recordWrongOtp(c.env.gpa_db, email);
-        return c.json({ error: 'Invalid verification code.' }, 400);
-    }
+    const account = await c.env.gpa_db
+        .prepare('SELECT email, password_hash, salt FROM users WHERE id = ?')
+        .bind(user.id)
+        .first<{ email: string | null; password_hash: string | null; salt: string | null }>();
+    if (!account) return c.json({ error: 'User not found.' }, 404);
 
     const existing = await c.env.gpa_db
         .prepare('SELECT id FROM users WHERE LOWER(email) = ? AND id <> ?')
@@ -757,13 +1030,31 @@ authRoutes.put('/api/auth/email', async (c) => {
         return c.json({ error: 'This email is already associated with another account' }, 409);
     }
 
+    // Identity first, so a wrong password does not burn the
+    // new-address code's guess budget.
+    const reauthError = await reauthenticate(
+        c,
+        { id: user.id, ...account },
+        { currentPassword, otp: currentEmailOtp },
+        'confirm-email-change',
+    );
+    if (reauthError) return c.json({ error: reauthError }, 401);
+
+    if (!(await verifyOtp(c.env.gpa_db, { email, otp, purpose: 'change-email', userId: user.id }))) {
+        return c.json({ error: 'Invalid or expired verification code. Request a new code.' }, 400);
+    }
+
+    const currentSessionId = getCookie(c, 'session_id');
     await c.env.gpa_db.batch([
         c.env.gpa_db
             .prepare('UPDATE users SET email = ? WHERE id = ?')
             .bind(email, user.id),
+        // Other sessions are signed out: an email change is exactly
+        // the moment a stolen session would try to lock the owner
+        // out. The session making the change stays signed in.
         c.env.gpa_db
-            .prepare('DELETE FROM otp_codes WHERE email = ?')
-            .bind(email),
+            .prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?')
+            .bind(user.id, currentSessionId || ''),
     ]);
 
     const updatedUser = await c.env.gpa_db
@@ -778,11 +1069,18 @@ authRoutes.put('/api/auth/email', async (c) => {
 });
 
 const setPasswordSchema = z.object({
-    otp: z.string().trim().length(6),
+    otp: z.string().trim().regex(/^\d{6}$/),
     newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
 });
 
-authRoutes.put('/api/auth/password/set', async (c) => {
+// First password for a Google-only account. Requires a
+// 'set-password' code sent to the current email, bound to this
+// account — a session alone must not be enough to plant a password
+// the owner does not know. Old logic: POST /api/auth/set-password
+// accepted { newPassword } with only the session, bypassing the
+// OTP check the PUT route already had; both routes now share this
+// handler and contract { otp, newPassword }.
+async function setFirstPassword(c: Context<AppContext>) {
     const parsed = setPasswordSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Enter the 6-digit code and a valid password.' }, 400);
 
@@ -797,60 +1095,29 @@ authRoutes.put('/api/auth/password/set', async (c) => {
     if (!user.email) return c.json({ error: 'Add an email address before setting a password.' }, 400);
 
     const email = user.email.toLowerCase();
-    const otpRow = await c.env.gpa_db
-        .prepare('SELECT otp_hash, expires_at FROM otp_codes WHERE email = ?')
-        .bind(email)
-        .first<{ otp_hash: string; expires_at: number }>();
-    if (!otpRow || otpRow.expires_at < Date.now()) {
-        return c.json({ error: 'Verification code expired or not found. Request a new code.' }, 400);
-    }
-    if (await hashOtp(email, parsed.data.otp) !== otpRow.otp_hash) {
-        await recordWrongOtp(c.env.gpa_db, email);
-        return c.json({ error: 'Invalid verification code.' }, 400);
+    if (!(await verifyOtp(c.env.gpa_db, { email, otp: parsed.data.otp, purpose: 'set-password', userId: c.get('user').id }))) {
+        return c.json({ error: 'Invalid or expired verification code. Request a new code.' }, 400);
     }
 
     const { hash, salt } = await hashPassword(parsed.data.newPassword);
-    await c.env.gpa_db.batch([
+    const currentSessionId = getCookie(c, 'session_id');
+    const results = await c.env.gpa_db.batch([
         c.env.gpa_db
-            .prepare('UPDATE users SET password_hash = ?, salt = ? WHERE id = ?')
+            .prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ? AND (password_hash IS NULL OR password_hash = '')")
             .bind(hash, salt, c.get('user').id),
+        // Other sessions sign out, same as a password change.
         c.env.gpa_db
-            .prepare('DELETE FROM otp_codes WHERE email = ?')
-            .bind(email),
+            .prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?')
+            .bind(c.get('user').id, currentSessionId || ''),
     ]);
-    return c.json({ ok: true });
-});
-
-const setOAuthPasswordSchema = z.object({
-    newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
-});
-
-authRoutes.post('/api/auth/set-password', async (c) => {
-    const parsed = setOAuthPasswordSchema.safeParse(await c.req.json().catch(() => null));
-    if (!parsed.success) {
-        return c.json({ error: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.` }, 400);
-    }
-
-    const userId = c.get('user').id;
-    const user = await c.env.gpa_db
-        .prepare('SELECT password_hash FROM users WHERE id = ?')
-        .bind(userId)
-        .first<{ password_hash: string | null }>();
-    if (!user) return c.json({ error: 'User not found.' }, 404);
-    if (hasStoredPassword(user.password_hash)) {
-        return c.json({ error: 'Password is already set. Use change password instead.' }, 400);
-    }
-
-    const { hash, salt } = await hashPassword(parsed.data.newPassword);
-    const updated = await c.env.gpa_db
-        .prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ? AND (password_hash IS NULL OR password_hash = '')")
-        .bind(hash, salt, userId)
-        .run();
-    if (!updated.meta.changes) {
-        return c.json({ error: 'Password is already set. Use change password instead.' }, 400);
+    if (!results[0].meta.changes) {
+        return c.json({ error: 'A password is already set. Use your current password to change it.' }, 409);
     }
     return c.json({ ok: true });
-});
+}
+
+authRoutes.put('/api/auth/password/set', setFirstPassword);
+authRoutes.post('/api/auth/set-password', setFirstPassword);
 
 authRoutes.patch('/api/user/academic-profile', async (c) => {
     const user = c.get('user');
@@ -901,7 +1168,7 @@ authRoutes.put('/api/auth/password', async (c) => {
     const user = c.get('user');
     const body = await c.req.json().catch(() => null);
     const schema = z.object({
-        currentPassword: z.string().min(1),
+        currentPassword: z.string().min(1).max(128),
         newPassword: z.string().min(PASSWORD_MIN_LENGTH).max(128),
     });
     const parsed = schema.safeParse(body);

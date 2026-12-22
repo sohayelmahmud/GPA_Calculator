@@ -10,7 +10,7 @@ export default function PlansCard({ userId, onOpenPlans }: {
   userId: string | null;
   onOpenPlans?: () => void;
 }) {
-  const { settings } = usePlanSettings(Boolean(userId));
+  const { settings } = usePlanSettings(userId);
   const { plans, toggleItem } = usePlans(userId);
   if (!settings.showOnHome) return null;
 

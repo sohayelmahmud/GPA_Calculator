@@ -5,14 +5,18 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
-import { applyBookmarkToggle, clearGuestBookmarks, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadGuestBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import { applyBookmarkToggle, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
+import { ownerScopedKey } from '@shared/accountScope';
+import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
 
-export function loadRecentPapers(): StudentHubPaper[] {
+// Recent papers are owner-scoped: what account A opened must not
+// show under account B or a guest on a shared phone.
+export function loadRecentPapers(ownerId: string | null = null): StudentHubPaper[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
+    const raw = localStorage.getItem(ownerScopedKey(RECENT_KEY, ownerId));
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
   } catch {
@@ -20,10 +24,10 @@ export function loadRecentPapers(): StudentHubPaper[] {
   }
 }
 
-export function rememberRecentPaper(paper: StudentHubPaper): StudentHubPaper[] {
-  const next = [paper, ...loadRecentPapers().filter((p) => p.id !== paper.id)].slice(0, 10);
+export function rememberRecentPaper(paper: StudentHubPaper, ownerId: string | null = null): StudentHubPaper[] {
+  const next = [paper, ...loadRecentPapers(ownerId).filter((p) => p.id !== paper.id)].slice(0, 10);
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    localStorage.setItem(ownerScopedKey(RECENT_KEY, ownerId), JSON.stringify(next));
   } catch {
     // storage full/blocked: recent list just won't persist
   }
@@ -53,6 +57,9 @@ const TYPE_BADGE: Record<string, string> = {
   Quiz: 'bg-emerald-100 text-emerald-800', Mid: 'bg-blue-100 text-blue-800', Final: 'bg-purple-100 text-purple-800',
 };
 const thumbCache = new Map<number, string>();
+if (typeof window !== 'undefined') {
+  window.addEventListener(ACCOUNT_CHANGE_EVENT, () => thumbCache.clear());
+}
 function PaperThumb({ paper }: { paper: StudentHubPaper }) {
   const ref = useRef<HTMLDivElement>(null);
   const [src, setSrc] = useState<string | null>(thumbCache.get(paper.id) ?? null);
@@ -289,36 +296,43 @@ export default function PapersPage({
   useEffect(() => {
     if (!canBookmark || !scope) return;
     let cancelled = false;
-    void fetchSavedPapers().then(async (saved) => {
+    const syncBookmarks = () => {
+    void fetchSavedPapers(scope).then(async (saved) => {
       if (!saved || cancelled) return;
       // Re-read local/pending after fetch: an unbook made while the
       // fetch was in flight is in pending and must win over stale saved.
       const pending = loadPendingSaved(scope);
       const firstSync = !hasSyncedBookmarks(scope);
-      // First sync for this account also merges up guest/legacy local
-      // bookmarks, then clears them so another account cannot inherit.
-      const local = firstSync
-        ? [...new Set([...loadBookmarks(scope), ...loadGuestBookmarks()])]
-        : loadBookmarks(scope);
+      // Guest bookmarks merge only through the explicit guest-merge
+      // choice, never silently on first sync.
+      const local = loadBookmarks(scope);
       const { merged, toSaveUp } = mergeSavedPapers(saved, local, pending, !firstSync);
-      for (const id of toSaveUp) await setSavedPaper(id, true);
+      for (const id of toSaveUp) await setSavedPaper(id, true, scope);
       for (const [id, on] of Object.entries(pending)) {
-        const result = await setSavedPaper(Number(id), on);
+        const result = await setSavedPaper(Number(id), on, scope);
         if (result === on && loadPendingSaved(scope)[Number(id)] === on) setPendingSaved(Number(id), null, scope);
       }
       if (cancelled) return;
       // Refetch before settling: a toggle during the awaits above may
       // already be confirmed + pending cleared, so settling from the
       // stale `merged` would resurrect an unbooked paper locally.
-      const fresh = await fetchSavedPapers();
+      const fresh = await fetchSavedPapers(scope);
       if (cancelled) return;
       const final = mergeSavedPapers(fresh ?? merged, loadBookmarks(scope), loadPendingSaved(scope), true).merged;
       setBookmarks(final); setLocalBookmarks(final, scope); markBookmarksSynced(scope);
-      if (firstSync) clearGuestBookmarks();
     });
-    return () => { cancelled = true; };
+    };
+    syncBookmarks();
+    const onMerged = () => { setBookmarks(loadBookmarks(scope)); syncBookmarks(); };
+    window.addEventListener(GUEST_MERGED_EVENT, onMerged);
+    window.addEventListener('online', syncBookmarks);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(GUEST_MERGED_EVENT, onMerged);
+      window.removeEventListener('online', syncBookmarks);
+    };
   }, [canBookmark, scope]);
-  const [pageCounts] = useState<Record<number, number>>(loadPageCounts);
+  const [pageCounts] = useState<Record<number, number>>(() => loadPageCounts(scope));
   const [toast, setToast] = useState('');
   const handleBookmark = (paper: StudentHubPaper) => {
     const on = applyBookmarkToggle(paper.id, canBookmark ? scope : null, bookmarks.includes(paper.id));

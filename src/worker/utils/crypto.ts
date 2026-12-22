@@ -42,8 +42,15 @@ export async function hashPassword(
     return { hash: `pbkdf2:${iterations}:${toHex(derived)}`, salt: toHex(saltBytes) };
 }
 
-export async function hashOtp(email: string, otp: string): Promise<string> {
-    const data = new TextEncoder().encode(`${email.toLowerCase()}:${otp}`);
+// Purpose/user are part of the hashed material when supplied, so a
+// code issued for one flow (or one signed-in account) can never
+// verify at another endpoint even if the row is somehow reused.
+// The two-argument form is kept for the legacy hash shape in tests.
+export async function hashOtp(email: string, otp: string, purpose?: string, userId?: string | null): Promise<string> {
+    const material = purpose
+        ? `${email.toLowerCase()}:${purpose}:${userId ?? ''}:${otp}`
+        : `${email.toLowerCase()}:${otp}`;
+    const data = new TextEncoder().encode(material);
     const digest = await crypto.subtle.digest('SHA-256', data);
     return toHex(digest);
 }
@@ -66,7 +73,7 @@ export async function sendBrevoOtpEmail(
     env: Env,
     toEmail: string,
     otp: string,
-    purpose: 'register' | 'reset' | 'change-email' | 'email-change' | 'set-password',
+    purpose: 'register' | 'reset' | 'change-email' | 'email-change' | 'set-password' | 'confirm-email-change' | 'delete-account',
 ): Promise<boolean> {
     if (!env.BREVO_API_KEY) return false;
 
@@ -74,17 +81,27 @@ export async function sendBrevoOtpEmail(
         ? `${otp} is your COMSATS GPA Calculator verification code`
         : purpose === 'reset' || purpose === 'set-password'
             ? `${otp} is your COMSATS GPA Calculator password verification code`
-            : `${otp} is your COMSATS GPA Calculator email verification code`;
+            : purpose === 'delete-account'
+                ? `${otp} is your COMSATS GPA Calculator account deletion code`
+                : `${otp} is your COMSATS GPA Calculator email verification code`;
     const title = purpose === 'register'
         ? 'Verify your Email'
         : purpose === 'reset' || purpose === 'set-password'
             ? 'Verify your Password Request'
-            : 'Verify your New Email';
+            : purpose === 'delete-account'
+                ? 'Confirm Account Deletion'
+                : purpose === 'confirm-email-change'
+                    ? 'Confirm Email Change'
+                    : 'Verify your New Email';
     const desc = purpose === 'register'
         ? 'Use the verification code below to complete your COMSATS GPA Calculator registration.'
         : purpose === 'reset' || purpose === 'set-password'
             ? 'Use the verification code below to verify your password request.'
-            : 'Use the verification code below to verify your new email address.';
+            : purpose === 'delete-account'
+                ? 'Use the verification code below to confirm deleting your COMSATS GPA Calculator account. If you did not request this, ignore this email and your account stays as it is.'
+                : purpose === 'confirm-email-change'
+                    ? 'Use the verification code below to confirm changing the email address on your COMSATS GPA Calculator account.'
+                    : 'Use the verification code below to verify your new email address.';
 
     const res = await fetch('https://api.brevo.com/v3/smtp/email', {
         method: 'POST',

@@ -44,7 +44,7 @@ export default function PaperViewer({
         pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
         const data = await (await fetch(fileUrl)).arrayBuffer();
         const doc = await pdfjs.getDocument({ data }).promise;
-        rememberPageCount(paper.id, doc.numPages);
+        rememberPageCount(paper.id, doc.numPages, userId ?? null);
         const container = containerRef.current;
         if (!container || cancelled) return;
         container.innerHTML = '';
@@ -72,7 +72,7 @@ export default function PaperViewer({
     return () => {
       cancelled = true;
     };
-  }, [fileUrl, paper.id]);
+  }, [fileUrl, paper.id, userId]);
 
   const share = async () => {
     const url = `${window.location.origin}${fileUrl}`;

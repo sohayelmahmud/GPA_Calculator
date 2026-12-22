@@ -12,6 +12,8 @@ import TargetGpaPage from '@/components/gpa/TargetGpaPage';
 import AttendancePage from '@/components/attendance/AttendancePage';
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
+import { setActiveAccountOwner } from '@/lib/activeAccount';
+import GuestMergePrompt from '@/components/shared/GuestMergePrompt';
 
 const CACHED_USER_KEY = 'gpa_calc_auth_user_v1';
 
@@ -48,6 +50,9 @@ export default function App() {
       .then((authenticatedUser) => {
         // A logout/login during the check wins over this stale result.
         if (cancelled || authGenerationRef.current !== generationAtStart) return;
+        // Owner registry first: clears global caches on account
+        // change before any child effect for the new user runs.
+        setActiveAccountOwner(authenticatedUser?.id ?? null);
         setUser(authenticatedUser);
         if (authenticatedUser) {
           localStorage.setItem(CACHED_USER_KEY, JSON.stringify(authenticatedUser));
@@ -72,6 +77,7 @@ export default function App() {
 
   const handleAuthenticated = (authenticatedUser: AuthUser) => {
     authGenerationRef.current += 1;
+    setActiveAccountOwner(authenticatedUser.id);
     localStorage.setItem(CACHED_USER_KEY, JSON.stringify(authenticatedUser));
     setUser(authenticatedUser);
     navigate('/', { replace: true });
@@ -84,6 +90,12 @@ export default function App() {
 
   const handleLogout = () => {
     authGenerationRef.current += 1;
+    // Clears global account caches (CR status, task lists/settings,
+    // recent papers, opened-paper files) so the next account or
+    // guest on this phone never sees them. Owner-scoped queues stay
+    // quarantined for this account; guest work stays for its
+    // explicit merge choice.
+    setActiveAccountOwner(null);
     if (user?.id) clearUserOfflineData(user.id);
     localStorage.removeItem(CACHED_USER_KEY);
     // Keep guest data: signing out must not silently delete work made
@@ -104,8 +116,18 @@ export default function App() {
   }
 
   return (
+    <>
+    {user && (
+      <GuestMergePrompt
+        key={user.id}
+        userId={user.id}
+        userName={user.name}
+        onMerged={() => dataHook.refreshData().catch(() => undefined)}
+      />
+    )}
     <Routes>
       <Route path="/" element={<StudentHub
+        key={user?.id ?? 'guest'}
         user={user}
         data={dataHook.data}
         updateGradeScale={dataHook.updateGradeScale}
@@ -166,5 +188,6 @@ export default function App() {
       <Route path="/terms" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

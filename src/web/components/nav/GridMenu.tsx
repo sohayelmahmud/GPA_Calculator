@@ -60,7 +60,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
       return;
     }
     let cancelled = false;
-    void fetchPreferences().then((prefs) => {
+    void fetchPreferences(userId).then((prefs) => {
       if (cancelled || !prefs?.gridFavourites) return;
       saveGridFavourites(userId, prefs.gridFavourites);
       setFavourites(prefs.gridFavourites);

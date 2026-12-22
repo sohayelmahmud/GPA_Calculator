@@ -50,7 +50,8 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
     if (user?.program && user.semester) {
       return { program: user.program, semester: user.semester, section: user.section ?? null };
     }
-    return loadAcademicProfile(userId) ?? loadAcademicProfile(null);
+    // Signed-in without a profile never falls back to guest profile.
+    return loadAcademicProfile(userId);
   }, [user, userId]);
 
   const save = (next: AttendancePreference) => {
@@ -73,7 +74,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
           return;
         }
         const localAtStart = JSON.stringify(loadAttendance(userId));
-        const prefs = await fetchPreferences();
+        const prefs = await fetchPreferences(userId);
         if (cancelled || JSON.stringify(loadAttendance(userId)) !== localAtStart) return;
         if (prefs?.attendance) {
           setPref(prefs.attendance);
