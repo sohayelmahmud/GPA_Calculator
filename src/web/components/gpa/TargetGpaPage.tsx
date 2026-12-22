@@ -58,6 +58,7 @@ function partLine(part: PartTarget): string {
   // Marks numbers first (Mid /25, Final /50), percent secondary — Jim, 19 Dec 2026.
   // Old avg%-only line kept for reference:
   // return `${name}: need avg ${fmt(part.requiredAvgPercent, 1)}% in ${remaining}.`;
+  if (part.requiredAvgPercent <= 0) return `${name}: keep your current average — not yet guaranteed.`;
   if (part.requiredMarks.length > 0) {
     const marks = part.requiredMarks
       .map((item) => {
@@ -80,7 +81,9 @@ const markText = (need: number, max: number) => {
 // table in the same space as the fixed lines. Tap a column to select it.
 function Tradeoff({ table }: { table: TradeoffTable }) {
   const [selected, setSelected] = useState(table.defaultIndex);
-  const column = table.columns[selected] ?? table.columns[table.defaultIndex];
+  const column = table.columns[selected] ?? table.columns[table.defaultIndex] ?? table.columns[0];
+  // No feasible theory/lab split (e.g. pass floors rule every column out).
+  if (!column) return <p className="text-xs text-[#667085]">No feasible theory/lab split for this target.</p>;
   // Selected column: soft tint joining both rows (rounded top/bottom),
   // bold navy numbers, no outline (Jim, 19 Dec 2026).
   const cell = (index: number, content: string, row: 'top' | 'bottom', impossible = false) => (
@@ -97,7 +100,7 @@ function Tradeoff({ table }: { table: TradeoffTable }) {
       <tbody>
         <tr className="border-b border-[#e4e6e1]">
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Theory Final</th>
-          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0), 'top'))}
+          {table.columns.map((item, index) => cell(index, fmt(item.theoryFinal, item.theoryFinal % 1 ? 1 : 0), 'top', item.theoryStatus === 'impossible'))}
         </tr>
         <tr>
           <th className="py-2 pr-1 text-left font-extrabold text-[#475467]">Lab Final</th>
@@ -108,7 +111,7 @@ function Tradeoff({ table }: { table: TradeoffTable }) {
       </tbody>
     </table>
     <p className="mt-1 text-xs text-[#667085]">
-      Theory {markText(column.theoryFinal, column.theoryMax)} → Lab need{' '}
+      Theory {markText(column.theoryFinal, column.theoryMax)}{column.theoryStatus === 'impossible' ? ' (below theory pass floor)' : ''} → Lab need{' '}
       {column.labStatus === 'impossible' ? `>${column.labMax} (impossible)` : markText(column.labNeed, column.labMax)}
       {column.labStatus === 'secured' ? ' — already secured' : ''}
     </p>

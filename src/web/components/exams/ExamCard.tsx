@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatStudentHubTime, type StudentHubExam } from '@/lib/studentHubApi';
 import { Card, Icon } from '../shared';
+import { diffDays, pktToday } from '@shared/studyPlan';
 
 function formatExamDate(iso: string): string {
   const d = new Date(`${iso}T00:00:00`);
@@ -8,10 +9,8 @@ function formatExamDate(iso: string): string {
 }
 
 function examDaysLabel(iso: string): string {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const examDay = new Date(`${iso}T00:00:00`);
-  const days = Math.round((examDay.getTime() - today.getTime()) / 86_400_000);
+  // Exam dates are campus (PKT) dates, not device-local.
+  const days = diffDays(pktToday(), iso);
   if (days <= 0) return 'today';
   if (days === 1) return 'tomorrow';
   return `in ${days} days`;
@@ -19,7 +18,7 @@ function examDaysLabel(iso: string): string {
 
 export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void }) {
   const [showAllExams, setShowAllExams] = useState(false);
-  const todayIso = new Date().toLocaleDateString('en-CA');
+  const todayIso = pktToday();
   const nextExam = exams.find((exam) => exam.date >= todayIso);
   if (!nextExam) return null;
   return (

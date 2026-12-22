@@ -73,8 +73,12 @@ export function computePart(
   const possible = graded.reduce((sum, c) => sum + c.weight, 0);
   const percent = (earned / possible) * 100;
 
-  // Complete when every component with weight > 0 is graded
-  const complete = components.every((c) => c.weight === 0 || c.graded);
+  // Complete when every component with weight > 0 is graded and no
+  // known future assignment/quiz item (entered, not yet obtained)
+  // can still pull that component's average down.
+  const futureItem = partMarks.some((m) =>
+    (m.kind === 'assignment' || m.kind === 'quiz') && m.obtained === null && weights[m.kind] > 0);
+  const complete = !futureItem && components.every((c) => c.weight === 0 || c.graded);
 
   return { part, percent, complete, components };
 }
@@ -113,7 +117,12 @@ export function computeCourse(
     // Has lab
     const theoryCredits = course.theory_credits ?? course.credits;
     const labCredits = course.lab_credits ?? 0;
-    const totalCredits = course.credits;
+    // Normalize by the split itself: a legacy row whose theory+lab
+    // credits do not add up to course credits must not exceed 100%
+    // (credits 3, theory 3, lab 1, both 100% used to give 133.3%).
+    // Write paths now reject the mismatch; this keeps old rows sane.
+    const totalCredits = theoryCredits + labCredits > 0
+      ? theoryCredits + labCredits : course.credits;
 
     if (theoryResult.percent !== null && labResult.percent !== null) {
       coursePercent =
@@ -159,7 +168,11 @@ export function computeCourse(
         const theoryRounded = Math.round(theoryResult.percent * 100) / 100;
         const labRounded = Math.round(labResult.percent * 100) / 100;
 
-        if (theoryRounded < minPass || labRounded < minPass) {
+        // Only a complete part can fail the separate-pass rule: a
+        // provisional percent (e.g. lab's first assignment 0/25)
+        // can still recover, so it must not read F mid-semester.
+        if ((theoryRounded < minPass && theoryResult.complete)
+          || (labRounded < minPass && labResult.complete)) {
           gradePoint = 0;
           letter = 'F';
         }

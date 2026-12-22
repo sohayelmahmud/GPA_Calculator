@@ -34,3 +34,39 @@ test('rendered tasks persist to cache, so a deleted task stays deleted on reload
   const save = api.slice(api.indexOf('export function saveCachedTasks'));
   assert.match(save.slice(0, save.indexOf('\n}\n')), /isActiveAccountOwner\(cacheId\)/);
 });
+
+test('campus today is PKT in attendance/calendar/deadlines/exams web UI', () => {
+  const attendance = read('src/web/components/attendance/AttendancePage.tsx');
+  assert.match(attendance, /attendanceCards\([^)]*pktToday\(\)/);
+  assert.doesNotMatch(attendance, /classExceptions \?\? \[\], undefined/);
+
+  const exams = read('src/web/components/exams/ExamCard.tsx');
+  assert.match(exams, /const todayIso = pktToday\(\);/);
+  assert.match(exams, /diffDays\(pktToday\(\), iso\)/);
+  assert.doesNotMatch(exams, /toLocaleDateString\('en-CA'\)/);
+
+  const calendar = read('src/web/components/schedule/TimetableTab.tsx');
+  assert.match(calendar, /const todayKey = pktToday\(\);/);
+  assert.doesNotMatch(calendar, /localDateString/);
+
+  const hub = read('src/web/pages/StudentHub.tsx');
+  assert.match(hub, /const todayDate = pktToday\(clock\);/);
+  assert.match(hub, /diffDays\(pktToday\(\), exam\.date\)/);
+  assert.doesNotMatch(hub, /localDateString/);
+
+  const cr = read('src/web/components/you/CrEditPages.tsx');
+  assert.doesNotMatch(cr, /localDateString\(new Date\(\)\)/);
+  assert.doesNotMatch(cr, /toLocaleDateString\('en-CA'\)/);
+});
+
+test('CR deadline slot warning renders only when the backend flag is set', () => {
+  const cr = read('src/web/components/you/CrEditPages.tsx');
+  assert.match(cr, /\(deadline\.slotWarning \|\| deadline\.slot_warning\) && \(/);
+  assert.match(cr, /No matching class slot — check timetable/);
+  assert.match(read('src/web/lib/studentHubApi.ts'), /slotWarning\?: boolean \| string; slot_warning\?: boolean \| string;/);
+});
+
+test('tradeoff table survives zero feasible columns', () => {
+  const target = read('src/web/components/gpa/TargetGpaPage.tsx');
+  assert.match(target, /if \(!column\) return <p className="text-xs text-\[#667085\]">No feasible theory\/lab split/);
+});

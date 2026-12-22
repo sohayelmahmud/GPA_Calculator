@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { pktToday } from '@shared/studyPlan';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const dateStr = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -24,7 +25,7 @@ export default function MiniCalendar({ value, onPick }: {
       return d;
     });
   }, [month]);
-  const today = dateStr(new Date());
+  const today = pktToday(); // campus date marker
   return (
     <div>
       <div className="flex items-center justify-between">

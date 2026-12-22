@@ -921,6 +921,8 @@ export type StudentHubTask = {
   id: number; scope: 'section' | 'personal'; kind?: string; program: string | null; semester: number | null;
   section: string | null; title: string; tag: string; tagColor: string;
   tags?: Array<{ title: string; color: string; group?: string }>; courseCode?: string | null; slotIds?: string[]; dueAt: string;
+  // CR deadline whose slot lookup matched no class slot (backend flag; absent = fine).
+  slotWarning?: boolean | string; slot_warning?: boolean | string;
   place: string | null; createdBy: string; done: boolean; doneAt?: string | null;
 };
 export type StudentHubTaskTag = { id: number; scope: string; program?: string | null; semester?: number | null; section?: string | null; title: string; color: string; baseTitle?: string | null; deleted?: number };

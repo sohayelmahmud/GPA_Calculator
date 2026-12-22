@@ -27,7 +27,7 @@ export function currentBeforeSemester(data: AppData, semesterId: string | null) 
 
 export interface RequiredMark { kind: 'mid' | 'final'; need: number; max: number; }
 export interface PartTarget {
-  part: MarkPart; earned: number; remainingWeight: number; requiredAvgPercent: number | null;
+  part: MarkPart; earned: number; guaranteedEarned: number; remainingWeight: number; requiredAvgPercent: number | null;
   status: TargetStatus; remainingKinds: MarkKind[]; finalMax: number | null;
   requiredFinalMarks: number | null; scenarioFinalPercent: number | null;
   requiredMarks: RequiredMark[];
@@ -36,15 +36,28 @@ export interface PartTarget {
 // unless an entered mark item carries its own total.
 export const DEFAULT_MARK_MAX: Record<'mid' | 'final', number> = { mid: 25, final: 50 };
 const KINDS: MarkKind[] = ['assignment', 'quiz', 'mid', 'final'];
-export function partTarget(course: Course, marks: Mark[], part: MarkPart, weights: Record<MarkKind, number>, targetPercent: number): PartTarget {
+// passFloorPercent is the separate theory/lab pass floor in a lab
+// course; for a theory-only course it is the target itself. A part is
+// only 'impossible' when it cannot reach that floor — the course
+// status (credit-weighted) decides whether the target grade itself
+// is reachable, so the two never contradict each other.
+export function partTarget(course: Course, marks: Mark[], part: MarkPart, weights: Record<MarkKind, number>, targetPercent: number, passFloorPercent: number = targetPercent): PartTarget {
   const partMarks = marks.filter((m) => m.course_id === course.id && m.part === part);
   const components = KINDS.map((kind) => computeComponent(partMarks, kind, weights[kind]));
   const earned = components.filter((c) => c.graded).reduce((sum, c) => sum + (c.score ?? 0), 0);
   const remaining = components.filter((c) => !c.graded && c.weight > 0);
   const remainingWeight = remaining.reduce((sum, c) => sum + c.weight, 0);
   const requiredAvgPercent = remainingWeight > 0 ? ((targetPercent - earned) / remainingWeight) * 100 : null;
-  const status: TargetStatus = earned >= targetPercent ? 'secured'
-    : requiredAvgPercent !== null && requiredAvgPercent > 100 ? 'impossible' : 'on-track';
+  // 'Secured' is a guarantee: a graded assignment/quiz average can
+  // still be pulled down by future items, so it only counts as
+  // guaranteed once the final is graded (nothing comes after it).
+  const finalGraded = components.some((c) => c.kind === 'final' && c.graded);
+  const atRisk = finalGraded ? 0
+    : components.filter((c) => c.graded && (c.kind === 'assignment' || c.kind === 'quiz'))
+      .reduce((sum, c) => sum + (c.score ?? 0), 0);
+  const guaranteedEarned = earned - atRisk;
+  const status: TargetStatus = guaranteedEarned >= targetPercent ? 'secured'
+    : earned + remainingWeight < passFloorPercent - 1e-9 ? 'impossible' : 'on-track';
   const finalItem = partMarks.find((m) => m.kind === 'final' && m.max > 0);
   const onlyFinal = remaining.length === 1 && remaining[0].kind === 'final';
   const requiredFinalMarks = onlyFinal && finalItem && requiredAvgPercent !== null && requiredAvgPercent > 0
@@ -66,7 +79,7 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
       requiredMarks.push({ kind, need: ceilHalf((requiredAvgPercent / 100) * max), max });
     }
   }
-  return { part, earned, remainingWeight, requiredAvgPercent, status, remainingKinds: remaining.map((c) => c.kind), finalMax: finalItem?.max ?? null, requiredFinalMarks, scenarioFinalPercent, requiredMarks };
+  return { part, earned, guaranteedEarned, remainingWeight, requiredAvgPercent, status, remainingKinds: remaining.map((c) => c.kind), finalMax: finalItem?.max ?? null, requiredFinalMarks, scenarioFinalPercent, requiredMarks };
 }
 
 // Theory/lab tradeoff (Jim, 19 Dec 2026): theory final is x, lab final
@@ -81,31 +94,41 @@ export function partTarget(course: Course, marks: Mark[], part: MarkPart, weight
 // when Final is the sole remaining unknown in both parts; otherwise
 // fixed lines stay.
 export interface TradeoffColumn {
-  theoryFinal: number; theoryMax: number;
+  theoryFinal: number; theoryMax: number; theoryStatus: TargetStatus;
   labNeed: number; labMax: number; labStatus: TargetStatus;
 }
 export interface TradeoffTable { columns: TradeoffColumn[]; defaultIndex: number; }
 export function tradeoffTable(input: {
   targetPercent: number; theoryCredits: number; labCredits: number;
   theory: PartTarget; lab: PartTarget; theoryFinalWeight: number; labFinalWeight: number;
+  passFloorPercent?: number;
 }): TradeoffTable | null {
   const { targetPercent, theoryCredits, labCredits, theory, lab, theoryFinalWeight, labFinalWeight } = input;
+  const passFloor = input.passFloorPercent ?? 0;
   if (theoryCredits <= 0 || labCredits <= 0 || theoryFinalWeight <= 0 || labFinalWeight <= 0) return null;
   const finalOnly = (part: PartTarget) => part.remainingKinds.length === 1 && part.remainingKinds[0] === 'final';
   if (!finalOnly(theory) || !finalOnly(lab)) return null;
   const theoryMax = theory.requiredMarks.find((m) => m.kind === 'final')?.max ?? theory.finalMax ?? DEFAULT_MARK_MAX.final;
   const labMax = lab.requiredMarks.find((m) => m.kind === 'final')?.max ?? lab.finalMax ?? DEFAULT_MARK_MAX.final;
   const totalCredits = theoryCredits + labCredits;
+  // Lab need must satisfy BOTH the credit-weighted course percent
+  // and the separate lab pass floor — a column below the floor is
+  // an F, never the target grade.
+  const labFloorNeed = ((passFloor - lab.earned) / labFinalWeight) * labMax;
   const rawLabNeedAt = (theoryFinal: number) => {
     const theoryPercent = theory.earned + (theoryFinal / theoryMax) * theoryFinalWeight;
     const neededLabPercent = (targetPercent - theoryPercent * (theoryCredits / totalCredits)) / (labCredits / totalCredits);
-    return ((neededLabPercent - lab.earned) / labFinalWeight) * labMax;
+    return Math.max(((neededLabPercent - lab.earned) / labFinalWeight) * labMax, labFloorNeed);
   };
   const buildColumns = (top: number): TradeoffColumn[] => Array.from({ length: 6 }, (_, i) => {
     const theoryFinal = top - i;
+    const theoryPercent = theory.earned + (theoryFinal / theoryMax) * theoryFinalWeight;
+    const theoryStatus: TargetStatus = theoryPercent < passFloor - 1e-9 ? 'impossible'
+      : theoryPercent >= targetPercent ? 'secured' : 'on-track';
     const rawLabNeed = rawLabNeedAt(theoryFinal);
-    const labStatus: TargetStatus = rawLabNeed <= 0 ? 'secured' : rawLabNeed > labMax ? 'impossible' : 'on-track';
-    return { theoryFinal, theoryMax, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus };
+    const labStatus: TargetStatus = theoryStatus === 'impossible' || rawLabNeed > labMax + 1e-9 ? 'impossible'
+      : rawLabNeed <= 0 ? 'secured' : 'on-track';
+    return { theoryFinal, theoryMax, theoryStatus, labNeed: labStatus === 'secured' ? 0 : ceilHalf(rawLabNeed), labMax, labStatus };
   });
   const defaultIndexOf = (columns: TradeoffColumn[]) => {
     const feasible = columns.some((column) => column.labStatus !== 'impossible');
@@ -128,16 +151,25 @@ export function tradeoffTable(input: {
   // then highlight closer to the middle, then window closer to balanced.
   const minTop = Math.min(5, theoryMax);
   const clampTop = (top: number) => Math.min(theoryMax, Math.max(minTop, top));
-  const candidateTops = [...new Set(
-    Array.from({ length: 10 }, (_, i) => clampTop(balanced - 3 + i)),
-  )];
+  // Also try windows around the theory pass-floor final, so a
+  // feasible column exists in view when only high theory finals pass.
+  const theoryFloorFinal = Math.ceil(((passFloor - theory.earned) / theoryFinalWeight) * theoryMax - 1e-9);
+  const candidateTops = [...new Set([
+    ...Array.from({ length: 10 }, (_, i) => clampTop(balanced - 3 + i)),
+    ...Array.from({ length: 6 }, (_, i) => clampTop(theoryFloorFinal + i)),
+  ])];
   let best: TradeoffTable | null = null; let bestScore: number[] | null = null;
   for (const top of candidateTops) {
     const columns = buildColumns(top);
     const defaultIndex = defaultIndexOf(columns);
+    const impossibleCount = columns.filter((column) => column.labStatus === 'impossible').length;
     const score = [
+      // A window with no feasible column at all never wins over one
+      // that has a feasible pair (pass floors can make most columns
+      // impossible); highlight position decides among the rest.
+      impossibleCount === columns.length ? 1 : 0,
       defaultIndex === 2 || defaultIndex === 3 ? 0 : 1,
-      columns.filter((column) => column.labStatus === 'impossible').length,
+      impossibleCount,
       Math.abs(defaultIndex - 2.5),
       Math.abs(top - (balanced + 2.5)),
     ];
@@ -158,24 +190,45 @@ export function courseTarget(course: Course, marks: Mark[], gradeScale: GradeSca
   const entry = gradeScale.find((g) => g.letter === letter);
   if (!entry) return null;
   const current = computeCourse(course, marks, gradeScale);
-  const parts = [partTarget(course, marks, 'theory', course.scheme.theory, entry.min_percent)];
+  // Separate-pass floor: lowest passing percent in the scale. A
+  // failing target (F) has no floor to clear.
+  const passing = gradeScale.filter((g) => g.grade_point > 0);
+  const passFloor = entry.grade_point > 0 && passing.length
+    ? Math.min(...passing.map((g) => g.min_percent)) : 0;
   const labSchemeMissing = course.has_lab && !course.scheme.lab;
-  if (course.has_lab && course.scheme.lab) parts.push(partTarget(course, marks, 'lab', course.scheme.lab, entry.min_percent));
-  const status: TargetStatus = parts.some((p) => p.status === 'impossible') ? 'impossible'
-    : parts.every((p) => p.status === 'secured') ? 'secured' : 'on-track';
+  const hasLabPart = Boolean(course.has_lab && course.scheme.lab);
+  const parts = [partTarget(course, marks, 'theory', course.scheme.theory, entry.min_percent,
+    hasLabPart ? passFloor : entry.min_percent)];
+  if (hasLabPart) parts.push(partTarget(course, marks, 'lab', course.scheme.lab!, entry.min_percent, passFloor));
   const theoryCredits = course.has_lab ? (course.theory_credits ?? course.credits) : course.credits;
-  const labCredits = course.has_lab && course.scheme.lab ? (course.lab_credits ?? 0) : 0;
+  const labCredits = hasLabPart ? (course.lab_credits ?? 0) : 0;
   const totalPartCredits = theoryCredits + labCredits;
-  const maxReachablePercent = totalPartCredits > 0 ? parts.reduce((sum, part) => {
+  const weighted = (pick: (part: PartTarget) => number) => totalPartCredits > 0 ? parts.reduce((sum, part) => {
     const credits = part.part === 'theory' ? theoryCredits : labCredits;
-    return sum + Math.min(100, part.earned + part.remainingWeight) * (credits / totalPartCredits);
+    return sum + pick(part) * (credits / totalPartCredits);
   }, 0) : 0;
+  const maxReachablePercent = weighted((part) => Math.min(100, part.earned + part.remainingWeight));
+  // One model for status, max reachable and tradeoff: credit-weighted
+  // course percent for the target grade, plus each part clearing the
+  // pass floor. Secured uses guaranteed (at-risk-free) earned marks.
+  const floor = hasLabPart ? passFloor : entry.min_percent;
+  const status: TargetStatus =
+    maxReachablePercent < entry.min_percent - 1e-9
+      || parts.some((part) => part.earned + part.remainingWeight < floor - 1e-9) ? 'impossible'
+    : weighted((part) => part.guaranteedEarned) >= entry.min_percent - 1e-9
+      && parts.every((part) => part.guaranteedEarned >= floor - 1e-9) ? 'secured'
+    : 'on-track';
   const sorted = [...gradeScale].sort((a, b) => b.min_percent - a.min_percent);
-  const maxReachableLetter = sorted.find((g) => Math.round(maxReachablePercent * 100) / 100 >= g.min_percent)?.letter ?? null;
-  const tradeoff = parts.length === 2 && course.scheme.lab ? tradeoffTable({
+  const partFloorDead = hasLabPart
+    && parts.some((part) => part.earned + part.remainingWeight < passFloor - 1e-9);
+  const maxReachableLetter = partFloorDead
+    ? sorted.filter((g) => g.grade_point === 0).slice(-1)[0]?.letter ?? null
+    : sorted.find((g) => Math.round(maxReachablePercent * 100) / 100 >= g.min_percent)?.letter ?? null;
+  const tradeoff = hasLabPart ? tradeoffTable({
     targetPercent: entry.min_percent, theoryCredits, labCredits,
     theory: parts[0], lab: parts[1],
-    theoryFinalWeight: course.scheme.theory.final, labFinalWeight: course.scheme.lab.final,
+    theoryFinalWeight: course.scheme.theory.final, labFinalWeight: course.scheme.lab!.final,
+    passFloorPercent: passFloor,
   }) : null;
   return { entry, currentPercent: current.coursePercent, currentLetter: current.letter, parts, status, labSchemeMissing, maxReachablePercent, maxReachableLetter, tradeoff };
 }

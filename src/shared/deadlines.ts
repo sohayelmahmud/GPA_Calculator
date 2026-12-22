@@ -7,6 +7,8 @@
 // Own (Study/Personal) tasks keep task behaviour: done
 // leaves the open lists.
 
+import { pktToday } from './studyPlan.ts';
+
 export interface DeadlineLike {
   scope: 'section' | 'personal';
   kind?: string | null;
@@ -24,7 +26,7 @@ export function startOfLocalDay(date: Date): Date {
 export function isPastDeadlineDate(dueAt: string, now = new Date()): boolean {
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) return false;
-  return startOfLocalDay(due).getTime() < startOfLocalDay(now).getTime();
+  return pktToday(due) < pktToday(now);
 }
 
 /** Section deadline still shown on Home (today or later). */
@@ -130,13 +132,11 @@ export function taskGroupName(slug: string): string {
   return slug.split('-').filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || 'Personal';
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-
-/** Local YYYY-MM-DD key for a deadline's due date. */
+/** Campus (PKT) YYYY-MM-DD key for a deadline's due date. */
 export function deadlineDateKey(dueAt: string): string | undefined {
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) return undefined;
-  return `${due.getFullYear()}-${pad2(due.getMonth() + 1)}-${pad2(due.getDate())}`;
+  return pktToday(due);
 }
 
 /**

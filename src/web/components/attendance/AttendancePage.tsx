@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import type { AuthUser } from '@shared/types';
 import { attendanceCards, attendanceResult, attendanceWithRemaining, type AttendanceCard } from '@shared/attendance';
 import { DEFAULT_ATTENDANCE, type AttendancePreference } from '@shared/preferences';
+import { pktToday } from '@shared/studyPlan';
 import { Card, Icon } from '@/components/shared';
 import PillStepper from './PillStepper';
 import {
@@ -22,7 +23,7 @@ function resultLine(card: AttendanceCard, attended: number, missed: number, targ
     const head = `${left} class${left === 1 ? '' : 'es'} left until off on ${card.off.startDate}`;
     if (outcome.status === 'secured') return `${head} — already secured, can miss all ${left}.`;
     if (outcome.status === 'impossible') return `${head} — even attending all stays below ${target}%.`;
-    if (outcome.status === 'must-attend') return `${head} — must attend next ${outcome.mustAttend}.`;
+    if (outcome.status === 'must-attend') return `${head} — must attend at least ${outcome.mustAttend} of them.`;
     if (outcome.status === 'exact') return `${head} — attend the next class to stay at target.`;
     if (outcome.status === 'no-minimum') return `${head} — no minimum required.`;
     return `${head} — can miss ${outcome.canMiss} of them.`;
@@ -106,7 +107,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
     ? loadDroppedCourseCodes(getDroppedCoursesStorageKey(userId, profile.program, profile.semester))
     : [];
   const cards = schedule
-    ? attendanceCards(schedule.courses, schedule.slots, droppedCodes, schedule.classExceptions ?? [], undefined, schedule.makeupClasses ?? [])
+    ? attendanceCards(schedule.courses, schedule.slots, droppedCodes, schedule.classExceptions ?? [], pktToday(), schedule.makeupClasses ?? [])
     : [];
   const activeCards = cards.filter((card) => card.off?.kind !== 'permanent');
   const offCards = cards.filter((card) => card.off?.kind === 'permanent');

@@ -9,7 +9,8 @@ import type { MakeupClass, RoutineSlot, StudentHubSchedule } from '@/types/stude
 import { Card, Icon, titleCaseName } from '../shared';
 import GridMenu from '../nav/GridMenu';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
-import { localDateString } from '@shared/makeup';
+import { weekdayOfDate } from '@shared/makeup';
+import { pktToday } from '@shared/studyPlan';
 
 const accentPalette = ['bg-[#b8864b]', 'bg-[#2e8b6e]', 'bg-[#16336d]'];
 
@@ -156,10 +157,10 @@ export default function TodayTab({
   // first class. Otherwise keep the plain "NO CLASSES" hero, and if
   // tomorrow has no class it stays "NO CLASSES" all night.
   const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  const todayIndex = (new Date().getDay() + 6) % 7; // Mon=0 … Sun=6
+  const todayIndex = weekDays.indexOf(weekdayOfDate(pktToday())); // Mon=0 … Sun=6, campus weekday
   const tomorrowName = weekDays[(todayIndex + 1) % 7];
   const isNight = nowMinutes >= 20 * 60;
-  const tomorrowDate = localDateString(new Date(Date.now() + 24 * 60 * 60 * 1000));
+  const tomorrowDate = pktToday(new Date(Date.now() + 24 * 60 * 60 * 1000)); // PKT has no DST
   const upcomingSlot = heroSlot || !isNight
     ? undefined
     : applyClassExceptions(

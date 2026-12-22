@@ -73,7 +73,11 @@ function sectionVariants(p: any): string[] {
 // CR's routine slots for a course in his program/semester/section
 // (shared null-section slots included). Covers legacy routine_slots
 // and imported routine_option_slots; ids match schedule slot ids.
-async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[]> {
+// Returns [] when the timetable has no matching slot, null when the
+// lookup itself failed (unknown) — neither may hide the deadline:
+// callers store null (section-visible, legacy behaviour) and flag
+// slotWarning so the CR UI can warn that slots could not be matched.
+async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<string[] | null> {
   try {
   const variants = sectionVariants(p);
   const marks = variants.map(() => '?').join(',');
@@ -83,16 +87,22 @@ async function slotIdsForCourse(c: any, p: any, courseCode: string): Promise<str
     c.env.gpa_db.prepare(
       `SELECT id FROM routine_slots WHERE UPPER(program)=? AND semester=? AND UPPER(course_code)=?
        AND (section IS NULL ${variants.length ? `OR UPPER(section) IN (${marks})` : ''})`)
-      .bind(p.program, p.semester, courseCode, ...variants).all().catch(() => ({ results: [] })),
+      .bind(p.program, p.semester, courseCode, ...variants).all().catch(() => null),
     c.env.gpa_db.prepare(
       `SELECT s.id FROM routine_option_slots s JOIN routine_options o ON o.id=s.option_id
        WHERE UPPER(o.program)=? AND o.semester_no=? AND UPPER(o.course_code)=?
        ${shorts.length ? `AND UPPER(o.section_short) IN (${shortMarks})` : ''}`)
-      .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => ({ results: [] })),
+      .bind(p.program, p.semester, courseCode, ...shorts).all().catch(() => null),
   ]);
-  return [...new Set([...legacy.results, ...imported.results].map((r: any) => String(r.id)))];
-  } catch { return []; }
+  if (!legacy && !imported) return null;
+  return [...new Set([...(legacy?.results ?? []), ...(imported?.results ?? [])].map((r: any) => String(r.id)))];
+  } catch { return null; }
 }
+// True when a section deadline has a course but no matched routine
+// slots (unknown legacy null, stored [], or lookup found none): it
+// stays visible to the whole section and the CR UI should warn.
+const slotWarningFor = (scope: unknown, courseCode: unknown, slotIds: string[] | null) =>
+  scope === 'section' && Boolean(courseCode) && !(slotIds && slotIds.length);
 function parseSlotIds(raw: unknown): string[] | null {
   if (typeof raw !== 'string' || !raw) return null;
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v.map(String) : null; } catch { return null; }
@@ -123,7 +133,7 @@ function clean(body: any) {
 }
 const mapTask = (r: any) => { let tags: any[] = []; try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
   if (!Array.isArray(tags) || !tags.length) tags = r.tag ? [{ title: r.tag, color: r.tag_color, group: 'Academic' }] : [];
-  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
+  return { id: r.id, slotIds: parseSlotIds(r.slot_ids_json) ?? [], slotWarning: slotWarningFor(r.scope, r.course_code, parseSlotIds(r.slot_ids_json)), scope: r.scope, kind: r.scope === 'section' ? 'deadline' : typeof r.kind === 'string' && r.kind !== 'deadline' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(r.kind) ? r.kind : 'personal', program: r.program, semester: r.semester, section: r.section, title: r.title, tag: r.tag, tagColor: r.tag_color, tags, courseCode: r.course_code ?? null, dueAt: r.due_at, place: r.place ?? null, note: r.place ?? null, createdBy: r.created_by, done: Boolean(r.done), doneAt: r.done_at ?? null }; };
 
 taskRoutes.get('/api/studenthub/tasks', async (c) => {
   const user = c.get('user'); if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -189,7 +199,10 @@ taskRoutes.get('/api/studenthub/tasks', async (c) => {
     if (droppedCodes.has(String(r.course_code).toUpperCase())) return false;
     if (isAdmin(c) || r.created_by === user.id || appointedMatch(r)) return true;
     const ids = parseSlotIds(r.slot_ids_json);
-    if (ids === null) return true;
+    // Unknown (legacy null) or no matching slots (stored []): never
+    // hide the deadline from the section — it is flagged slotWarning
+    // for the CR instead. Only known slot ids narrow visibility.
+    if (ids === null || ids.length === 0) return true;
     return ids.some((id) => mySlots.has(id));
   });
   return c.json({ tasks: visibleRows.map(mapTask), tags: visibleTags, isAdmin: isAdmin(c), isOwner: isOwner(c), crSections });
@@ -255,7 +268,7 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
   const insertSql = clientId
     ? `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at,client_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(created_by, client_id) WHERE client_id IS NOT NULL DO NOTHING`
     : `INSERT INTO tasks (scope,kind,program,semester,section,title,tag,tag_color,tags_json,course_code,slot_ids_json,due_at,place,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
-  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : [])];
+  const insertBinds = [v.scope, v.kind, v.scope === 'section' ? p.program : null, v.scope === 'section' ? p.semester : null, v.scope === 'section' ? p.section : null, v.title, v.tag ?? '', v.tagColor ?? '#16336d', JSON.stringify(v.tags ?? []), v.courseCode ?? null, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null, user.id, new Date().toISOString(), ...(clientId ? [clientId] : [])];
   const r = await c.env.gpa_db.prepare(insertSql).bind(...insertBinds).run();
   if (clientId && !r.meta.changes) {
     const existing = await c.env.gpa_db.prepare(
@@ -268,7 +281,7 @@ taskRoutes.post('/api/studenthub/tasks', async (c) => {
     // fall through is unsafe, so ask the client to retry as new.
     return c.json({ error: 'Task already created with this clientId' }, 409);
   }
-  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
+  return c.json({ id: r.meta.last_row_id, task: { id: r.meta.last_row_id, slotIds: slotIds ?? [], slotWarning: slotWarningFor(v.scope, v.courseCode, slotIds), scope: v.scope, kind: v.kind, program: v.scope === 'section' ? p.program : null, semester: v.scope === 'section' ? p.semester : null, section: v.scope === 'section' ? p.section : null, title: v.title, tag: v.tag, tagColor: v.tagColor, tags: v.tags, courseCode: v.courseCode, dueAt: v.dueAt, place: v.place ?? null, note: v.place ?? null, createdBy: user.id, done: false } }, 201);
 });
 
 async function visible(c: any, id: number) {
@@ -310,11 +323,11 @@ taskRoutes.put('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {
   const slotIds = t.scope === 'section' && v.courseCode
     ? await slotIdsForCourse(c, dest, v.courseCode) : null;
   await c.env.gpa_db.prepare('UPDATE tasks SET title=?,tag=?,tag_color=?,tags_json=?,course_code=?,slot_ids_json=?,due_at=?,place=?,program=?,semester=?,section=?,kind=? WHERE id=?')
-    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
+    .bind(v.title, v.tag, v.tagColor, JSON.stringify(v.tags), v.courseCode, slotIds?.length ? JSON.stringify(slotIds) : null, v.dueAt, v.place ?? null,
       t.scope === 'section' ? dest.program : t.program,
       t.scope === 'section' ? dest.semester : t.semester,
       t.scope === 'section' ? dest.section : t.section, v.kind, t.id).run();
-  return c.json({ ok: true });
+  return c.json({ ok: true, slotWarning: slotWarningFor(t.scope, v.courseCode, slotIds) });
 });
 
 taskRoutes.delete('/api/studenthub/tasks/:id{[0-9]+}', async (c) => {

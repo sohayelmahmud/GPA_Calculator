@@ -10,7 +10,7 @@ import type {
 import { studentHubWeekDays } from '@/types/studentHub';
 import { Card, EmptyState, Icon, Skeleton } from '../shared';
 import { searchCourses } from '@shared/courseSearch';
-import { localDateString } from '@shared/makeup';
+import { pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, exceptionCoversDate } from '@shared/classExceptions';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, taskGroupPosition } from '../tasks/TasksCard';
@@ -216,13 +216,13 @@ export default function TimetableTab({
   needsSectionGuide?: boolean;
   onSetSection?: () => void;
 }) {
-  const [selectedDate, setSelectedDate] = useState<string>(() => localDateString(new Date()));
+  const [selectedDate, setSelectedDate] = useState<string>(() => pktToday());
   const [calendarExpanded, setCalendarExpanded] = useState(false);
   // Expanded grid stays mounted while folding shut so the extra weeks
   // can fold away under the strip week instead of vanishing.
   const [expandedMounted, setExpandedMounted] = useState(false);
   const foldTimer = useRef<number | null>(null);
-  const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(new Date()));
+  const [visibleMonday, setVisibleMonday] = useState<Date>(() => mondayOfDate(parseKey(pktToday())));
   const [stripWidth, setStripWidth] = useState(0);
   // Snap target offset after release; during the drag itself the track
   // transform is mutated directly on the DOM node (see onPointerMove) so
@@ -264,7 +264,7 @@ export default function TimetableTab({
 
   const selected = parseKey(selectedDate);
   const selectedDay = WEEKDAY_SHORT[(selected.getDay() + 6) % 7];
-  const todayKey = localDateString(new Date());
+  const todayKey = pktToday(); // campus date, not device-local
   const stripWeeks = [-1, 0, 1].map((w) => weekDaysOf(shiftWeek(visibleMonday, w)));
   // Expanded rows start at the strip week itself, then unfold below it.
   const expandedWeeks = expandedWeeksOf(visibleMonday);
@@ -374,7 +374,7 @@ export default function TimetableTab({
     else requestAnimationFrame(() => requestAnimationFrame(() => setCalendarExpanded(true)));
   };
   const goToday = () => {
-    const now = new Date();
+    const now = parseKey(pktToday());
     cancelSnap();
     setSelectedDate(dateKey(now));
     if (expandedMounted) collapseCalendar(mondayOfDate(now));
@@ -572,7 +572,7 @@ export default function TimetableTab({
               {headerMonthOf(visibleMonday).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               <Icon name="caret-down" className={`h-3.5 w-3.5 transition-transform ${calendarExpanded ? 'rotate-180' : ''}`} />
             </button>
-            {(selectedDate !== todayKey || !isCurrentWeek(visibleMonday, new Date())) && (
+            {(selectedDate !== todayKey || !isCurrentWeek(visibleMonday, parseKey(todayKey))) && (
               <button
                 type="button"
                 aria-label="Back to today"
@@ -582,7 +582,7 @@ export default function TimetableTab({
                 style={{ minHeight: 0 }}
               >
                 <Icon name="calendar-day" className="absolute inset-0 h-full w-full" strokeWidth={2} />
-                <span className="mt-2 text-[10px] font-extrabold leading-none">{new Date().getDate()}</span>
+                <span className="mt-2 text-[10px] font-extrabold leading-none">{parseKey(todayKey).getDate()}</span>
               </button>
             )}
           </div>

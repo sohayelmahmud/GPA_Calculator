@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { DEFAULT_GRADE_SCALE } from '../../shared/types.ts';
 import { validateGuestSyncPayload } from '../../shared/guestSyncValidation.ts';
+import { validateGradeScale } from '../../shared/gradeScaleValidation.ts';
+import { validateCourseCredits, validateSchemePart } from '../../shared/schemeValidation.ts';
 import type { AppContext } from '../types.ts';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { parseStoredPreferences, validatePreferences, type UserPreferences } from '../../shared/preferences.ts';
@@ -292,14 +294,31 @@ academicRoutes.post('/api/semesters/ensure-program', async (c) => {
     for (const course of validCourses) {
         const hasLab = Boolean(course.has_lab);
         const credits = Number(course.credits);
-        const theoryCredits = Number(course.theory_credits ?? course.theoryCredits ?? (hasLab ? Math.max(credits - 1, 0) : credits));
-        const labCredits = Number(course.lab_credits ?? course.labCredits ?? (hasLab ? 1 : 0));
-        const scheme = course.scheme && typeof course.scheme === 'object'
-            ? course.scheme
-            : {
-                theory: { assignment: 10, quiz: 15, mid: 25, final: 50 },
-                ...(hasLab ? { lab: { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}),
-            };
+        // Normalize an inconsistent template split instead of storing
+        // it: theory+lab must equal the course credits.
+        let labCredits = hasLab
+            ? Math.min(Math.max(Number(course.lab_credits ?? course.labCredits ?? 1) || 0, 0), credits)
+            : 0;
+        let theoryCredits = Number(course.theory_credits ?? course.theoryCredits ?? (hasLab ? Math.max(credits - 1, 0) : credits));
+        if (!Number.isFinite(theoryCredits) || Math.abs(theoryCredits + labCredits - credits) > 0.001) {
+            theoryCredits = credits - labCredits;
+        }
+        if (!hasLab) { theoryCredits = credits; labCredits = 0; }
+        // A template scheme part that does not add up to 100 falls
+        // back to the standard scheme rather than storing nonsense.
+        const rawScheme = course.scheme && typeof course.scheme === 'object'
+            ? course.scheme as Record<string, any> : {};
+        const validPart = (part: any, label: string) => part && typeof part === 'object'
+            && validateSchemePart({
+                assignment: Number(part.assignment), quiz: Number(part.quiz),
+                mid: Number(part.mid), final: Number(part.final),
+            }, label) === null
+            ? { assignment: Number(part.assignment), quiz: Number(part.quiz), mid: Number(part.mid), final: Number(part.final) }
+            : null;
+        const scheme = {
+            theory: validPart(rawScheme.theory, 'Theory') ?? { assignment: 10, quiz: 15, mid: 25, final: 50 },
+            ...(hasLab ? { lab: validPart(rawScheme.lab, 'Lab') ?? { assignment: 25, quiz: 0, mid: 25, final: 50 } } : {}),
+        };
         statements.push(c.env.gpa_db.prepare(
             `INSERT INTO courses
                  (id, user_id, semester_id, code, name, credits, has_lab, theory_credits, lab_credits, scheme)
@@ -369,6 +388,8 @@ academicRoutes.post('/api/courses', async (c) => {
     const parsed = courseCreateSchema.extend({ code: z.string().trim().max(30).nullable().optional() })
         .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
+    const creditsError = validateCourseCredits(parsed.data);
+    if (creditsError) return c.json({ error: creditsError }, 400);
 
     const sem = await c.env.gpa_db
         .prepare('SELECT id FROM semesters WHERE id = ? AND user_id = ?')
@@ -412,6 +433,13 @@ academicRoutes.put('/api/courses/:id', async (c) => {
     if (!existing) return c.json({ error: 'Not found' }, 404);
 
     const d = parsed.data;
+    const creditsError = validateCourseCredits({
+        credits: d.credits ?? existing.credits,
+        has_lab: d.has_lab !== undefined ? d.has_lab : Boolean(existing.has_lab),
+        theory_credits: d.theory_credits !== undefined ? d.theory_credits : existing.theory_credits,
+        lab_credits: d.lab_credits !== undefined ? d.lab_credits : existing.lab_credits,
+    });
+    if (creditsError) return c.json({ error: creditsError }, 400);
     if (d.semester_id !== undefined && d.semester_id !== existing.semester_id) {
         const sem = await c.env.gpa_db
             .prepare('SELECT id FROM semesters WHERE id = ? AND user_id = ?')
@@ -565,6 +593,8 @@ academicRoutes.put('/api/grade-scale', async (c) => {
         .max(30)
         .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
+    const scaleError = validateGradeScale(parsed.data);
+    if (scaleError) return c.json({ error: scaleError }, 400);
 
     await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('DELETE FROM grade_scale WHERE user_id = ?').bind(user.id),
@@ -671,6 +701,10 @@ academicRoutes.post('/api/sync-guest', async (c) => {
     const g = parsed.data;
     const payloadError = validateGuestSyncPayload(g);
     if (payloadError) return c.json({ error: payloadError }, 400);
+    for (const crs of g.courses) {
+        const creditsError = validateCourseCredits(crs);
+        if (creditsError) return c.json({ error: creditsError }, 400);
+    }
 
     const stmts: D1PreparedStatement[] = [];
 

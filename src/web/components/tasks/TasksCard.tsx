@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import { deadlineTag, homeEntries, homeTaskEntries } from '@shared/deadlines';
+import { diffDays, pktToday } from '@shared/studyPlan';
 import { Card, Icon } from '../shared';
 import { useTaskSettings } from './taskSettings';
 import { getActiveAccountOwner } from '@/lib/activeAccount';
@@ -9,8 +10,14 @@ export function formatTaskWhen(task: StudentHubTask) {
   const due = new Date(task.dueAt); const now = new Date();
   const time = due.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diff = Math.round((day(due) - day(now)) / 86400000);
-  const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow' : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  // Section deadlines are campus (PKT) dates; own tasks stay device-local.
+  // Display time below stays device-local either way.
+  const campus = task.scope === 'section';
+  const diff = campus ? diffDays(pktToday(now), pktToday(due)) : Math.round((day(due) - day(now)) / 86400000);
+  const date = diff <= 0 ? '' : diff === 1 ? 'Tomorrow'
+    : campus
+      ? new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${pktToday(due)}T12:00:00Z`))
+      : due.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   return [date, time, task.place].filter(Boolean).join(' · ');
 }
 /** Colorless tag: stored colour 'none' — chip only, neutral

@@ -46,6 +46,7 @@ import { confirmDialog } from '../shared/ConfirmDialog';
 import { TaskEntry, isColorlessTag } from '../tasks/TasksCard';
 import { crDeadlineGroups, deadlineTag } from '@shared/deadlines';
 import { localDateString, sortMakeupForCr, timesOverlap, weekdayOfDate } from '@shared/makeup';
+import { pktToday } from '@shared/studyPlan';
 
 export interface CrProfileTarget {
   program: string | null;
@@ -258,11 +259,11 @@ interface ClassChangeDraft {
 // class-change form opens on the class's next occurrence.
 function nextOccurrence(day: string): string {
   const index = DAYS.indexOf(day);
-  const now = new Date();
-  if (index === -1) return localDateString(now);
-  const todayIndex = (now.getDay() + 6) % 7; // Mon=0 … Sun=6
+  const today = pktToday(); // campus date, not device-local
+  if (index === -1) return today;
+  const todayIndex = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(weekdayOfDate(today));
   const add = (index - todayIndex + 7) % 7;
-  return localDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + add));
+  return new Date(new Date(`${today}T12:00:00Z`).getTime() + add * 86_400_000).toISOString().slice(0, 10);
 }
 
 const CLASS_CHANGE_LABELS: Record<ClassChangeDraft['type'], string> = {
@@ -435,7 +436,7 @@ export function CrTimetablePage(props: PageProps) {
   // shape as the per-class change above (segmented type, From/Until,
   // permanent toggle, note/link, Save placement) — design constant.
   const openBulk = () => {
-    const today = localDateString(new Date());
+    const today = pktToday();
     setError('');
     setBulkResult('');
     setBulk({ scope: 'whole-day', type: 'cancelled', startDate: today, endDate: today, permanent: false, note: '', link: '' });
@@ -851,7 +852,7 @@ export function CrTimetablePage(props: PageProps) {
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : slots.length ? slots.map((slot) => {
-          const today = localDateString(new Date());
+          const today = pktToday();
           const activeChange = exceptions.find((exception) =>
             (exception.slotId === slot.id
               || (exception.courseCode.toUpperCase() === slot.courseCode.toUpperCase()
@@ -915,7 +916,7 @@ export function CrMakeupPage(props: PageProps) {
   const [clashWarning, setClashWarning] = useState('');
   const [saving, setSaving] = useState(false);
   const targetKey = target ? crSectionLabel(target) : '';
-  const todayDate = localDateString(new Date());
+  const todayDate = pktToday();
   // Any field change re-arms the clash warning.
   const setMakeupDraft = (next: MakeupDraft | null) => {
     setMakeupDraftState(next);
@@ -1209,7 +1210,7 @@ export function CrExamsPage(props: PageProps) {
     }
   };
 
-  const todayDate = localDateString(new Date());
+  const todayDate = pktToday();
   const examKey = (exam: StudentHubExam) => `${exam.date}T${exam.startTime}`;
   const upcomingExams = exams.filter((exam) => exam.date >= todayDate)
     .sort((a, b) => examKey(a).localeCompare(examKey(b)));
@@ -1295,7 +1296,7 @@ export function CrExamsPage(props: PageProps) {
       {target && !draft && (
         <AddFab label="Add exam" onClick={() => setDraft({
           originalCourseCode: null, originalDate: null, courseCode: '', courseName: '',
-          date: new Date().toLocaleDateString('en-CA'), start: '08:30', end: '11:30',
+          date: pktToday(), start: '08:30', end: '11:30',
           rooms: '', teacher: '',
         })} />
       )}
@@ -1346,7 +1347,7 @@ export function CrDeadlinesPage(props: PageProps) {
   const [manageTags, setManageTags] = useState(false);
   const [editTag, setEditTag] = useState<{ id?: number; title: string; color: string; baseTitle?: string } | null>(null);
   const targetKey = target ? crSectionLabel(target) : '';
-  const todayDate = localDateString(new Date());
+  const todayDate = pktToday();
 
   const load = async () => {
     if (!target) { setLoading(false); return; }
@@ -1489,6 +1490,11 @@ export function CrDeadlinesPage(props: PageProps) {
           })}
           onDelete={() => void remove(deadline)}
         />
+        {(deadline.slotWarning || deadline.slot_warning) && (
+          <p role="alert" className="mt-1 rounded-md bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+            No matching class slot — check timetable
+          </p>
+        )}
       </div>
     );
   };

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
-import { localDateString, weekdayOfDate } from '@shared/makeup';
+import { weekdayOfDate } from '@shared/makeup';
+import { diffDays, pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
@@ -494,11 +495,13 @@ export default function StudentHub({
           ? 'Good evening'
           : 'Good night';
 
+  // Campus (PKT) date label, matching today's classes below.
   const today = new Intl.DateTimeFormat('en-US', {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-  }).format(new Date());
+    timeZone: 'UTC',
+  }).format(new Date(`${pktToday(clock)}T12:00:00Z`));
   const hasSavedUserProfile = Boolean(user?.program && user.semester);
   const currentProgram = hasSavedUserProfile ? user?.program : localAcademicProfile?.program;
   const currentSemester = hasSavedUserProfile ? user?.semester : localAcademicProfile?.semester;
@@ -887,10 +890,10 @@ export default function StudentHub({
     };
   }, [currentProgram, currentSemester, currentSection, user?.id]);
 
-  const todayDay = studentHubWeekDays[(clock.getDay() + 6) % 7];
+  const todayDate = pktToday(clock); // campus date, not device-local
+  const todayDay = weekdayOfDate(todayDate) as typeof studentHubWeekDays[number];
   // Makeup classes: dropped/hidden courses hide them like regular
   // slots; past dates never reach student views (CR list keeps them).
-  const todayDate = localDateString(clock);
   const visibleMakeup = (schedule.makeupClasses ?? [])
     .filter((makeup) => makeup.date >= todayDate
       && !droppedCourseSet.has(makeup.courseCode.toUpperCase())
@@ -1376,10 +1379,9 @@ export default function StudentHub({
           scheduleError={scheduleError}
           exams={exams.filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))}
           nextExamPapers={(() => {
-            const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
               .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
-              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
               .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (!upcoming) return null;
@@ -1390,10 +1392,9 @@ export default function StudentHub({
             };
           })()}
           onOpenPapers={() => {
-            const now = new Date(); now.setHours(0, 0, 0, 0);
             const upcoming = exams
               .filter((exam) => !droppedCourseSet.has(exam.courseCode.toUpperCase()))
-              .map((exam) => ({ exam, days: Math.round((new Date(`${exam.date}T00:00:00`).getTime() - now.getTime()) / 86400000) }))
+              .map((exam) => ({ exam, days: diffDays(pktToday(), exam.date) }))
               .filter((x) => x.days >= 0)
               .sort((a, b) => a.days - b.days)[0];
             if (upcoming) setOpenPaperCourse({ code: upcoming.exam.courseCode, signal: Date.now() });
