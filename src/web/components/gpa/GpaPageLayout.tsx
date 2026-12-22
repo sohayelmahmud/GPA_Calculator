@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { StudentHubNavigation, type StudentHubTab } from '@/pages/StudentHub';
+import type { StudentHubTab } from '@/types/studentHub';
 import { loadLastStudentHubTab } from '@/lib/studentHubApi';
 import { tabSearch } from '@shared/backNavigation';
 import { BackButton } from '@/components/shared';
@@ -35,7 +35,9 @@ export default function GpaPageLayout({ children, title = 'GPA & Marks Calculato
         )}
         <main className="gpa-calculator px-4 pb-32 pt-5 sm:px-6">{children}</main>
       </div>
-      <StudentHubNavigation activeTab={null} onTabSelect={selectTab} />
+      {/* No navbar here: App mounts the one BottomNavBar across
+          routes so its slider animates into/out of GPA (Jim,
+          22 Dec 2026). selectTab above is only the back button. */}
     </div>
   );
 }

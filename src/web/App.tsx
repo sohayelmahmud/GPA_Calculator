@@ -1,6 +1,10 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Skeleton } from '@/components/shared';
+import BottomNavBar from '@/components/nav/BottomNavBar';
+import { hasInvalidSettingsSearch, hasInvalidTabSearch, settingsFromSearch, tabFromSearch, tabSearch } from '@shared/backNavigation';
+import type { PairToggleMode } from '@shared/secondaryNav';
+import { isStudentHubTab, type StudentHubTab } from '@/types/studentHub';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
 import GpaPage from '@/pages/GpaPage';
 import Auth from '@/pages/Auth';
@@ -80,8 +84,56 @@ export default function App() {
     prefetchOnIdle([[3, loadDashboard], [6, loadTargetGpaPage], [7, loadAttendancePage]]);
   }, [authLoading]);
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const authGenerationRef = useRef(0);
+
+  // One BottomNavBar for the whole app (Jim, 22 Dec 2026): GPA,
+  // Target and Attendance are separate routes, and a navbar
+  // remounted per route initialised its slider at the destination
+  // slot, so entering/leaving GPA jumped instead of sliding like
+  // the tabs. Mounted here it never unmounts across routes, so
+  // the slider keeps its previous position and animates. Design
+  // and timing in BottomNavBar are untouched.
+  // StudentHub registers its active tab, visibility (hidden on
+  // You subpages / bad links) and its history-aware selectTab;
+  // route pages fall back to plain navigation, as GpaPageLayout
+  // did before.
+  const hubTabHandlerRef = useRef<((tab: StudentHubTab, pairMode?: PairToggleMode) => void) | null>(null);
+  const [hubNav, setHubNav] = useState<{ activeTab: StudentHubTab; visible: boolean } | null>(null);
+  const registerHubNav = useCallback((activeTab: StudentHubTab, visible: boolean, handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => {
+    hubTabHandlerRef.current = handler;
+    setHubNav((prev) => (prev && prev.activeTab === activeTab && prev.visible === visible ? prev : { activeTab, visible }));
+  }, []);
+  const unregisterHubNav = useCallback((handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => {
+    // Identity guard: a remounted StudentHub (login/logout key
+    // change) may register before the old one's cleanup runs.
+    if (hubTabHandlerRef.current !== handler) return;
+    hubTabHandlerRef.current = null;
+    setHubNav(null);
+  }, []);
+  const selectTab = useCallback((tab: StudentHubTab, pairMode?: PairToggleMode) => {
+    if (hubTabHandlerRef.current) { hubTabHandlerRef.current(tab, pairMode); return; }
+    if (tab === 'Gpa') { navigate('/gpa', { state: { activeTab: 'Gpa', pairLevel: 0 } }); return; }
+    navigate(`/${tabSearch(tab)}`, { state: { activeTab: tab } });
+  }, [navigate]);
+  // Before StudentHub registers (first paint after leaving a
+  // route page), the URL/history state already names the tab, so
+  // the slider heads straight there instead of via Home.
+  const routeState = location.state && typeof location.state === 'object'
+    ? location.state as Record<string, unknown>
+    : {};
+  const urlTab = pathname === '/' ? tabFromSearch(location.search) ?? routeState.activeTab : null;
+  const navActiveTab: StudentHubTab | null = hubNav?.activeTab
+    ?? (isStudentHubTab(urlTab) ? urlTab : pathname === '/' ? 'Today' : null);
+  const hubHiddenBeforeRegister = hasInvalidTabSearch(location.search)
+    || hasInvalidSettingsSearch(location.search)
+    || settingsFromSearch(location.search).page !== null
+    || routeState.studentHubYouPage === 'teachers'
+    || routeState.studentHubYouPage === 'courses'
+    || routeState.studentHubYouPage === 'settings';
+  const navVisible = pathname === '/gpa' || pathname === '/target-gpa' || pathname === '/attendance'
+    || (pathname === '/' && (hubNav ? hubNav.visible : !hubHiddenBeforeRegister));
 
   useEffect(() => {
     let cancelled = false;
@@ -167,22 +219,21 @@ export default function App() {
     navigate('/auth', { replace: true });
   };
 
+  let content: ReactNode;
   if (gateError) {
-    return (
+    content = (
       <ErrorPage
         kind={gateError}
         onBack={gateError === 'offline' ? () => setGateError(null) : undefined}
         backLabel={gateError === 'offline' ? 'Continue offline' : undefined}
       />
     );
-  }
-
-  if (authLoading) {
+  } else if (authLoading) {
     // Cold direct load of GPA/Attendance: same shell (header +
     // navbar) and skeleton cards as the tabs, not a blank spinner.
-    if (pathname === '/gpa') return <GpaPage topLevel><Skeleton rows={4} card /></GpaPage>;
-    if (pathname === '/attendance') return <GpaPage title="Attendance" backTab="Today"><Skeleton rows={4} card /></GpaPage>;
-    return (
+    if (pathname === '/gpa') content = <GpaPage topLevel><Skeleton rows={4} card /></GpaPage>;
+    else if (pathname === '/attendance') content = <GpaPage title="Attendance" backTab="Today"><Skeleton rows={4} card /></GpaPage>;
+    else content = (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div
           className="h-8 w-8 animate-spin rounded-md border-2 border-indigo-600 border-t-transparent"
@@ -190,9 +241,8 @@ export default function App() {
         />
       </div>
     );
-  }
-
-  return (
+  } else {
+  content = (
     <>
     {user && (
       <GuestMergePrompt
@@ -212,6 +262,8 @@ export default function App() {
         onLogout={handleLogout}
         onUserUpdated={handleUserUpdate}
         onProgramSemesterSelect={dataHook.ensureProgramSemester}
+        onNavRegister={registerHubNav}
+        onNavUnregister={unregisterHubNav}
       />} />
       <Route
         path="/gpa"
@@ -258,6 +310,19 @@ export default function App() {
       <Route path="/maintenance" element={<ErrorPage kind="maintenance" />} />
       <Route path="*" element={<ErrorPage kind="404" />} />
     </Routes>
+    </>
+  );
+  }
+
+  // The navbar lives here, outside Routes, so route changes
+  // (tabs <-> GPA/Target/Attendance) never remount it and the
+  // slider animates between slots. Hidden where it always was:
+  // auth, error pages, You subpages, bad links, the error gate.
+  const showNav = !gateError && navVisible && (!authLoading || pathname === '/gpa' || pathname === '/attendance');
+  return (
+    <>
+      {content}
+      {showNav && <BottomNavBar activeTab={navActiveTab} onTabSelect={selectTab} />}
     </>
   );
 }

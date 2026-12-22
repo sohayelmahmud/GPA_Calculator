@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
@@ -9,7 +9,6 @@ import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
 import { applyQueuedOps } from '@shared/offlineQueue';
 import type { AuthUser } from '@shared/types';
 import type { AppData, GradeScaleEntry } from '@shared/types';
-import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { PairToggleMode } from '@shared/secondaryNav';
 import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
 import { prefetchOnIdle } from '@/lib/idlePrefetch';
@@ -112,7 +111,6 @@ import {
 } from '@/types/studentHub';
 
 export type { StudentHubTab } from '@/types/studentHub';
-export { default as StudentHubNavigation } from '@/components/nav/BottomNavBar';
 
 // Avoid duplicating semester prefix when section already starts with it (e.g., "2B" in semester 2)
 function formatProfileLine(program: string, semester: number, section: string | null | undefined): string {
@@ -130,6 +128,8 @@ export default function StudentHub({
   onLogout,
   onUserUpdated,
   onProgramSemesterSelect,
+  onNavRegister,
+  onNavUnregister,
 }: {
   user: AuthUser | null;
   data: AppData;
@@ -138,6 +138,11 @@ export default function StudentHub({
   onLogout: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
+  // The one app-level BottomNavBar lives in App (Jim, 22 Dec
+  // 2026) so its slider animates into/out of the GPA route
+  // pages; StudentHub only reports tab/visibility/handler.
+  onNavRegister?: (activeTab: StudentHubTab, visible: boolean, handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
+  onNavUnregister?: (handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -279,6 +284,16 @@ export default function StudentHub({
       },
     });
   };
+  // Report tab/visibility/handler to App's BottomNavBar before
+  // paint, so the slider targets the right slot in the same
+  // frame the tab changes. App guards the state update, so
+  // registering every render cannot loop.
+  const selectTabRef = useRef(selectTab);
+  selectTabRef.current = selectTab;
+  useLayoutEffect(() => {
+    onNavRegister?.(activeTab, !isYouSubpage && !invalidRoute, selectTab);
+  });
+  useLayoutEffect(() => () => onNavUnregister?.(selectTabRef.current), [onNavUnregister]);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installDismissed, setInstallDismissed] = useState(
     () => getStoredFlag(INSTALL_DISMISSED_KEY),
@@ -1655,12 +1670,6 @@ export default function StudentHub({
       )}
       </Suspense>
       </ErrorBoundary>
-      {!isYouSubpage && (
-        <BottomNavBar
-          activeTab={activeTab}
-          onTabSelect={selectTab}
-        />
-      )}
     </div>
   );
 }
