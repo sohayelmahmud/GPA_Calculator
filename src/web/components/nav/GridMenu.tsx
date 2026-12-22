@@ -221,7 +221,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
                 type="button" className={row}
                 onClick={() => {
                   close();
-                  navigate('/', { state: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true } });
+                  navigate('/?tab=you', { state: { activeTab: 'You', studentHubYouPage: 'settings', seeded: true } });
                 }}
               >
                 <Icon name="settings" className="h-[22px] w-[22px] shrink-0" />

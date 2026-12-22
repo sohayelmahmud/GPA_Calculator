@@ -169,7 +169,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="attendance" /></div>
       <h2 className="font-semibold text-[#172235]">Set your programme first</h2>
       <p className="mt-1 text-sm text-[#667085]">Attendance reads your timetable courses.</p>
-      <Link to="/" state={{ activeTab: 'You' }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open profile</Link>
+      <Link to="/?tab=you" state={{ activeTab: 'You' }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open profile</Link>
     </Card>;
   }
 

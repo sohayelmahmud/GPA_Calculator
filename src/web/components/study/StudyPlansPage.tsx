@@ -41,7 +41,7 @@ export default function StudyPlansPage({ user }: { user: AuthUser | null }) {
     ? location.state as Record<string, unknown> : {};
   const openPlanId = typeof routeState.planDetail === 'string' ? routeState.planDetail : null;
   const openPlanDetail = (id: string, replace = false) => {
-    navigate('/', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
+    navigate('/?tab=plans', { replace, state: { ...routeState, activeTab: 'Plans', seeded: true, planDetail: id } });
   };
   const closePlanDetail = () => navigate(-1);
   const [draft, setPlanDraft] = useState<PlanDraft | null>(null);

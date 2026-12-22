@@ -68,6 +68,27 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
     setOpenPanel('date');
   };
 
+  const cancelTime = () => {
+    if (timeBefore !== null) setDraft({ ...draft, time: timeBefore });
+    setTimeSet(timeSetBefore);
+    setOpenPanel('date');
+  };
+
+  // Escape dismisses the open panel exactly like its backdrop:
+  // tag closes, date/time cancel back to their before-values.
+  useEffect(() => {
+    if (!openPanel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (openPanel === 'tag') setOpenPanel(null);
+      else if (openPanel === 'date') cancelDatePanel();
+      else cancelTime();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const cancelDatePanel = () => {
     if (dateBefore !== null) {
       setDraft({ ...draft, date: dateBefore, time: timeBefore ?? draft.time });
@@ -161,7 +182,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
 
         {openPanel === 'tag' && (
           <>
-            <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
+            <div className="app-popup-backdrop fixed inset-0 z-[65]" onMouseDown={() => setOpenPanel(null)} />
             <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-72 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
               {tagGroups.map((g) => (
                 <div key={g.name} className="mb-2 last:mb-0">
@@ -201,6 +222,9 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="mt-2 flex justify-end">
+                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
               </div>
             </div>
           </>
@@ -317,11 +341,6 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
           } else {
             setTime(h12, Math.round(deg / 6) % 60, ampm);
           }
-        };
-        const cancelTime = () => {
-          if (timeBefore !== null) setDraft({ ...draft, time: timeBefore });
-          setTimeSet(timeSetBefore);
-          setOpenPanel('date');
         };
         return (
           <>

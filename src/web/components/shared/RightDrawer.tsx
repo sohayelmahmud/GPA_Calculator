@@ -12,6 +12,7 @@ export default function RightDrawer({ label, onClose, children }: {
   children: React.ReactNode;
 }) {
   const [shown, setShown] = useState(false);
+  const [settled, setSettled] = useState(false);
   const closing = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -19,17 +20,19 @@ export default function RightDrawer({ label, onClose, children }: {
   const trapPoppedRef = useRef(false);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setShown(true));
+    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setShown(true)); });
+    const settle = window.setTimeout(() => setSettled(true), 360);
     const prev = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
-    return () => { cancelAnimationFrame(raf); document.documentElement.style.overflow = prev; };
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); document.documentElement.style.overflow = prev; };
   }, []);
 
   const requestClose = () => {
     if (closing.current) return;
     closing.current = true;
+    setSettled(false);
     setShown(false);
-    window.setTimeout(() => onCloseRef.current(), 240);
+    window.setTimeout(() => onCloseRef.current(), 300);
   };
 
   useEffect(() => {
@@ -43,8 +46,9 @@ export default function RightDrawer({ label, onClose, children }: {
       trapPoppedRef.current = true;
       if (closing.current) return;
       closing.current = true;
+      setSettled(false);
       setShown(false);
-      window.setTimeout(() => onCloseRef.current(), 240);
+      window.setTimeout(() => onCloseRef.current(), 300);
     };
     window.addEventListener('popstate', onPop);
     return () => {
@@ -57,7 +61,7 @@ export default function RightDrawer({ label, onClose, children }: {
 
   return (
     <div
-      className="app-popup-backdrop fixed inset-0 z-50 flex justify-end"
+      className="app-popup-backdrop fixed inset-0 z-50 flex justify-end overflow-hidden"
       style={{ opacity: shown ? 1 : 0, transition: 'opacity 220ms ease' }}
       onClick={requestClose}
     >
@@ -68,9 +72,9 @@ export default function RightDrawer({ label, onClose, children }: {
         className="task-popup right-drawer h-full w-[84vw] max-w-[340px] overflow-y-auto rounded-l-[18px] px-4 pt-4 shadow-xl"
         style={{
           paddingBottom: 'max(1rem, env(safe-area-inset-bottom))',
-          transform: shown ? 'translateX(0)' : 'translateX(100%)',
+          transform: settled ? 'none' : shown ? 'translateX(0)' : 'translateX(100%)',
           transition: 'transform 300ms cubic-bezier(0.2, 0, 0, 1)',
-          willChange: 'transform',
+          willChange: settled ? 'auto' : 'transform',
         }}
         onClick={(event) => event.stopPropagation()}
       >

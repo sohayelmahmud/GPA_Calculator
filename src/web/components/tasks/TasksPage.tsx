@@ -405,6 +405,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editing, setEditing] = useState<StudentHubTask | null>(null);
   const [error, setError] = useState('');
+  const [tagError, setTagError] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -420,7 +421,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
   }, [view, groupTabs.length, reorderTabsMode]);
 
   const closeSettings = () => {
-    setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName('');
+    setSettingsOpen(false); setSettingsPanel(null); setHomePickerOpen(false); setListForm(null); setEditListName(null); setListName(''); setTagError('');
   };
   const reorderManagedLists = (names: string[]) => {
     persistGroups(names, manageReorderTabOrder(displayTabs, names));
@@ -444,7 +445,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
     setFormKey((k) => k + 1);
     setFormOpen(true); setError('');
   };
-  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); };
+  const closeForm = () => { setFormOpen(false); setDraft(null); setEditing(null); setError(''); };
   const startEdit = (task: StudentHubTask) => {
     const due = new Date(task.dueAt);
     setEditing(task);
@@ -462,6 +463,10 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
     let next = has ? draft.tags.filter((t) => t.title.toLowerCase() !== tag.title.toLowerCase()) : [...draft.tags, tag];
     if (tag.group === 'Priority' && !has) next = [...draft.tags.filter((t) => t.group !== 'Priority'), tag];
     setDraft({ ...draft, tags: next });
+  };
+  const updateDraft = (next: Draft) => {
+    setDraft(next);
+    if (error === 'Title and date required.' && next.title.trim() && next.date) setError('');
   };
   const submit = async () => {
     if (!draft) return;
@@ -776,20 +781,23 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
               </div>
             )}
             <button type="button" aria-expanded={settingsPanel === 'tags'}
-              onClick={() => setSettingsPanel(settingsPanel === 'tags' ? null : 'tags')}
+              onClick={() => { setTagError(''); setSettingsPanel(settingsPanel === 'tags' ? null : 'tags'); }}
               className="flex w-full items-center justify-between border-b border-[#e7e8e3] py-3.5 text-left text-sm font-semibold text-[#172235]" style={{ minHeight: 0 }}>
               Manage tags <Icon name="chevron" className={`h-4 w-4 text-[#98a2b3] transition-transform ${settingsPanel === 'tags' ? '-rotate-90' : 'rotate-90'}`} />
             </button>
-            {settingsPanel === 'tags' && canAdd && (
+            {settingsPanel === 'tags' && canAdd && (<>
+              {tagError && (
+                <p role="alert" className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{tagError}</p>
+              )}
               <ManageTagsPanel
                 tags={editableTags}
                 showPriority
                 onCreate={(title, color) => onCreateTag('personal', title, color, null)}
                 onUpdate={(tag) => onUpdateTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
                 onDelete={(tag) => onDeleteTag({ id: tag.id, scope: 'personal', title: tag.title, color: tag.color, baseTitle: tag.baseTitle, target: null })}
-                onError={setError}
+                onError={setTagError}
               />
-            )}
+            </>)}
             <div aria-hidden className="h-5" />
             {([
               ['showOverdue', 'Show overdue'],
@@ -892,7 +900,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
       {!canUse && <Card compact dense className="mt-3"><p className="text-sm text-[#667085]">Sign in to add your study and personal tasks.</p></Card>}
       {draft && formOpen && (
         <BottomSheet key={formKey} label={editing ? 'Edit task' : `Add ${taskGroupName(draft.kind)} task`} onClose={closeForm}>
-          <TaskForm draft={draft} setDraft={setDraft} editing={editing} courses={courses}
+          <TaskForm draft={draft} setDraft={updateDraft} editing={editing} courses={courses}
             tagGroups={tagGroups} toggleTag={toggleTag} saving={saving} error={error}
             onSubmit={() => void submit()}
             onDelete={() => { if (editing) void deleteWithConfirm(editing).then((done) => { if (done) closeForm(); }); }} />

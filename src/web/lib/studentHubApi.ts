@@ -40,13 +40,16 @@ export const ONBOARDING_CHANGE_EVENT = 'studenthub:onboarding-change';
 export function loadLastStudentHubTab(): StudentHubTab | null {
   try {
     const raw = sessionStorage.getItem(LAST_TAB_STORAGE_KEY);
-    return isStudentHubTab(raw) && raw !== 'Gpa' ? raw : null;
+    // You/Gpa are never restored as the last tab: a plain "/"
+    // must land on Home, not leak Profile/Settings.
+    return isStudentHubTab(raw) && raw !== 'Gpa' && raw !== 'You' ? raw : null;
   } catch {
     return null;
   }
 }
 
 export function saveLastStudentHubTab(tab: StudentHubTab): void {
+  if (tab === 'You' || tab === 'Gpa') return; // keep the previous restorable tab
   try {
     sessionStorage.setItem(LAST_TAB_STORAGE_KEY, tab);
   } catch {

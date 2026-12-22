@@ -57,6 +57,10 @@ export interface CrProfileTarget {
 interface PageProps {
   crSections: CrSection[];
   isOwner: boolean;
+  // Courses this user dropped for themselves (exams page only):
+  // the CR list stays whole-section, these just get labelled so
+  // its count does not look like it contradicts Home.
+  droppedCourseCodes?: string[];
   profileTarget: CrProfileTarget;
   onBack: () => void;
   onChanged: () => void;
@@ -1248,6 +1252,14 @@ export function CrExamsPage(props: PageProps) {
   };
 
   const todayDate = pktToday();
+  // Dropped labels only make sense for the user's own section.
+  const profile = props.profileTarget;
+  const isOwnSection = Boolean(target && profile.program && profile.semester
+    && target.program === profile.program && target.semester === profile.semester
+    && target.section === (profile.section ?? String(profile.semester)));
+  const droppedSet = new Set(isOwnSection
+    ? (props.droppedCourseCodes ?? []).map((code) => code.toUpperCase()) : []);
+  const droppedExamCount = exams.filter((exam) => droppedSet.has(exam.courseCode.toUpperCase())).length;
   const examKey = (exam: StudentHubExam) => `${exam.date}T${exam.startTime}`;
   const upcomingExams = exams.filter((exam) => exam.date >= todayDate)
     .sort((a, b) => examKey(a).localeCompare(examKey(b)));
@@ -1262,7 +1274,12 @@ export function CrExamsPage(props: PageProps) {
         </span>
       </div>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs font-semibold text-[#172235]">{exam.courseCode} · {exam.courseTitle}</p>
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-[#172235]">
+          <span className="min-w-0 truncate">{exam.courseCode} · {exam.courseTitle}</span>
+          {droppedSet.has(exam.courseCode.toUpperCase()) && (
+            <span className="shrink-0 rounded-full bg-[#eef0ec] px-1.5 py-0.5 text-[9px] font-bold text-[#667085]">Dropped</span>
+          )}
+        </p>
         <p className="mt-0.5 truncate text-[11px] text-[#667085]">
           {exam.rooms.join(' / ')}{exam.teacher ? ` · ${exam.teacher}` : ''}
         </p>
@@ -1379,6 +1396,14 @@ export function CrExamsPage(props: PageProps) {
           date: pktToday(), start: '08:30', end: '11:30',
           rooms: '', teacher: '',
         })} />
+      )}
+      {!loading && exams.length > 0 && (
+        <p className="mt-3 px-1 text-xs text-[#667085]">
+          {exams.length} {exams.length === 1 ? 'exam' : 'exams'} for the whole section
+          {droppedExamCount > 0
+            ? ` · ${droppedExamCount} for a course you dropped, so Home shows ${exams.length - droppedExamCount}`
+            : ''}
+        </p>
       )}
       <div className="mt-3 space-y-2">
         {loading ? <Skeleton rows={4} /> : exams.length ? (

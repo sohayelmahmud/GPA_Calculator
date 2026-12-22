@@ -10,11 +10,11 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export function WhatsNewView({ onBack }: { onBack: () => void }) {
+export function WhatsNewView({ onBack, backLabel = 'Back to settings' }: { onBack: () => void; backLabel?: string }) {
   return (
     <main className="space-y-3">
       <header className="flex items-center gap-3">
-        <BackButton onClick={onBack} aria-label="Back to settings" />
+        <BackButton onClick={onBack} aria-label={backLabel} />
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">What's new</h1>
           <p className="mt-0.5 text-xs text-[#667085]">Version {APP_VERSION} · {APP_UPDATED}</p>

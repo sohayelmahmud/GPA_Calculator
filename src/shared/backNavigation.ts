@@ -53,7 +53,34 @@ export function historyStateWith(
   return { ...base, ...patch };
 }
 
-// Settings subpages also live in the URL (?settings=aiAccess&token=…),
+// Main tabs live in the URL too (?tab=calendar|tasks|plans|papers|you;
+// bare / is always Home). History state alone made refresh, back and
+// deep links unreliable, and a remembered last tab reopened Profile
+// on a direct / — the URL is the source of truth, state only seeds
+// the back stack shape below it.
+const TAB_SEARCH: Record<string, string> = {
+  Timetable: 'calendar', Tasks: 'tasks', Plans: 'plans', Papers: 'papers', You: 'you',
+};
+const SEARCH_TAB: Record<string, string> = Object.fromEntries(
+  Object.entries(TAB_SEARCH).map(([tab, name]) => [name, tab]),
+);
+
+export function tabSearch(tab: string): string {
+  const name = TAB_SEARCH[tab];
+  return name ? `?tab=${name}` : '';
+}
+
+export function tabFromSearch(search: string): string | null {
+  const name = new URLSearchParams(search).get('tab');
+  return name ? SEARCH_TAB[name] ?? null : null;
+}
+
+export function hasInvalidTabSearch(search: string): boolean {
+  const name = new URLSearchParams(search).get('tab');
+  return name !== null && !(name in SEARCH_TAB);
+}
+
+// Settings subpages also live in the URL (?tab=you&settings=aiAccess&token=…),
 // not only in history state: a refresh (or PWA relaunch) can drop
 // history state and land back on Profile, but the URL survives.
 export const SETTINGS_PAGES = [
@@ -64,18 +91,25 @@ export type SettingsPageName = typeof SETTINGS_PAGES[number];
 
 export function settingsFromSearch(search: string): { page: SettingsPageName | null; token: string | null } {
   const params = new URLSearchParams(search);
-  const page = params.get('settings');
-  return {
-    page: (SETTINGS_PAGES as readonly string[]).includes(page ?? '') ? page as SettingsPageName : null,
-    token: params.get('token'),
-  };
+  const page = (SETTINGS_PAGES as readonly string[]).includes(params.get('settings') ?? '')
+    ? params.get('settings') as SettingsPageName : null;
+  // The token id belongs to the MCP page only: a bogus or non-MCP
+  // settings link must not carry it into another page.
+  return { page, token: page === 'aiAccess' ? params.get('token') : null };
 }
 
 export function settingsSearch(page: SettingsPageName, token?: string | null): string {
-  if (page === 'menu') return '';
-  const params = new URLSearchParams({ settings: page });
-  if (token) params.set('token', token);
+  if (page === 'menu') return tabSearch('You');
+  const params = new URLSearchParams({ tab: 'you', settings: page });
+  if (token && page === 'aiAccess') params.set('token', token);
   return `?${params.toString()}`;
+}
+
+// A settings value we do not know is a bad link (404), not Profile:
+// silently opening Profile hid the broken URL.
+export function hasInvalidSettingsSearch(search: string): boolean {
+  const page = new URLSearchParams(search).get('settings');
+  return page !== null && !(SETTINGS_PAGES as readonly string[]).includes(page);
 }
 
 // Bottom-sheet forms push one trap entry above their page: phone

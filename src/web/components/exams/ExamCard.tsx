@@ -19,7 +19,8 @@ function examDaysLabel(iso: string): string {
 export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exams: StudentHubExam[]; nextExamPapers?: { courseCode: string; days: number; papers: number } | null; onOpenPapers?: () => void }) {
   const [showAllExams, setShowAllExams] = useState(false);
   const todayIso = pktToday();
-  const nextExam = exams.find((exam) => exam.date >= todayIso);
+  const upcoming = exams.filter((exam) => exam.date >= todayIso);
+  const nextExam = upcoming[0];
   if (!nextExam) return null;
   return (
     <Card compact dense className="exam-surface mt-2 border">
@@ -28,18 +29,18 @@ export default function ExamCard({ exams, nextExamPapers, onOpenPapers }: { exam
         <Icon name="calendar" className="h-4 w-4" />
         Next exam · {examDaysLabel(nextExam.date)}
       </h2>
-      {exams.length > 1 && (
+      {upcoming.length > 1 && (
         <button
           type="button"
           onClick={() => setShowAllExams((prev) => !prev)}
           className="inline-flex items-center gap-1 rounded-full px-2 text-xs font-semibold text-[#16336d]"
         >
-          {showAllExams ? 'Hide' : `All ${exams.length} exams`}
+          {showAllExams ? 'Hide' : `All ${upcoming.length} exams`}
         </button>
       )}
     </div>
     <div className="mt-2 space-y-2">
-      {(showAllExams ? exams : [nextExam]).map((exam) => {
+      {(showAllExams ? upcoming : [nextExam]).map((exam) => {
         const past = exam.date < todayIso;
         return (
           <div key={exam.courseCode} className={`flex items-stretch gap-2 exam-divider border-t pt-2 first:border-0 first:pt-0 ${past ? 'opacity-50' : ''}`}>

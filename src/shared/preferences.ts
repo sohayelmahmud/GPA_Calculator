@@ -345,6 +345,22 @@ export function validatePreferences(value: unknown): UserPreferences | null {
   return prefs;
 }
 
+/**
+ * Stored nested settings, per-key: one bad sub-key (e.g. an old
+ * swipeLeft value) drops only itself, not the valid settings
+ * beside it. Write validation stays strict (validate* above).
+ */
+function parseStoredNested<T>(value: unknown, validate: (v: unknown) => T | null): T | null {
+  const whole = validate(value);
+  if (whole) return whole;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const kept: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (validate({ [key]: entry })) kept[key] = entry;
+  }
+  return Object.keys(kept).length ? validate(kept) : null;
+}
+
 /** Parse stored prefs_json tolerantly: bad JSON / bad keys -> {}. */
 export function parseStoredPreferences(raw: unknown): UserPreferences {
   let value: unknown = raw;
@@ -368,13 +384,13 @@ export function parseStoredPreferences(raw: unknown): UserPreferences {
   if (taskListOrder) prefs.taskListOrder = taskListOrder;
   const taskOrder = validateTaskOrder(input.taskOrder);
   if (taskOrder) prefs.taskOrder = taskOrder;
-  const taskSettings = validateTaskSettings(input.taskSettings);
+  const taskSettings = parseStoredNested(input.taskSettings, validateTaskSettings);
   if (taskSettings) prefs.taskSettings = taskSettings;
-  const planSettings = validatePlanSettings(input.planSettings);
+  const planSettings = parseStoredNested(input.planSettings, validatePlanSettings);
   if (planSettings) prefs.planSettings = planSettings;
-  const targetGpa = validateTargetGpa(input.targetGpa);
+  const targetGpa = parseStoredNested(input.targetGpa, validateTargetGpa);
   if (targetGpa) prefs.targetGpa = targetGpa;
-  const attendance = validateAttendance(input.attendance);
+  const attendance = parseStoredNested(input.attendance, validateAttendance);
   if (attendance) prefs.attendance = attendance;
   const gridFavourites = validateGridFavourites(input.gridFavourites);
   if (gridFavourites) prefs.gridFavourites = gridFavourites;

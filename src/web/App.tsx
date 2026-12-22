@@ -218,19 +218,19 @@ export default function App() {
       />
       {/* Plans is a major navbar page now (Jim, 20 Dec 2026);
           the old route lands on that tab. */}
-      <Route path="/study-plans" element={<Navigate to="/" replace state={{ activeTab: 'Plans' }} />} />
+      <Route path="/study-plans" element={<Navigate to="/?tab=plans" replace state={{ activeTab: 'Plans' }} />} />
       {/* Legacy /profile: account work lives in Settings now. */}
-      <Route path="/profile" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'accountSecurity' }} />} />
+      <Route path="/profile" element={<Navigate to="/?tab=you&settings=accountSecurity" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'accountSecurity' }} />} />
       <Route
         path="/auth"
         element={
           user ? <Navigate to="/" replace /> : <Auth onAuthenticated={handleAuthenticated} />
         }
       />
-      <Route path="/settings" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings' }} />} />
-      <Route path="/contact" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'contact' }} />} />
-      <Route path="/privacy" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'privacy' }} />} />
-      <Route path="/terms" element={<Navigate to="/" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
+      <Route path="/settings" element={<Navigate to="/?tab=you" replace state={{ activeTab: 'You', studentHubYouPage: 'settings' }} />} />
+      <Route path="/contact" element={<Navigate to="/?tab=you&settings=contact" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'contact' }} />} />
+      <Route path="/privacy" element={<Navigate to="/?tab=you&settings=privacy" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'privacy' }} />} />
+      <Route path="/terms" element={<Navigate to="/?tab=you&settings=terms" replace state={{ activeTab: 'You', studentHubYouPage: 'settings', studentHubSettingsPage: 'terms' }} />} />
       <Route path="/403" element={<ErrorPage kind="403" />} />
       <Route path="/500" element={<ErrorPage kind="500" />} />
       <Route path="/offline" element={<ErrorPage kind="offline" />} />

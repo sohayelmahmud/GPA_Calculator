@@ -158,7 +158,12 @@ function ScopePicker({ value, onChange, showCr }: { value: McpScope[]; onChange:
   );
 }
 
-export default function AiAccessView({ onBack }: { onBack: () => void }) {
+export default function AiAccessView({ onBack, showCr: showCrProp }: {
+  onBack: () => void;
+  // Parent already knows CR/owner state; when passed, this page
+  // does not refetch /cr/status just to show CR scope rows.
+  showCr?: boolean;
+}) {
   const [tokens, setTokens] = useState<Token[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -178,9 +183,13 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showCr, setShowCr] = useState(false);
+  const [showCrFetched, setShowCrFetched] = useState(false);
+  const showCr = showCrProp ?? showCrFetched;
 
-  const load = useCallback(async () => {
+  const loadStartedRef = useRef(false);
+  const load = useCallback(async (force = false) => {
+    if (!force && loadStartedRef.current) return;
+    loadStartedRef.current = true;
     try {
       const res = await fetch('/api/user/mcp-tokens', { credentials: 'include' });
       if (!res.ok) throw new Error('load failed');
@@ -196,10 +205,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (showCrProp !== undefined) return;
     void fetchCrStatus()
-      .then((st) => setShowCr(st.isOwner || st.crSections.length > 0))
-      .catch(() => setShowCr(false));
-  }, []);
+      .then((st) => setShowCrFetched(st.isOwner || st.crSections.length > 0))
+      .catch(() => setShowCrFetched(false));
+  }, [showCrProp]);
 
   const selected = tokens.find((t) => t.id === selectedId) ?? null;
 
@@ -274,7 +284,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       setCreating(false);
       setName('');
       setError('');
-      await load();
+      await load(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not create the token.');
     } finally {
@@ -292,7 +302,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       });
       if (!res.ok) throw new Error('save failed');
       setEditing(false);
-      await load();
+      await load(true);
     } catch {
       setError('Could not save permissions. Try again.');
     } finally {
@@ -320,7 +330,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
       // Success only now: refresh the list and go back. On any
       // failure the token stays listed as active with a retryable
       // error — never a false "revoked".
-      await load();
+      await load(true);
       window.history.back();
     } catch (e) {
       setError(e instanceof Error && e.message && !/fetch|network/i.test(e.message)
@@ -331,6 +341,27 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const copyTimerRef = useRef<number | undefined>(undefined);
+  const copySetterRef = useRef<((v: boolean) => void) | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
+  const flashCopied = (set: (v: boolean) => void) => {
+    // Re-tap resets the revert timer; switching labels clears the
+    // previous one instead of leaving its "Copied" up forever.
+    if (copySetterRef.current && copySetterRef.current !== set) copySetterRef.current(false);
+    copySetterRef.current = set;
+    window.clearTimeout(copyTimerRef.current);
+    set(true);
+    copyTimerRef.current = window.setTimeout(() => set(false), 2000);
+  };
+  const copyText = async (text: string, set: (v: boolean) => void) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      flashCopied(set);
+    } catch {
+      set(false);
+      setError('Could not copy. Long-press the text to copy it manually.');
+    }
+  };
   const mcpUrl = `${window.location.origin}/mcp`;
   const active = tokens.filter((t) => !isDead(t));
   const history = tokens.filter(isDead);
@@ -512,14 +543,11 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
             title="Tap to copy"
             className="font-mono text-[13px] font-semibold text-[#16336d] underline decoration-dotted underline-offset-2"
             style={{ minHeight: 0, minWidth: 0 }}
-            onClick={async () => {
-              await navigator.clipboard.writeText(mcpUrl).catch(() => undefined);
-              setLinkCopied(true);
-              window.setTimeout(() => setLinkCopied(false), 2000);
-            }}
+            onClick={() => void copyText(mcpUrl, setLinkCopied)}
           >
-            {linkCopied ? 'Copied' : mcpUrl}
-          </button>{' '}
+            {mcpUrl}
+          </button>
+          {linkCopied && <span aria-live="polite" className="font-semibold text-emerald-700"> Copied ✓</span>}{' '}
           with the token — never your password. Change permissions or revoke any time; the same
           token keeps working with its new permissions.
         </p>
@@ -538,10 +566,7 @@ export default function AiAccessView({ onBack }: { onBack: () => void }) {
             <button
               type="button"
               className="rounded-[10px] bg-[#16336d] px-4 py-2 text-sm font-semibold text-white"
-              onClick={async () => {
-                await navigator.clipboard.writeText(freshToken).catch(() => undefined);
-                setCopied(true);
-              }}
+              onClick={() => void copyText(freshToken, setCopied)}
             >
               {copied ? 'Copied' : 'Copy token'}
             </button>

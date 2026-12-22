@@ -32,8 +32,16 @@ export default function PaperViewer({
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retryCount, setRetryCount] = useState(0);
   const [zoom, setZoom] = useState(1); // 1 = 100%
-  const zoomOut = () => setZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)));
+  const zoomOut = () => setZoom((z) => {
+    const next = Math.max(0.75, +(z - 0.25).toFixed(2));
+    if (next <= 1 && scrollRef.current) scrollRef.current.scrollLeft = 0;
+    return next;
+  });
   const zoomIn = () => setZoom((z) => Math.min(2.5, +(z + 0.25).toFixed(2)));
+  const resetZoom = () => {
+    setZoom(1);
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -198,7 +206,7 @@ export default function PaperViewer({
         </a>
       </header>
 
-      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto px-2 py-2 pb-20">
+      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-auto py-2 pb-20">
         {status === 'ready' && (
           <div className="pointer-events-none fixed top-[calc(env(safe-area-inset-top)+64px)] right-4 z-20 flex justify-end">
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-[#e4e6e1] bg-white/90 px-1 py-0.5 shadow-[0_4px_16px_rgba(15,23,42,0.12)] backdrop-blur-md">
@@ -213,7 +221,7 @@ export default function PaperViewer({
               </button>
               <button
                 type="button"
-                onClick={() => setZoom(1)}
+                onClick={resetZoom}
                 title="Reset zoom"
                 className="!h-9 !min-h-0 min-w-[44px] rounded-full !px-1.5 !py-0 text-center text-[11px] font-semibold tabular-nums text-[#172235]"
               >
@@ -237,8 +245,14 @@ export default function PaperViewer({
         <div
           ref={containerRef}
           style={{
+            // No minWidth: it silently cancelled zoom below 100%.
+            // Auto margins centre a narrower page and compute to 0
+            // when zoomed wider than the viewport, so the whole
+            // page stays reachable by horizontal scrolling.
             width: `${zoom * 100}%`,
-            minWidth: '100%',
+            marginInline: 'auto',
+            paddingInline: 8,
+            boxSizing: 'border-box',
           }}
           className="origin-top-left transition-[width] duration-150"
         />

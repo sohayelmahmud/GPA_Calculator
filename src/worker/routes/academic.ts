@@ -7,6 +7,7 @@ import { validateCourseCredits, validateSchemePart } from '../../shared/schemeVa
 import type { AppContext } from '../types.ts';
 import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { parseStoredPreferences, validatePreferences, type UserPreferences } from '../../shared/preferences.ts';
+import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 
 export const academicRoutes = new Hono<AppContext>();
 
@@ -328,7 +329,23 @@ academicRoutes.post('/api/semesters/ensure-program', async (c) => {
         typeof course.code === 'string' &&
         typeof course.name === 'string' &&
         Number.isFinite(Number(course.credits)),
-    );
+    ).map((course) => {
+        // Template junk (name = code, 0 credits) must not become a
+        // real GPA course row; repair from the catalogue first.
+        const repaired = repairCatalogueCourse({
+            code: String(course.code), name: String(course.name), credits: Number(course.credits),
+        });
+        if (repaired.name === course.name && repaired.credits === Number(course.credits)) return course;
+        const catalogue = CUI_BCS_COURSES.find((c) => c.code === repaired.code.trim().toUpperCase());
+        const splitIsZero = Number(course.theory_credits ?? course.theoryCredits ?? 0)
+            + Number(course.lab_credits ?? course.labCredits ?? 0) === 0;
+        return {
+            ...course, name: repaired.name, credits: repaired.credits,
+            ...(catalogue && splitIsZero
+                ? { has_lab: catalogue.hasLab, theory_credits: catalogue.theoryCredits, lab_credits: catalogue.labCredits }
+                : {}),
+        };
+    });
 
     const existingSemesters = await c.env.gpa_db.prepare(
         'SELECT id, name FROM semesters WHERE user_id = ? ORDER BY sort_order',

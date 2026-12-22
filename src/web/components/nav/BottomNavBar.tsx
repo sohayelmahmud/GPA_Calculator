@@ -60,6 +60,13 @@ export default function BottomNavBar({
   const lastSliderIndex = useRef(selectedIndex < 0 ? 0 : selectedIndex);
   if (selectedIndex >= 0) lastSliderIndex.current = selectedIndex;
   const sliderIndex = lastSliderIndex.current;
+  // No slide on first paint: a deep link / refresh onto Tasks must
+  // start highlighted on Tasks, not slide in from Calendar/Home.
+  const [sliderReady, setSliderReady] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setSliderReady(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
 
   // Pair pages hold two fixed history levels (Jim, 20 Dec
   // 2026): GPA base, Target above it; Tasks base, Plans above
@@ -139,6 +146,7 @@ export default function BottomNavBar({
               width: 'calc((100% - 12px) / 5)',
               transform: `translateX(${sliderIndex * 100}%)`,
               opacity: selectedIndex >= 0 ? 1 : 0,
+              transition: sliderReady ? undefined : 'none',
             }}
           />
           {order.map((tab) => {

@@ -277,7 +277,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
           : required.status === 'secured'
             ? <p className="mt-1 text-center text-xs text-[#344054]">Already above target — this target is secured.</p>
             : required.firstSemester
-              ? <p className="mt-1 text-center text-xs text-[#344054]">First semester — required SGPA equals your target.</p>
+              ? <p className="mt-1 text-center text-xs text-[#344054]">No earlier semester recorded — required SGPA equals your target.</p>
               : null)}
         {projection && projection.projectedSgpa !== null && <>
           <hr className="my-2.5 border-[#e4e6e1]" />

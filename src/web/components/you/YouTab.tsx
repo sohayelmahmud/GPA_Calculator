@@ -167,7 +167,7 @@ export default function YouTab({
   const closeCrPage = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     if (idx > 0) navigate(-1);
-    else navigate('/', { replace: true, state: { activeTab: 'You' } });
+    else navigate('/?tab=you', { replace: true, state: { activeTab: 'You' } });
   };
   const requestedSettingsPage = routeState.studentHubSettingsPage;
   const initialSettingsPage: SettingsPage = urlSettingsPage
@@ -254,6 +254,7 @@ export default function YouTab({
         initialPage={initialSettingsPage}
         onLogout={onLogout}
         onBack={closeCrPage}
+        showCr={isOwner || crSections.length > 0}
       />
     );
   }
@@ -290,6 +291,7 @@ export default function YouTab({
       <CrExamsPage
         crSections={crSections}
         isOwner={isOwner}
+        droppedCourseCodes={removedCourses.map((course) => course.code)}
         profileTarget={profileTarget}
         onBack={closeCrPage}
         onChanged={() => onCrExamsChanged?.()}

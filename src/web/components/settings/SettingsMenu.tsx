@@ -62,6 +62,7 @@ type Props = {
   initialPage: SettingsPage;
   onLogout: () => void;
   onBack: () => void;
+  showCr?: boolean;
 };
 
 export default function SettingsMenu({
@@ -73,6 +74,7 @@ export default function SettingsMenu({
   initialPage,
   onLogout,
   onBack,
+  showCr,
 }: Props) {
   const [page, setPage] = useState<SettingsPage>(() => settingsFromSearch(window.location.search).page ?? initialPage);
   const [theme, setTheme] = useState<AppTheme>(loadTheme);
@@ -88,6 +90,9 @@ export default function SettingsMenu({
   const [logoutWarning, setLogoutWarning] = useState('');
   const navigate = useNavigate();
   const pushedPagesRef = useRef(0);
+  // What's new can be opened from About or the settings menu; its
+  // back button goes to whichever opened it, so the label follows.
+  const [whatsNewFrom, setWhatsNewFrom] = useState<SettingsPage | null>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
 
@@ -96,7 +101,8 @@ export default function SettingsMenu({
   // Keep the router state in the entry, or the pop reads as Home.
   const openPage = (nextPage: SettingsPage) => {
     setConfirmingLogout(false);
-    window.history.pushState(historyStateWith(window.history.state, { settingsPage: nextPage }), '', settingsSearch(nextPage) || window.location.pathname);
+    if (nextPage === 'whatsNew') setWhatsNewFrom(pageRef.current);
+    window.history.pushState(historyStateWith(window.history.state, { settingsPage: nextPage, settingsFrom: pageRef.current }), '', settingsSearch(nextPage) || window.location.pathname);
     pushedPagesRef.current += 1;
     setPage(nextPage);
   };
@@ -104,12 +110,16 @@ export default function SettingsMenu({
     if (pushedPagesRef.current > 0) {
       window.history.back();
     } else {
+      // Deep-linked subpage: back to the menu, and the URL must say
+      // so too or a refresh reopens the subpage.
+      window.history.replaceState(historyStateWith(window.history.state, { settingsPage: 'menu' }), '', settingsSearch('menu'));
       setPage('menu');
     }
   };
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
-      const state = event.state as { settingsPage?: SettingsPage } | null;
+      const state = event.state as { settingsPage?: SettingsPage; settingsFrom?: SettingsPage } | null;
+      if (state?.settingsPage === 'whatsNew') setWhatsNewFrom(state.settingsFrom ?? null);
       // A pop landing back on the same settings page is an inner
       // subview closing (MCP token detail -> token list), not a
       // settings page closing: the pushed page is still on the stack.
@@ -196,7 +206,7 @@ export default function SettingsMenu({
     );
   }
   if (page === 'aiAccess' && user) {
-    return <AiAccessView onBack={goBackToMenu} />;
+    return <AiAccessView onBack={goBackToMenu} showCr={showCr} />;
   }
   if (page === 'contact') {
     return <ContactView user={user} onBack={goBackToMenu} />;
@@ -216,7 +226,7 @@ export default function SettingsMenu({
     );
   }
   if (page === 'whatsNew') {
-    return <WhatsNewView onBack={goBackToMenu} />;
+    return <WhatsNewView onBack={goBackToMenu} backLabel={whatsNewFrom === 'about' ? 'Back to About' : 'Back to settings'} />;
   }
   if (page === 'privacy') {
     return (

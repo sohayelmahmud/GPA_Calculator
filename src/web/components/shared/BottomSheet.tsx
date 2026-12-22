@@ -30,8 +30,8 @@ export default function BottomSheet({ label, onClose, children }: {
 
   // Slide up on mount; lock page scroll behind the sheet.
   useEffect(() => {
-    const raf = requestAnimationFrame(() => setShown(true));
-    const settle = window.setTimeout(() => setSettled(true), 340);
+    let raf = requestAnimationFrame(() => { raf = requestAnimationFrame(() => setShown(true)); });
+    const settle = window.setTimeout(() => setSettled(true), 400);
     const prev = document.documentElement.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     return () => { cancelAnimationFrame(raf); window.clearTimeout(settle); document.documentElement.style.overflow = prev; };
@@ -80,7 +80,7 @@ export default function BottomSheet({ label, onClose, children }: {
     closing.current = true;
     setSettled(false);
     setShown(false);
-    window.setTimeout(() => onCloseRef.current(), 260);
+    window.setTimeout(() => onCloseRef.current(), 320);
   };
 
   // Trap entry: push above the page (keeping router usr/idx/key,
@@ -101,7 +101,7 @@ export default function BottomSheet({ label, onClose, children }: {
       closing.current = true;
       setSettled(false);
       setShown(false);
-      window.setTimeout(() => onCloseRef.current(), 260);
+      window.setTimeout(() => onCloseRef.current(), 320);
     };
     window.addEventListener('popstate', onPop);
     return () => {
@@ -114,7 +114,7 @@ export default function BottomSheet({ label, onClose, children }: {
 
   return (
     <div
-      className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center"
+      className="app-popup-backdrop fixed inset-0 z-50 flex items-end justify-center overflow-hidden"
       style={{
         paddingBottom: keyboardInset,
         opacity: shown ? 1 : 0,

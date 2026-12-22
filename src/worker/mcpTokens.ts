@@ -10,34 +10,42 @@ let ensured = false;
 export async function ensureMcpTables(db: D1Database): Promise<void> {
     if (ensured) return;
     try {
-        await db.prepare(
-            `CREATE TABLE IF NOT EXISTS mcp_tokens (
-                id TEXT PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                name TEXT NOT NULL,
-                token_hash TEXT NOT NULL UNIQUE,
-                token_hint TEXT NOT NULL,
-                scopes_json TEXT NOT NULL DEFAULT '[]',
-                expires_at INTEGER,
-                last_used_at INTEGER,
-                revoked_at INTEGER,
-                created_at INTEGER NOT NULL
-            )`,
-        ).run();
-        await db.prepare(
-            `CREATE TABLE IF NOT EXISTS mcp_activity (
-                id TEXT PRIMARY KEY,
-                token_id TEXT NOT NULL,
-                user_id TEXT NOT NULL,
-                tool TEXT NOT NULL,
-                ok INTEGER NOT NULL,
-                detail TEXT,
-                created_at INTEGER NOT NULL
-            )`,
-        ).run();
-        await db.prepare(
-            'CREATE INDEX IF NOT EXISTS idx_mcp_activity_token ON mcp_activity(token_id, created_at DESC)',
-        ).run();
+        // One batch: three sequential DDL round trips on a cold
+        // isolate made the token list crawl. The user index keeps
+        // the list query off a full scan as tokens accumulate.
+        await db.batch([
+            db.prepare(
+                `CREATE TABLE IF NOT EXISTS mcp_tokens (
+                    id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    token_hash TEXT NOT NULL UNIQUE,
+                    token_hint TEXT NOT NULL,
+                    scopes_json TEXT NOT NULL DEFAULT '[]',
+                    expires_at INTEGER,
+                    last_used_at INTEGER,
+                    revoked_at INTEGER,
+                    created_at INTEGER NOT NULL
+                )`,
+            ),
+            db.prepare(
+                `CREATE TABLE IF NOT EXISTS mcp_activity (
+                    id TEXT PRIMARY KEY,
+                    token_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    ok INTEGER NOT NULL,
+                    detail TEXT,
+                    created_at INTEGER NOT NULL
+                )`,
+            ),
+            db.prepare(
+                'CREATE INDEX IF NOT EXISTS idx_mcp_activity_token ON mcp_activity(token_id, created_at DESC)',
+            ),
+            db.prepare(
+                'CREATE INDEX IF NOT EXISTS idx_mcp_tokens_user ON mcp_tokens(user_id, created_at DESC)',
+            ),
+        ]);
         ensured = true;
     } catch (error) {
         console.error('mcp ensure failed', error);

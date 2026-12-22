@@ -149,3 +149,21 @@ export const CUI_BCS_COURSES: PresetCourse[] = [
     { code: 'HUM209', name: 'Fundamentals of Political Science', credits: 2, hasLab: false, theoryCredits: 2, labCredits: 0, aliases: ['pol sci'] },
     { code: 'HUM222', name: 'Fundamentals of International Relations', credits: 2, hasLab: false, theoryCredits: 2, labCredits: 0, aliases: ['ir'] },
 ];
+// Template/preset rows sometimes carry junk for a real course
+// (name = the code itself, 0 credits — e.g. a deficiency course
+// added to a semester template without its catalogue entry).
+// Repair only those two fields from the catalogue; a real name or
+// a deliberate credit value (including a catalogue 0-credit course)
+// is never overwritten.
+export function repairCatalogueCourse<T extends { code: string; name: string; credits: number }>(course: T): T {
+    const catalogue = CUI_BCS_COURSES.find(
+        (entry) => entry.code.toUpperCase() === course.code.trim().toUpperCase(),
+    );
+    if (!catalogue) return course;
+    const name = course.name.trim().toUpperCase() === course.code.trim().toUpperCase()
+        ? catalogue.name : course.name;
+    const credits = !(course.credits > 0) && catalogue.credits > 0
+        ? catalogue.credits : course.credits;
+    return name === course.name && credits === course.credits
+        ? course : { ...course, name, credits };
+}

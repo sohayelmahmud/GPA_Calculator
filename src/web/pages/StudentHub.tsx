@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabHistoryMode } from '@shared/backNavigation';
+import { hasInvalidSettingsSearch, hasInvalidTabSearch, homeTapDelta, settingsFromSearch, tabForHistoryEntry, tabFromSearch, tabHistoryMode, tabSearch } from '@shared/backNavigation';
+import ErrorPage from '@/pages/ErrorPage';
 import { weekdayOfDate } from '@shared/makeup';
 import { diffDays, pktToday } from '@shared/studyPlan';
 import { applyClassExceptions, isHeroEligible } from '@shared/classExceptions';
@@ -53,7 +54,6 @@ import {
   loadDroppedCourseCodes,
   loadAcademicProfile,
   loadStudentHubSchedule,
-  loadLastStudentHubTab,
   migrateLegacyDroppedCourseCodes,
   resetRoutineOverrides,
   saveDroppedCourseCodes,
@@ -130,6 +130,9 @@ export default function StudentHub({
     ? location.state as Record<string, unknown>
     : {};
   const requestedTab = routeState.activeTab;
+  // URL wins over history state; bare / is Home, never the last tab.
+  const urlTab = tabFromSearch(location.search);
+  const invalidRoute = hasInvalidSettingsSearch(location.search) || hasInvalidTabSearch(location.search);
   const requestedYouSubpage = routeState.studentHubYouPage;
   const isYouSubpage =
     requestedYouSubpage === 'teachers'
@@ -137,7 +140,7 @@ export default function StudentHub({
     || requestedYouSubpage === 'settings'
     || settingsFromSearch(location.search).page !== null;
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
-    () => isYouSubpage ? 'You' : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today',
+    () => isYouSubpage ? 'You' : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today',
   );
   useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
   // GPA is the pinned last navbar slot but a route page: a stale
@@ -157,13 +160,13 @@ export default function StudentHub({
   const bottomIdxRef = useRef<number | null>(null);
   const pendingTabRef = useRef<StudentHubTab | null>(null);
   useEffect(() => {
-    if (seededRef.current) return;
+    if (seededRef.current || invalidRoute) return;
     seededRef.current = true;
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
     const initialTab = hasSubpage
       ? 'You'
-      : isStudentHubTab(requestedTab) ? requestedTab : loadLastStudentHubTab() ?? 'Today';
+      : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today';
     if (routeState.seeded) {
       // Reload mid-stack: the stack is already shaped
       // [Today, navbar?, subpage?], so the bottom is below us.
@@ -181,10 +184,10 @@ export default function StudentHub({
     bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
     if (initialTab !== 'Today') {
-      navigate('/', { state: { activeTab: initialTab, seeded: true } });
+      navigate(`/${tabSearch(initialTab)}`, { state: { activeTab: initialTab, seeded: true } });
     }
     if (hasSubpage) {
-      navigate('/', { state: { ...routeState, activeTab: initialTab, seeded: true } });
+      navigate(`${location.pathname}${location.search}`, { state: { ...routeState, activeTab: initialTab, seeded: true } });
     }
     // Runs once on mount to shape the initial history stack.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,11 +199,13 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate('/', { state: { activeTab: pendingTab, seeded: true } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true } });
       setActiveTab(pendingTab);
       return;
     }
-    const entryTab = tabForHistoryEntry(requestedTab);
+    const entryTab = settingsFromSearch(location.search).page !== null
+      ? 'You'
+      : tabFromSearch(location.search) ?? tabForHistoryEntry(requestedTab);
     if (isStudentHubTab(entryTab) && entryTab !== activeTab) {
       setActiveTab(entryTab);
     }
@@ -248,7 +253,7 @@ export default function StudentHub({
         return;
       }
     }
-    navigate('/', {
+    navigate(`/${tabSearch(tab)}`, {
       replace: mode === 'replace',
       state: {
         activeTab: tab,
@@ -1370,6 +1375,7 @@ export default function StudentHub({
       setIsOwner(status.isOwner);
     }
   };
+  if (invalidRoute) return <ErrorPage kind="404" />;
   return (
     <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}

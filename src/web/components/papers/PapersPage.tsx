@@ -9,6 +9,7 @@ import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBo
 import { ownerScopedKey } from '@shared/accountScope';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
+import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 
 const RECENT_KEY = 'studenthub_recent_papers_v1';
 
@@ -51,6 +52,17 @@ function termRank(term: string): number {
 function normalizeType(type: string): string {
   if (type === 'Terminal') return 'Final';
   return type;
+}
+
+// Every type actually present (Assignment etc. too), known types
+// first in TYPE_ORDER, extras after — so segment/card counts sum
+// to the paper total instead of silently dropping extra types.
+function presentTypes(papers: StudentHubPaper[]): string[] {
+  const present = new Set(papers.map((p) => normalizeType(p.type)));
+  return [
+    ...TYPE_ORDER.filter((type) => present.has(type)),
+    ...[...present].filter((type) => !(TYPE_ORDER as readonly string[]).includes(type)).sort(),
+  ];
 }
 
 const TYPE_BADGE: Record<string, string> = {
@@ -215,9 +227,10 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
   onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void; pageCounts: Record<number, number>;
 }) {
-  const available = TYPE_ORDER.filter((type) => papers.some((p) => normalizeType(p.type) === type));
+  const available = presentTypes(papers);
   const [active, setActive] = useState<string>(available[0] ?? 'Final');
-  const list = papers.filter((p) => normalizeType(p.type) === active).sort((a, b) => termRank(b.term) - termRank(a.term));
+  const activeType = available.includes(active) ? active : available[0];
+  const list = papers.filter((p) => normalizeType(p.type) === activeType).sort((a, b) => termRank(b.term) - termRank(a.term));
   return (
     <div className="py-1.5">
       {available.length > 1 && (<div className="mb-2 flex gap-1 rounded-full bg-[#eef0ec] p-1">
@@ -225,7 +238,7 @@ function SegmentedPapers({ papers, onOpen, bookmarks, onBookmark, pageCounts }: 
           const n = papers.filter((p) => normalizeType(p.type) === type).length;
           return (
             <button key={type} type="button" onClick={() => setActive(type)}
-              className={`flex-1 rounded-full py-1.5 text-xs font-semibold ${active === type ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`}
+              className={`min-w-0 flex-auto truncate whitespace-nowrap rounded-full px-2 py-1.5 text-xs font-semibold ${activeType === type ? 'bg-white text-[#172235] shadow-sm' : 'text-[#667085]'}`}
               style={{ minHeight: 0 }}>
               {type} {n}
             </button>
@@ -249,6 +262,7 @@ function CourseCard({
   pageCounts,
   isAdmin,
   onUploadClick,
+  knownCount,
 }: {
   code: string;
   name?: string;
@@ -257,10 +271,12 @@ function CourseCard({
   onToggle: () => void;
   onOpen: (p: StudentHubPaper, set: StudentHubPaper[]) => void;
   bookmarks: number[]; onBookmark?: (p: StudentHubPaper) => void;
-  pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void;
+  pageCounts: Record<number, number>; isAdmin?: boolean; onUploadClick?: () => void; knownCount?: number;
 }) {
-  const count = papers?.length;
-  const typeCounts = TYPE_ORDER.map((type) => ({ type, n: papers?.filter((p) => normalizeType(p.type) === type).length ?? 0 })).filter((x) => x.n > 0);
+  // Other-course cards know their count from the catalogue response
+  // before their papers are fetched; show it instead of no count.
+  const count = papers?.length ?? knownCount;
+  const typeCounts = presentTypes(papers ?? []).map((type) => ({ type, n: papers?.filter((p) => normalizeType(p.type) === type).length ?? 0 })).filter((x) => x.n > 0);
   return (
     <Card flush className="overflow-hidden">
       <button
@@ -278,7 +294,7 @@ function CourseCard({
             {name ? <span className={`font-normal ${expanded ? 'text-white/85' : 'text-[#667085]'}`}> · {name}</span> : null}
           </span>
           <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
-            {count === undefined || count === null ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
+            {count === undefined ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
           </span>
         </span>
         <Icon name="chevron" className={`h-4 w-4 shrink-0 transition ${expanded ? 'rotate-90 text-white' : 'text-[#98a2b3]'}`} />
@@ -337,11 +353,11 @@ export default function PapersPage({
       const form = new FormData();
       for (const file of files) form.append('files', file);
       const res = await fetch('/api/admin/papers/upload', { method: 'POST', body: form });
-      const data = await res.json() as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
-      if (!res.ok) throw new Error(data.error ?? 'Upload failed');
+      const data = await res.json().catch(() => ({})) as { results?: { file: string; ok: boolean; message: string }[]; error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Upload failed (HTTP ${res.status}).`);
       const ok = data.results?.filter((r) => r.ok).length ?? 0;
       const bad = data.results?.filter((r) => !r.ok) ?? [];
-      setUploadMsg(`${ok} uploaded${bad.length ? ` · skipped: ${bad.map((b) => b.file).join(', ')}` : ''}`);
+      setUploadMsg(`${ok} uploaded${bad.length ? ` · skipped: ${bad.map((b) => `${b.file} (${b.message})`).join(', ')}` : ''}`);
       if (ok > 0) onUploaded?.();
     } catch (e) {
       setUploadMsg(e instanceof Error ? e.message : 'Upload failed');
@@ -349,6 +365,19 @@ export default function PapersPage({
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+  // Visible feedback before the native picker opens, so a tap is
+  // never a silent no-op; cancelling the picker says so too.
+  useEffect(() => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    const onCancel = () => setUploadMsg('No file chosen.');
+    input.addEventListener('cancel', onCancel);
+    return () => input.removeEventListener('cancel', onCancel);
+  }, [isAdmin]);
+  const openPicker = () => {
+    setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).');
+    fileInputRef.current?.click();
   };
   const [expanded, setExpanded] = useState<string | null>(null);
   useEffect(() => {
@@ -446,7 +475,7 @@ export default function PapersPage({
       <header className="mb-4 flex items-start justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Past papers</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals · {allCourses.reduce((s, c) => s + c.count, 0)} papers</p>
+          <p className="mt-0.5 text-sm text-[#667085]">Previous quizzes, mids and finals · {papers.length} {papers.length === 1 ? 'paper' : 'papers'} for your courses</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {canBookmark && (
@@ -464,12 +493,13 @@ export default function PapersPage({
           )}
           {isAdmin && (
             <>
-              <input ref={fileInputRef} type="file" accept="application/pdf" multiple className="hidden"
+              <input ref={fileInputRef} id="papers-upload-input" type="file" accept="application/pdf" multiple className="peer sr-only"
                 onChange={(e) => void handleFiles(e.target.files)} />
-              <button type="button" disabled={uploading} onClick={() => fileInputRef.current?.click()}
-                className="shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] disabled:opacity-60">
+              <label htmlFor="papers-upload-input" aria-disabled={uploading}
+                onClick={() => { if (!uploading) setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).'); }}
+                className={`shrink-0 cursor-pointer rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
                 {uploading ? 'Uploading…' : 'Upload'}
-              </button>
+              </label>
             </>
           )}
         </div>
@@ -505,7 +535,7 @@ export default function PapersPage({
                   onToggle={() => toggle(code)}
                   onOpen={onOpenPaper}
                   bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
-                  isAdmin={isAdmin} onUploadClick={() => fileInputRef.current?.click()}
+                  isAdmin={isAdmin} onUploadClick={openPicker}
                 />
               );
             })}
@@ -515,18 +545,23 @@ export default function PapersPage({
 
       {view === 'courses' && otherCourses.length > 0 && (
         <section>
+          {myWithPapers.length === 0 && (
+            <div className="mb-1.5 flex items-center justify-between"><h2 className="text-xs font-semibold tracking-wide text-[#667085]">ALL COURSES · {otherCourses.length}</h2><button type="button" onClick={() => setShowAll((prev) => !prev)} aria-expanded={showAll} className="text-xs font-bold text-[#16336d]">{showAll ? 'Hide' : 'Show all'}</button></div>
+          )}
           {showAll && (<>
           <div className="space-y-2">
             {otherCourses.map((course) => (
               <CourseCard
                 key={course.courseCode}
                 code={course.courseCode}
+                name={CUI_BCS_COURSES.find((c) => c.code === course.courseCode)?.name}
+                knownCount={course.count}
                 papers={fetched[course.courseCode] ?? null}
                 expanded={expanded === course.courseCode}
                 onToggle={() => toggle(course.courseCode)}
                 onOpen={onOpenPaper}
                 bookmarks={bookmarks} onBookmark={canBookmark ? handleBookmark : undefined} pageCounts={pageCounts}
-                isAdmin={isAdmin} onUploadClick={() => fileInputRef.current?.click()}
+                isAdmin={isAdmin} onUploadClick={openPicker}
               />
             ))}
           </div>
