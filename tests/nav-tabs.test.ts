@@ -272,7 +272,9 @@ test('nav slider: selected capsule slides between slots, only re-added value', (
   assert.match(nav, /transform: `translateX\(\$\{sliderIndex \* 100\}%\)`/);
   // No slot selected (Attendance/Settings): fade out, keep last place.
   assert.match(nav, /opacity: selectedIndex >= 0 \? 1 : 0/);
-  assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\)/);
+  // Derived in render, not useEffect: capsule moves with the tap.
+  assert.match(nav, /if \(selectedIndex >= 0\) lastSliderIndex\.current = selectedIndex/);
+  assert.doesNotMatch(nav, /setSliderIndex/);
   // Buttons stay above the capsule; original container values intact.
   assert.match(nav, /relative z-10 flex min-w-0 flex-1 flex-col/);
   assert.match(nav, /border-\[#e7e8e3\] bg-\[#f7f8f6\]\/95 px-1\.5 py-1\.5 shadow-\[0_8px_30px_rgba\(31,41,55,0\.16\)\] backdrop-blur-md/);

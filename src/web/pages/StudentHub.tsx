@@ -305,6 +305,9 @@ export default function StudentHub({
   const [crApplication, setCrApplication] = useState<CrApplication | null>(null);
   const [openProgramPickerSignal, setOpenProgramPickerSignal] = useState(0);
   const [tasks, setTasks] = useState<StudentHubTask[]>([]);
+  // False until cached/fresh tasks land once, so Tasks does not
+  // flash its empty state over tasks that exist (reload, 22 Dec).
+  const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskTags, setTaskTags] = useState<StudentHubTaskTag[]>([]);
   useEffect(() => {
     if (!user) { setIsAdmin(false); return; }
@@ -591,6 +594,7 @@ export default function StudentHub({
       } satisfies StudentHubTask;
     }));
     setTaskTags(data.tags);
+    setTasksLoaded(true);
     if (data.isAdmin) setIsAdmin(true);
     if (data.crSections?.length) setCrSections(data.crSections);
     if (data.isOwner) setIsOwner(true);
@@ -601,7 +605,7 @@ export default function StudentHub({
     applyTasksData(data);
   };
   useEffect(() => {
-    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); return; }
+    if (!user || !currentProgram || !currentSemester) { setTasks([]); setTaskTags([]); if (!user) setTasksLoaded(true); return; }
     let cancelled = false;
     const cached = loadCachedTasks(currentProgram, currentSemester, currentSection ?? null, user.id);
     if (cached) applyTasksData(cached);
@@ -611,7 +615,7 @@ export default function StudentHub({
         .catch(() => null)
         .then(() => fetchStudentHubTasks(currentProgram, currentSemester, currentSection ?? null, user.id, visibleSlotIdsKey ? visibleSlotIdsKey.split(',') : []))
         .then((data) => { if (!cancelled) applyTasksData(data); })
-        .catch(() => { /* cached tasks stay on screen */ });
+        .catch(() => { setTasksLoaded(true); /* cached tasks stay on screen */ });
     };
     refresh();
     window.addEventListener('online', refresh);
@@ -1442,6 +1446,7 @@ export default function StudentHub({
       {activeTab === 'Tasks' && (
         <TasksPage
           tasks={visibleTasks}
+          loading={!tasksLoaded}
           tags={taskTags}
           courses={visibleSchedule.courses.map((c) => ({ code: c.code, title: c.name }))}
           canUse={Boolean(user)}

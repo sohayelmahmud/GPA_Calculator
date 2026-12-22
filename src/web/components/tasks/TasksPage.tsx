@@ -19,9 +19,11 @@ import { ListReorder, ReorderList } from './ReorderList';
 import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
 import { customNamesForTabs, displayTaskListTabs, manageReorderTabOrder, swapTaskListTab } from '@shared/taskLists';
 
-export default function TasksPage({ tasks, tags, courses, canUse, userId = null, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
+export default function TasksPage({ tasks, tags, courses, canUse, loading = false, userId = null, onToggle, onSave, onDelete, onCreateTag, onUpdateTag, onDeleteTag }: {
   tasks: StudentHubTask[]; tags: StudentHubTaskTag[]; courses: Array<{ code: string; title: string }>;
   canUse: boolean;
+  /** Tasks not loaded yet: never show the empty state. */
+  loading?: boolean;
   userId?: string | null;
   onToggle: (t: StudentHubTask) => Promise<void>;
   onSave: (draft: Draft & { dueAt: string }, editing: StudentHubTask | null) => Promise<void>;
@@ -903,7 +905,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, userId = null,
           onMove={(task, date) => { moveTask(task, date); setMove(null); }} />
       )}
       <div className="-mx-3">
-        {visible.length === 0
+        {loading && visible.length === 0 ? null : visible.length === 0
           || (todayList.length === 0 && groups.upcoming.length === 0
             && (!settings.showOverdue || groups.overdue.length === 0)
             && (!settings.showDone || groups.done.length === 0))

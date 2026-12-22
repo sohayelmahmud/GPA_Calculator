@@ -54,10 +54,12 @@ export default function BottomNavBar({
   const selectedIndex = order.findIndex(
     (tab) => slotDestination(tab, current) === current,
   );
-  const [sliderIndex, setSliderIndex] = useState(selectedIndex < 0 ? 0 : selectedIndex);
-  useEffect(() => {
-    if (selectedIndex >= 0) setSliderIndex(selectedIndex);
-  }, [selectedIndex]);
+  // Derived in the same render (not useEffect) so the capsule
+  // starts sliding with the tap, not a frame behind it; the ref
+  // only remembers where to fade out on slot-less pages.
+  const lastSliderIndex = useRef(selectedIndex < 0 ? 0 : selectedIndex);
+  if (selectedIndex >= 0) lastSliderIndex.current = selectedIndex;
+  const sliderIndex = lastSliderIndex.current;
 
   // Pair pages hold two fixed history levels (Jim, 20 Dec
   // 2026): GPA base, Target above it; Tasks base, Plans above
