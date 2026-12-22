@@ -14,8 +14,19 @@ import { taskRoutes } from './routes/tasks';
 import { crRoutes } from './routes/cr';
 import { studyPlanRoutes } from './routes/studyPlans';
 import { mcpRoutes, setMcpDispatcher } from './routes/mcp';
+import { OG_IMAGE_BASE64 } from './ogImage';
 
 const app = new Hono<AppContext>();
+
+// Link-preview banner. Public and identical for everyone, so it
+// can cache hard; crawlers fetch it without cookies.
+app.get('/og-image.png', (c) => {
+    const bytes = Uint8Array.from(atob(OG_IMAGE_BASE64), (ch) => ch.charCodeAt(0));
+    return c.body(bytes, 200, {
+        'Content-Type': 'image/png',
+        'Cache-Control': 'public, max-age=86400',
+    });
+});
 
 app.onError((error, c) => {
     console.error('Unhandled error:', error);

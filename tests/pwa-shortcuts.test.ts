@@ -38,7 +38,7 @@ test('Open Graph + Twitter meta present with absolute image', () => {
   assert.match(html, /property="og:title" content="StudentHub"/);
   assert.match(html, /property="og:description" content="Your campus, organized\./);
   assert.match(html, /property="og:type" content="website"/);
-  assert.match(html, /property="og:image" content="https:\/\/studenthub\.cuisb\.workers\.dev\/icons\/studenthub-512\.png"/);
-  assert.match(html, /name="twitter:card" content="summary"/);
+  assert.match(html, /property="og:image" content="https:\/\/studenthub\.cuisb\.workers\.dev\/og-image\.png"/);
+  assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.ok(existsSync(new URL('../public/icons/studenthub-512.png', import.meta.url)));
 });
