@@ -54,9 +54,9 @@ test('no transition-all / layout-property transitions outside TaskForm', () => {
   assert.doesNotMatch(css, /^body, section, button, header, nav \{ transition:/m);
 });
 
-test('heavy tabs and route pages lazy-load with idle prefetch', () => {
+test('heavy tabs lazy-load with idle prefetch', () => {
   const hub = read('src/web/pages/StudentHub.tsx');
-  for (const name of ['TimetableTab', 'PapersPage', 'TasksPage', 'StudyPlansPage', 'PaperViewer', 'YouTab']) {
+  for (const name of ['TimetableTab', 'PapersPage', 'TasksPage', 'StudyPlansPage', 'PaperViewer', 'YouTab', 'Dashboard', 'TargetGpaPage', 'AttendancePage']) {
     assert.match(hub, new RegExp(`const ${name} = lazy\\(`), name);
     assert.doesNotMatch(hub, new RegExp(`^import ${name} from`, 'm'), name);
   }
@@ -64,11 +64,6 @@ test('heavy tabs and route pages lazy-load with idle prefetch', () => {
   assert.match(hub, /<Suspense fallback=\{<Skeleton/);
   // Recent papers come from the small store, not the lazy page.
   assert.match(hub, /from '@\/components\/papers\/paperStore'/);
-  const app = read('src/web/App.tsx');
-  for (const name of ['Dashboard', 'TargetGpaPage', 'AttendancePage']) {
-    assert.match(app, new RegExp(`const ${name} = lazy\\(`), name);
-  }
-  assert.match(app, /prefetchOnIdle\(\[/);
   // Prefetch is one shared sequential idle queue, not a burst of
   // import()s in a single idle callback (that burst was the hitch):
   // next chunk only after the previous evaluated + a new idle slice,
@@ -80,7 +75,7 @@ test('heavy tabs and route pages lazy-load with idle prefetch', () => {
   assert.match(prefetch, /queue\.shift\(\)/);
   assert.match(prefetch, /\.finally\(schedule\)/);
   assert.match(prefetch, /getAnimations\(\)/);
-  assert.doesNotMatch(hub + app, /void load\w+\(\); void load/);
+  assert.doesNotMatch(hub, /void load\w+\(\); void load/);
 });
 
 test('navbar settled glass/blur/colour and slider motion unchanged', () => {

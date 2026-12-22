@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Icon, type IconName } from '../shared';
@@ -6,12 +6,10 @@ import { circularSpread } from '@/lib/theme';
 import type { StudentHubTab } from '@/types/studentHub';
 import { FIXED_NAV_TABS } from '@shared/navTabs';
 import {
-  destinationForPath,
   destinationForTab,
   destinationMeta,
   secondaryForDestination,
   slotDestination,
-  pairLevelFor,
   pairToggleMode,
   toggleSpreadDirection,
   type PairToggleMode,
@@ -42,8 +40,9 @@ export default function BottomNavBar({
     toastTimer.current = window.setTimeout(() => setToast(''), 1800);
   };
 
-  const current: NavDestination =
-    destinationForPath(location.pathname) ?? destinationForTab(activeTab);
+  // Every page is a tab now (GPA/Target/Attendance included,
+  // Jim 22 Dec 2026), so the active tab alone names the page.
+  const current: NavDestination = destinationForTab(activeTab);
   const secondary = secondaryForDestination(current);
   const order = FIXED_NAV_TABS;
 
@@ -67,17 +66,6 @@ export default function BottomNavBar({
   const routeState = location.state && typeof location.state === 'object'
     ? location.state as Record<string, unknown>
     : {};
-  // Target reached directly (deep link) has no
-  // GPA entry below it: seed one under it before paint, so the
-  // pair always sits GPA (level 3) under Target (level 4).
-  useLayoutEffect(() => {
-    if (location.pathname === '/target-gpa' && routeState.pairLevel !== 1) {
-      navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
-      navigate('/target-gpa', { state: { activeTab: 'Gpa', pairLevel: 1 } });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.key]);
-
   const go = (destination: NavDestination, viaToggle = false) => {
     const { action } = destinationMeta(destination);
     if (action.kind === 'coming-soon') { showToast(action.message); return; }
@@ -88,15 +76,6 @@ export default function BottomNavBar({
       // From inside a plan, Tasks is two entries down
       // (plan -> All plans -> Tasks).
       navigate(typeof routeState.planDetail === 'string' ? -2 : -1);
-      return;
-    }
-    if (action.kind === 'route') {
-      if (location.pathname !== action.path) {
-        navigate(action.path, {
-          replace: pairMode === 'replace',
-          state: { activeTab: 'Gpa', pairLevel: pairLevelFor(destination) },
-        });
-      }
       return;
     }
     onTabSelect(action.tab as StudentHubTab, pairMode === 'normal' ? undefined : pairMode);

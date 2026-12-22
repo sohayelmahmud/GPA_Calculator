@@ -77,11 +77,11 @@ test('right drawer slides via inline transform, no popup pop clipping it', () =>
   assert.match(read('src/web/index.css'), /\.bottom-sheet,\.right-drawer\{animation:none\}/);
 });
 
-test('GPA/Target are top-level pages, Attendance keeps back header', () => {
-  const app = read('src/web/App.tsx');
-  assert.match(app, /<GpaPage topLevel>/);
-  assert.match(app, /<GpaPage title="Target GPA" topLevel>/);
-  assert.match(app, /<GpaPage title="Attendance" backTab="Today">/);
+test('GPA/Target are top-level tabs, Attendance keeps back header', () => {
+  const hub = read('src/web/pages/StudentHub.tsx');
+  assert.match(hub, /<GpaPageLayout topLevel>/);
+  assert.match(hub, /<GpaPageLayout title="Target GPA" topLevel>/);
+  assert.match(hub, /<GpaPageLayout title="Attendance" onBack=\{\(\) => selectTab\('Today'\)\}>/);
 });
 
 test('custom error pages cover 404 403 500 offline maintenance', () => {

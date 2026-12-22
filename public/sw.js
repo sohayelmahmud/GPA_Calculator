@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studenthub-shell-v70';
+const CACHE_NAME = 'studenthub-shell-v71';
 const PAPERS_CACHE = 'studenthub-papers-v1';
 // Opened papers stay available offline, but the cache is bounded:
 // at most this many papers, oldest evicted first. The whole cache

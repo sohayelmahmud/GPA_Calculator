@@ -15,6 +15,8 @@ import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
 import TodayTab from '@/components/schedule/TodayTab';
+import GpaPageLayout from '@/components/gpa/GpaPageLayout';
+import type { useData } from '@/hooks/useData';
 import { Skeleton } from '@/components/shared';
 
 // Heavy tabs load on first open, not with Home: parsing every tab
@@ -28,12 +30,21 @@ const loadTasksPage = () => import('@/components/tasks/TasksPage');
 const loadStudyPlansPage = () => import('@/components/study/StudyPlansPage');
 const loadPaperViewer = () => import('@/components/papers/PaperViewer');
 const loadYouTab = () => import('@/components/you/YouTab');
+// GPA/Target/Attendance are tabs in this page now, not separate
+// routes (Jim, 22 Dec 2026); their chunks still load on first
+// open / idle prefetch, never with Home.
+const loadDashboard = () => import('@/components/gpa/Dashboard');
+const loadTargetGpaPage = () => import('@/components/gpa/TargetGpaPage');
+const loadAttendancePage = () => import('@/components/attendance/AttendancePage');
 const TimetableTab = lazy(loadTimetableTab);
 const PapersPage = lazy(loadPapersPage);
 const TasksPage = lazy(loadTasksPage);
 const StudyPlansPage = lazy(loadStudyPlansPage);
 const PaperViewer = lazy(loadPaperViewer);
 const YouTab = lazy(loadYouTab);
+const Dashboard = lazy(loadDashboard);
+const TargetGpaPage = lazy(loadTargetGpaPage);
+const AttendancePage = lazy(loadAttendancePage);
 import ErrorBoundary from '@/components/shared/ErrorBoundary';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import {
@@ -123,6 +134,7 @@ function formatProfileLine(program: string, semester: number, section: string | 
 export default function StudentHub({
   user,
   data,
+  dataHook,
   updateGradeScale,
   resetGradeScale,
   onLogout,
@@ -133,14 +145,15 @@ export default function StudentHub({
 }: {
   user: AuthUser | null;
   data: AppData;
+  // Whole GPA data hook, spread into Dashboard on the GPA tab.
+  dataHook: ReturnType<typeof useData>;
   updateGradeScale: (scale: Omit<GradeScaleEntry, 'id' | 'user_id'>[]) => void;
   resetGradeScale: () => void;
   onLogout: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onProgramSemesterSelect: (program: string, semester: number) => Promise<void>;
   // The one app-level BottomNavBar lives in App (Jim, 22 Dec
-  // 2026) so its slider animates into/out of the GPA route
-  // pages; StudentHub only reports tab/visibility/handler.
+  // 2026); StudentHub only reports tab/visibility/handler.
   onNavRegister?: (activeTab: StudentHubTab, visible: boolean, handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
   onNavUnregister?: (handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => void;
 }) {
@@ -162,12 +175,7 @@ export default function StudentHub({
   const [activeTab, setActiveTab] = useState<StudentHubTab>(
     () => isYouSubpage ? 'You' : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today',
   );
-  useEffect(() => { if (activeTab !== 'Gpa') saveLastStudentHubTab(activeTab); }, [activeTab]);
-  // GPA is the pinned last navbar slot but a route page: a stale
-  // 'Gpa' tab state (refresh/deep link) lands on /gpa, not blank.
-  useEffect(() => {
-    if (activeTab === 'Gpa') navigate('/gpa', { replace: true, state: { activeTab: 'Gpa', pairLevel: 0 } });
-  }, [activeTab, navigate]);
+  useEffect(() => { saveLastStudentHubTab(activeTab); }, [activeTab]);
 
   // Phone back-button rules: Home (Today) is the bottom of the
   // history stack, at most one navbar page sits above it, subpages
@@ -203,8 +211,19 @@ export default function StudentHub({
     // popping back to it leaves the previous tab on screen.
     bottomIdxRef.current = idx;
     navigate('/', { replace: true, state: { activeTab: 'Today', seeded: true } });
-    if (initialTab !== 'Today') {
-      navigate(`/${tabSearch(initialTab)}`, { state: { activeTab: initialTab, seeded: true } });
+    if (initialTab === 'Target') {
+      // Target reached directly (deep link) has no GPA entry
+      // below it: seed the pair GPA (base) under Target (upper),
+      // so back from Target lands on GPA, then Home.
+      navigate('/?tab=gpa', { state: { activeTab: 'Gpa', pairLevel: 0, seeded: true } });
+      navigate('/?tab=target', { state: { activeTab: 'Target', pairLevel: 1, seeded: true } });
+    } else if (initialTab !== 'Today') {
+      navigate(`/${tabSearch(initialTab)}`, {
+        state: {
+          activeTab: initialTab, seeded: true,
+          pairLevel: initialTab === 'Gpa' || initialTab === 'Tasks' ? 0 : null,
+        },
+      });
     }
     if (hasSubpage) {
       navigate(`${location.pathname}${location.search}`, { state: { ...routeState, activeTab: initialTab, seeded: true } });
@@ -219,7 +238,7 @@ export default function StudentHub({
       // Navbar tap from a subpage popped to the bottom first; now
       // push the tapped tab above Today so back still goes Home.
       pendingTabRef.current = null;
-      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true } });
+      navigate(`/${tabSearch(pendingTab)}`, { state: { activeTab: pendingTab, seeded: true, pairLevel: pendingTab === 'Gpa' || pendingTab === 'Tasks' ? 0 : null } });
       setActiveTab(pendingTab);
       return;
     }
@@ -278,9 +297,10 @@ export default function StudentHub({
       state: {
         activeTab: tab,
         seeded: true,
-        // Plans pushed by the toggle is the pair upper level;
-        // Tasks is the base. Other tabs carry no pair level.
-        pairLevel: tab === 'Plans' && pairMode === 'push' ? 1 : tab === 'Tasks' ? 0 : null,
+        // Plans/Target pushed by the toggle are the pair upper
+        // level; Tasks/GPA are the base. Other tabs: no level.
+        pairLevel: (tab === 'Plans' || tab === 'Target') && pairMode === 'push' ? 1
+          : tab === 'Tasks' || tab === 'Gpa' ? 0 : null,
       },
     });
   };
@@ -829,7 +849,8 @@ export default function StudentHub({
   useEffect(() => {
     prefetchOnIdle([
       [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage],
-      [4, loadStudyPlansPage], [5, loadYouTab], [8, loadPaperViewer],
+      [3, loadDashboard], [4, loadStudyPlansPage], [5, loadYouTab],
+      [6, loadTargetGpaPage], [7, loadAttendancePage], [8, loadPaperViewer],
     ]);
   }, []);
 
@@ -1418,7 +1439,7 @@ export default function StudentHub({
   };
   if (invalidRoute) return <ErrorPage kind="404" />;
   return (
-    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : 'pb-32 pt-6'}`}>
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-6'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>
@@ -1589,6 +1610,27 @@ export default function StudentHub({
         />
       )}
       {activeTab === 'Plans' && <StudyPlansPage user={user} />}
+      {activeTab === 'Gpa' && (
+        <GpaPageLayout topLevel>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <Dashboard {...dataHook} program={user?.program} userId={user?.id} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
+      {activeTab === 'Target' && (
+        <GpaPageLayout title="Target GPA" topLevel>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <TargetGpaPage data={data} userId={user?.id ?? null} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
+      {activeTab === 'Attendance' && (
+        <GpaPageLayout title="Attendance" onBack={() => selectTab('Today')}>
+          <Suspense fallback={<Skeleton rows={4} card />}>
+            <AttendancePage user={user} />
+          </Suspense>
+        </GpaPageLayout>
+      )}
       {openPaper && <PaperViewer paper={openPaper} set={openPaperSet} canBookmark={Boolean(user)} userId={user?.id ?? null} onNavigate={(paper) => { setRecentPapers(rememberRecentPaper(paper, user?.id ?? null)); setOpenPaper(paper); }} onBack={closePaper} />}
       {activeTab === 'You' && (
         <YouTab

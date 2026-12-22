@@ -203,7 +203,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
       <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-[#eef2fa] text-[#16336d]"><Icon name="target" /></div>
       <h2 className="font-semibold text-[#172235]">Add a semester and courses first</h2>
       <p className="mt-1 text-sm text-[#667085]">Target GPA reads your GPA Calculator courses and marks.</p>
-      <Link to="/gpa" className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open GPA Calculator</Link>
+      <Link to="/?tab=gpa" state={{ activeTab: 'Gpa', pairLevel: 0, seeded: true }} className="mt-4 inline-flex rounded-full bg-[#16336d] px-4 py-2 text-sm font-bold text-white">Open GPA Calculator</Link>
     </Card>;
   }
 

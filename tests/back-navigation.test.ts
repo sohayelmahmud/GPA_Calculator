@@ -207,11 +207,17 @@ test('main tabs live in the URL; bare / is Home', () => {
   assert.equal(tabSearch('Tasks'), '?tab=tasks');
   assert.equal(tabSearch('Plans'), '?tab=plans');
   assert.equal(tabSearch('Papers'), '?tab=papers');
+  assert.equal(tabSearch('Gpa'), '?tab=gpa');
+  assert.equal(tabSearch('Target'), '?tab=target');
+  assert.equal(tabSearch('Attendance'), '?tab=attendance');
   assert.equal(tabSearch('You'), '?tab=you');
   assert.equal(tabFromSearch(''), null);
   assert.equal(tabFromSearch('?tab=calendar'), 'Timetable');
   assert.equal(tabFromSearch('?tab=tasks'), 'Tasks');
   assert.equal(tabFromSearch('?tab=papers'), 'Papers');
+  assert.equal(tabFromSearch('?tab=gpa'), 'Gpa');
+  assert.equal(tabFromSearch('?tab=target'), 'Target');
+  assert.equal(tabFromSearch('?tab=attendance'), 'Attendance');
   assert.equal(tabFromSearch('?tab=you'), 'You');
   assert.equal(tabFromSearch('?tab=bogus'), null);
   assert.equal(hasInvalidTabSearch('?tab=bogus'), true);

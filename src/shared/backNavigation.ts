@@ -53,13 +53,14 @@ export function historyStateWith(
   return { ...base, ...patch };
 }
 
-// Main tabs live in the URL too (?tab=calendar|tasks|plans|papers|you;
+// Main tabs live in the URL too (?tab=calendar|tasks|plans|papers|gpa|target|attendance|you;
 // bare / is always Home). History state alone made refresh, back and
 // deep links unreliable, and a remembered last tab reopened Profile
 // on a direct / — the URL is the source of truth, state only seeds
 // the back stack shape below it.
 const TAB_SEARCH: Record<string, string> = {
-  Timetable: 'calendar', Tasks: 'tasks', Plans: 'plans', Papers: 'papers', You: 'you',
+  Timetable: 'calendar', Tasks: 'tasks', Plans: 'plans', Papers: 'papers',
+  Gpa: 'gpa', Target: 'target', Attendance: 'attendance', You: 'you',
 };
 const SEARCH_TAB: Record<string, string> = Object.fromEntries(
   Object.entries(TAB_SEARCH).map(([tab, name]) => [name, tab]),

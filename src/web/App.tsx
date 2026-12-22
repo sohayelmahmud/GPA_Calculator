@@ -1,28 +1,17 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Skeleton } from '@/components/shared';
+import { BackButton, Skeleton } from '@/components/shared';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import { hasInvalidSettingsSearch, hasInvalidTabSearch, settingsFromSearch, tabFromSearch, tabSearch } from '@shared/backNavigation';
 import type { PairToggleMode } from '@shared/secondaryNav';
 import { isStudentHubTab, type StudentHubTab } from '@/types/studentHub';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
-import GpaPage from '@/pages/GpaPage';
 import Auth from '@/pages/Auth';
 import type { AuthUser } from '@shared/types';
 import StudentHub from '@/pages/StudentHub';
-
-// GPA/Target/Attendance are route pages, not Home: load on first
-// open (idle-prefetched below) instead of parsing them with Home.
-const loadDashboard = () => import('@/pages/Dashboard');
-const loadTargetGpaPage = () => import('@/components/gpa/TargetGpaPage');
-const loadAttendancePage = () => import('@/components/attendance/AttendancePage');
-const Dashboard = lazy(loadDashboard);
-const TargetGpaPage = lazy(loadTargetGpaPage);
-const AttendancePage = lazy(loadAttendancePage);
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 import { setActiveAccountOwner } from '@/lib/activeAccount';
-import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import GuestMergePrompt from '@/components/shared/GuestMergePrompt';
 import ErrorPage, { type ErrorKind } from '@/pages/ErrorPage';
 
@@ -75,30 +64,19 @@ export default function App() {
   }, []);
   const [authLoading, setAuthLoading] = useState(() => !loadCachedUser());
   const dataHook = useData(user?.id ?? null);
-  // Warm GPA/Target/Attendance one chunk per idle slice, only once
-  // the session check settled and Home is usable (see idlePrefetch).
-  useEffect(() => {
-    if (authLoading) return;
-    // Priorities interleave with StudentHub's tabs: GPA is a navbar
-    // tab (4th), Target/Attendance are deep pages (last).
-    prefetchOnIdle([[3, loadDashboard], [6, loadTargetGpaPage], [7, loadAttendancePage]]);
-  }, [authLoading]);
   const navigate = useNavigate();
   const location = useLocation();
   const { pathname } = location;
   const authGenerationRef = useRef(0);
 
-  // One BottomNavBar for the whole app (Jim, 22 Dec 2026): GPA,
-  // Target and Attendance are separate routes, and a navbar
-  // remounted per route initialised its slider at the destination
-  // slot, so entering/leaving GPA jumped instead of sliding like
-  // the tabs. Mounted here it never unmounts across routes, so
-  // the slider keeps its previous position and animates. Design
-  // and timing in BottomNavBar are untouched.
-  // StudentHub registers its active tab, visibility (hidden on
-  // You subpages / bad links) and its history-aware selectTab;
-  // route pages fall back to plain navigation, as GpaPageLayout
-  // did before.
+  // One BottomNavBar for the whole app (Jim, 22 Dec 2026),
+  // mounted here outside Routes so it never remounts and its
+  // slider keeps its previous position and animates between
+  // slots. Every page is a StudentHub tab now (GPA/Target/
+  // Attendance included); StudentHub registers its active tab,
+  // visibility (hidden on You subpages / bad links) and its
+  // history-aware selectTab. Design and timing in BottomNavBar
+  // are untouched.
   const hubTabHandlerRef = useRef<((tab: StudentHubTab, pairMode?: PairToggleMode) => void) | null>(null);
   const [hubNav, setHubNav] = useState<{ activeTab: StudentHubTab; visible: boolean } | null>(null);
   const registerHubNav = useCallback((activeTab: StudentHubTab, visible: boolean, handler: (tab: StudentHubTab, pairMode?: PairToggleMode) => void) => {
@@ -114,12 +92,11 @@ export default function App() {
   }, []);
   const selectTab = useCallback((tab: StudentHubTab, pairMode?: PairToggleMode) => {
     if (hubTabHandlerRef.current) { hubTabHandlerRef.current(tab, pairMode); return; }
-    if (tab === 'Gpa') { navigate('/gpa', { state: { activeTab: 'Gpa', pairLevel: 0 } }); return; }
     navigate(`/${tabSearch(tab)}`, { state: { activeTab: tab } });
   }, [navigate]);
-  // Before StudentHub registers (first paint after leaving a
-  // route page), the URL/history state already names the tab, so
-  // the slider heads straight there instead of via Home.
+  // Before StudentHub registers (first paint), the URL/history
+  // state already names the tab, so the slider heads straight
+  // there instead of via Home.
   const routeState = location.state && typeof location.state === 'object'
     ? location.state as Record<string, unknown>
     : {};
@@ -132,8 +109,8 @@ export default function App() {
     || routeState.studentHubYouPage === 'teachers'
     || routeState.studentHubYouPage === 'courses'
     || routeState.studentHubYouPage === 'settings';
-  const navVisible = pathname === '/gpa' || pathname === '/target-gpa' || pathname === '/attendance'
-    || (pathname === '/' && (hubNav ? hubNav.visible : !hubHiddenBeforeRegister));
+  const navVisible = pathname === '/'
+    && (hubNav ? hubNav.visible : !hubHiddenBeforeRegister);
 
   useEffect(() => {
     let cancelled = false;
@@ -229,11 +206,30 @@ export default function App() {
       />
     );
   } else if (authLoading) {
-    // Cold direct load of GPA/Attendance: same shell (header +
-    // navbar) and skeleton cards as the tabs, not a blank spinner.
-    if (pathname === '/gpa') content = <GpaPage topLevel><Skeleton rows={4} card /></GpaPage>;
-    else if (pathname === '/attendance') content = <GpaPage title="Attendance" backTab="Today"><Skeleton rows={4} card /></GpaPage>;
-    else content = (
+    // Cold direct load of GPA/Target/Attendance: same shell
+    // (header + navbar) and skeleton cards as the tabs, not a
+    // blank spinner.
+    const coldTab = pathname === '/' ? tabFromSearch(location.search) : null;
+    if (coldTab === 'Gpa' || coldTab === 'Target' || coldTab === 'Attendance') {
+      const title = coldTab === 'Gpa' ? 'GPA & Marks Calculator' : coldTab === 'Target' ? 'Target GPA' : 'Attendance';
+      content = (
+        <div className="studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 pb-32 text-[#1d2939] sm:px-6">
+          {coldTab === 'Attendance' ? (
+            <header className="sticky top-0 z-10 -mx-5 border-b border-[#e7e8e3] bg-[#f3f4f1]/95 px-5 py-2 backdrop-blur sm:-mx-6 sm:px-6">
+              <div className="flex items-center gap-2">
+                <BackButton onClick={() => navigate('/')} aria-label="Back to Student Hub" />
+                <h1 className="truncate text-[18px] font-semibold tracking-[-0.02em] text-[#172235]">{title}</h1>
+              </div>
+            </header>
+          ) : (
+            <header className="pt-6">
+              <h1 className="truncate text-2xl font-bold text-[#172235]">{title}</h1>
+            </header>
+          )}
+          <main className="gpa-calculator pt-5"><Skeleton rows={4} card /></main>
+        </div>
+      );
+    } else content = (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div
           className="h-8 w-8 animate-spin rounded-md border-2 border-indigo-600 border-t-transparent"
@@ -257,6 +253,7 @@ export default function App() {
         key={user?.id ?? 'guest'}
         user={user}
         data={dataHook.data}
+        dataHook={dataHook}
         updateGradeScale={dataHook.updateGradeScale}
         resetGradeScale={dataHook.resetGradeScale}
         onLogout={handleLogout}
@@ -265,30 +262,6 @@ export default function App() {
         onNavRegister={registerHubNav}
         onNavUnregister={unregisterHubNav}
       />} />
-      <Route
-        path="/gpa"
-        element={
-          <GpaPage topLevel>
-            <Suspense fallback={<Skeleton rows={4} card />}><Dashboard {...dataHook} program={user?.program} userId={user?.id} /></Suspense>
-          </GpaPage>
-        }
-      />
-      <Route
-        path="/target-gpa"
-        element={
-          <GpaPage title="Target GPA" topLevel>
-            <Suspense fallback={null}><TargetGpaPage data={dataHook.data} userId={user?.id ?? null} /></Suspense>
-          </GpaPage>
-        }
-      />
-      <Route
-        path="/attendance"
-        element={
-          <GpaPage title="Attendance" backTab="Today">
-            <Suspense fallback={<Skeleton rows={4} card />}><AttendancePage user={user} /></Suspense>
-          </GpaPage>
-        }
-      />
       {/* Plans is a major navbar page now (Jim, 20 Dec 2026);
           the old route lands on that tab. */}
       <Route path="/study-plans" element={<Navigate to="/?tab=plans" replace state={{ activeTab: 'Plans' }} />} />
@@ -314,11 +287,13 @@ export default function App() {
   );
   }
 
-  // The navbar lives here, outside Routes, so route changes
-  // (tabs <-> GPA/Target/Attendance) never remount it and the
-  // slider animates between slots. Hidden where it always was:
-  // auth, error pages, You subpages, bad links, the error gate.
-  const showNav = !gateError && navVisible && (!authLoading || pathname === '/gpa' || pathname === '/attendance');
+  // The navbar lives here, outside Routes, so tab changes never
+  // remount it and the slider animates between slots. Hidden
+  // where it always was: auth, error pages, You subpages, bad
+  // links, the error gate.
+  const coldShellTab = pathname === '/' ? tabFromSearch(location.search) : null;
+  const showNav = !gateError && navVisible
+    && (!authLoading || coldShellTab === 'Gpa' || coldShellTab === 'Target' || coldShellTab === 'Attendance');
   return (
     <>
       {content}

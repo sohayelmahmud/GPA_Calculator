@@ -111,7 +111,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
   const openFeature = (feature: GridFeature) => {
     if (feature === 'attendance') {
       close();
-      navigate('/attendance', { state: { activeTab: 'Today' } });
+      navigate('/?tab=attendance', { state: { activeTab: 'Attendance', seeded: true } });
       return;
     }
     showToast(feature === 'timer' ? 'Timer — coming soon' : 'Resources — coming soon');
