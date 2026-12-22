@@ -578,8 +578,8 @@ export default function TimetableTab({
                 aria-label="Back to today"
                 title="Back to today"
                 onClick={goToday}
-                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#16336d] transition hover:bg-[#eef2fa] active:scale-95"
-                style={{ minHeight: 40, minWidth: 40 }}
+                className="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[#16336d] transition hover:bg-[#eef2fa] active:scale-95"
+                style={{ minHeight: 0, minWidth: 0 }}
               >
                 <Icon name="calendar-day" className="absolute inset-0 h-full w-full" strokeWidth={2} />
                 <span className="mt-2 text-[10px] font-extrabold leading-none">{parseKey(todayKey).getDate()}</span>
