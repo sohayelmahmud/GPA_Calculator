@@ -60,7 +60,7 @@ test('heavy tabs and route pages lazy-load with idle prefetch', () => {
     assert.match(hub, new RegExp(`const ${name} = lazy\\(`), name);
     assert.doesNotMatch(hub, new RegExp(`^import ${name} from`, 'm'), name);
   }
-  assert.match(hub, /requestIdleCallback/);
+  assert.match(hub, /prefetchOnIdle\(\[/);
   assert.match(hub, /<Suspense fallback=\{<Skeleton/);
   // Recent papers come from the small store, not the lazy page.
   assert.match(hub, /from '@\/components\/papers\/paperStore'/);
@@ -68,15 +68,27 @@ test('heavy tabs and route pages lazy-load with idle prefetch', () => {
   for (const name of ['Dashboard', 'TargetGpaPage', 'AttendancePage']) {
     assert.match(app, new RegExp(`const ${name} = lazy\\(`), name);
   }
-  assert.match(app, /requestIdleCallback/);
+  assert.match(app, /prefetchOnIdle\(\[/);
+  // Prefetch is one shared sequential idle queue, not a burst of
+  // import()s in a single idle callback (that burst was the hitch):
+  // next chunk only after the previous evaluated + a new idle slice,
+  // deferred while a finite animation is running, timeout fallback
+  // for browsers without requestIdleCallback.
+  const prefetch = read('src/web/lib/idlePrefetch.ts');
+  assert.match(prefetch, /requestIdleCallback\(run, \{ timeout: 2000 \}\)/);
+  assert.match(prefetch, /setTimeout\(run, 250\)/);
+  assert.match(prefetch, /queue\.shift\(\)/);
+  assert.match(prefetch, /\.finally\(schedule\)/);
+  assert.match(prefetch, /getAnimations\(\)/);
+  assert.doesNotMatch(hub + app, /void load\w+\(\); void load/);
 });
 
 test('navbar settled glass/blur/colour and slider motion unchanged', () => {
   const css = read('src/web/index.css');
   assert.match(css, /html\[data-theme="glass"\] \.app-bottom-nav \{\n  background: rgba\(255, 255, 255, 0\.42\) !important;\n  backdrop-filter: blur\(24px\) saturate\(160%\);/);
   assert.match(css, /box-shadow: 0 8px 32px rgba\(31, 41, 55, 0\.12\) !important;/);
-  // Slider slides/fades only; its fill colours are untouched.
-  assert.match(css, /\.app-bottom-nav \.nav-slider \{\n  background: #e8edf7;\n  transition: transform 320ms cubic-bezier\(0\.4, 0, 0\.2, 1\), opacity 200ms ease;\n\}/);
+  // Slider transition incl. background-color (approved pre-change timing).
+  assert.match(css, /\.app-bottom-nav \.nav-slider \{\n  background: #e8edf7;\n  transition: transform 320ms cubic-bezier\(0\.4, 0, 0\.2, 1\), opacity 200ms ease, background-color 350ms ease;\n\}/);
   const nav = read('src/web/components/nav/BottomNavBar.tsx');
   assert.match(nav, /shadow-\[0_8px_30px_rgba\(31,41,55,0\.16\)\] backdrop-blur-md/);
 });

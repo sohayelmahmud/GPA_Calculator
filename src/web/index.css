@@ -632,7 +632,7 @@ html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [clas
    Easing/duration match main's old nav-active-line. */
 .app-bottom-nav .nav-slider {
   background: #e8edf7;
-  transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease;
+  transition: transform 320ms cubic-bezier(0.4, 0, 0.2, 1), opacity 200ms ease, background-color 350ms ease;
 }
 html[data-theme="glass"] .app-bottom-nav .nav-slider { background: rgba(255, 255, 255, 0.55); }
 html[data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.16); }

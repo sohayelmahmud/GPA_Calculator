@@ -4,7 +4,7 @@ import type { AuthUser } from '@shared/types';
 import { attendanceCards, attendanceResult, attendanceWithRemaining, type AttendanceCard } from '@shared/attendance';
 import { DEFAULT_ATTENDANCE, type AttendancePreference } from '@shared/preferences';
 import { pktToday } from '@shared/studyPlan';
-import { Card, Icon } from '@/components/shared';
+import { Card, Icon, Skeleton } from '@/components/shared';
 import PillStepper from './PillStepper';
 import {
   cacheStudentHubSchedule, fetchPreferences, fetchStudentHubSchedule,
@@ -181,7 +181,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
         Cancelled classes do not count as held, so do not add them to Missed.
       </p>
       {loadError && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{loadError}</p>}
-      {!schedule && !loadError && <p className="px-1 text-sm text-[#667085]">Loading your courses…</p>}
+      {!schedule && !loadError && <Skeleton rows={4} card />}
       {schedule && cards.length === 0 && (
         <Card className="text-center">
           <h2 className="font-semibold text-[#172235]">No attendance courses</h2>

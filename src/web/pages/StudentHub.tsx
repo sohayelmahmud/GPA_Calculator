@@ -12,6 +12,7 @@ import type { AppData, GradeScaleEntry } from '@shared/types';
 import BottomNavBar from '@/components/nav/BottomNavBar';
 import type { PairToggleMode } from '@shared/secondaryNav';
 import { loadRecentPapers, rememberRecentPaper } from '@/components/papers/paperStore';
+import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import FloatingInstallToast from '@/components/install/FloatingInstallToast';
 import OnboardingTour from '@/components/onboarding/OnboardingTour';
 import TodayTab from '@/components/schedule/TodayTab';
@@ -806,19 +807,15 @@ export default function StudentHub({
     return () => window.clearInterval(timer);
   }, []);
 
-  // Warm the lazy tab chunks once Home is idle: first paint stays
-  // light, later taps (and offline revisits) hit a cached chunk.
+  // Warm the lazy tab chunks once Home is up, one per idle slice in
+  // navbar order (PaperViewer last: only reached from Papers): first
+  // paint stays light, later taps (and offline revisits) hit a
+  // cached chunk. Shared queue with App — see idlePrefetch.
   useEffect(() => {
-    const warm = () => {
-      void loadTimetableTab(); void loadPapersPage(); void loadTasksPage();
-      void loadStudyPlansPage(); void loadPaperViewer(); void loadYouTab();
-    };
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(warm, { timeout: 4000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(warm, 1500);
-    return () => window.clearTimeout(id);
+    prefetchOnIdle([
+      [0, loadTimetableTab], [1, loadTasksPage], [2, loadPapersPage],
+      [4, loadStudyPlansPage], [5, loadYouTab], [8, loadPaperViewer],
+    ]);
   }, []);
 
   const syncRemovedCourses = (codes: string[], storageKey: string) => {

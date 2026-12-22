@@ -4,10 +4,11 @@ import { readFileSync } from 'node:fs';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-test('nav slider derives in render, not a frame behind via useEffect', () => {
+test('nav slider index updates via useEffect (approved pre-change timing)', () => {
   const nav = read('src/web/components/nav/BottomNavBar.tsx');
-  assert.match(nav, /const sliderIndex = lastSliderIndex\.current;/);
-  assert.doesNotMatch(nav, /setSliderIndex/);
+  assert.match(nav, /const \[sliderIndex, setSliderIndex\] = useState\(selectedIndex < 0 \? 0 : selectedIndex\);/);
+  assert.match(nav, /if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\);/);
+  assert.doesNotMatch(nav, /lastSliderIndex|sliderReady/);
 });
 
 test('swipe row captures pointer only after a real swipe, so mouse click edits', () => {

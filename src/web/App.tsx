@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Skeleton } from '@/components/shared';
 import { useData, clearUserOfflineData } from '@/hooks/useData';
 import GpaPage from '@/pages/GpaPage';
 import Auth from '@/pages/Auth';
@@ -17,6 +18,7 @@ const AttendancePage = lazy(loadAttendancePage);
 // Side effect: registers the beforeinstallprompt capture (L14).
 import '@/lib/studentHubApi';
 import { setActiveAccountOwner } from '@/lib/activeAccount';
+import { prefetchOnIdle } from '@/lib/idlePrefetch';
 import GuestMergePrompt from '@/components/shared/GuestMergePrompt';
 import ErrorPage, { type ErrorKind } from '@/pages/ErrorPage';
 
@@ -69,16 +71,16 @@ export default function App() {
   }, []);
   const [authLoading, setAuthLoading] = useState(() => !loadCachedUser());
   const dataHook = useData(user?.id ?? null);
+  // Warm GPA/Target/Attendance one chunk per idle slice, only once
+  // the session check settled and Home is usable (see idlePrefetch).
   useEffect(() => {
-    const warm = () => { void loadDashboard(); void loadTargetGpaPage(); void loadAttendancePage(); };
-    if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(warm, { timeout: 4000 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(warm, 1500);
-    return () => window.clearTimeout(id);
-  }, []);
+    if (authLoading) return;
+    // Priorities interleave with StudentHub's tabs: GPA is a navbar
+    // tab (4th), Target/Attendance are deep pages (last).
+    prefetchOnIdle([[3, loadDashboard], [6, loadTargetGpaPage], [7, loadAttendancePage]]);
+  }, [authLoading]);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const authGenerationRef = useRef(0);
 
   useEffect(() => {
@@ -176,6 +178,10 @@ export default function App() {
   }
 
   if (authLoading) {
+    // Cold direct load of GPA/Attendance: same shell (header +
+    // navbar) and skeleton cards as the tabs, not a blank spinner.
+    if (pathname === '/gpa') return <GpaPage topLevel><Skeleton rows={4} card /></GpaPage>;
+    if (pathname === '/attendance') return <GpaPage title="Attendance" backTab="Today"><Skeleton rows={4} card /></GpaPage>;
     return (
       <div className="flex min-h-screen items-center justify-center bg-gray-50">
         <div
@@ -211,7 +217,7 @@ export default function App() {
         path="/gpa"
         element={
           <GpaPage topLevel>
-            <Suspense fallback={null}><Dashboard {...dataHook} program={user?.program} userId={user?.id} /></Suspense>
+            <Suspense fallback={<Skeleton rows={4} card />}><Dashboard {...dataHook} program={user?.program} userId={user?.id} /></Suspense>
           </GpaPage>
         }
       />
@@ -227,7 +233,7 @@ export default function App() {
         path="/attendance"
         element={
           <GpaPage title="Attendance" backTab="Today">
-            <Suspense fallback={null}><AttendancePage user={user} /></Suspense>
+            <Suspense fallback={<Skeleton rows={4} card />}><AttendancePage user={user} /></Suspense>
           </GpaPage>
         }
       />
