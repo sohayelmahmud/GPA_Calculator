@@ -260,7 +260,7 @@ export default function Auth({ onAuthenticated }: Props) {
   };
 
   return (
-    <div className="studenthub-auth min-h-screen bg-[#f3f4f1] px-4 py-8 text-[#1d2939]">
+    <div className="studenthub-auth min-h-screen bg-[#f3f4f1] px-4 py-5 text-[#1d2939]">
       <div className="mx-auto flex min-h-[calc(100vh-4rem)] w-full max-w-md flex-col justify-center">
         <Link to="/" className="mb-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-[#e7e8e3] bg-white px-4 py-2 text-sm font-medium text-[#344054] transition hover:bg-[#f8f9f6]">
           <span aria-hidden="true">←</span> Back to StudentHub
