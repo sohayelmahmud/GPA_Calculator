@@ -247,8 +247,11 @@ test('task form stale error and tags dismissal', () => {
   const page = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
   assert.match(page, /error === 'Title and date required\.' && next\.title\.trim\(\) && next\.date/);
   const form = readFileSync(new URL('../src/web/components/tasks/TaskForm.tsx', import.meta.url), 'utf8');
-  assert.match(form, /onMouseDown=\{\(\) => setOpenPanel\(null\)\}/);
-  assert.match(form, />Done<\/button>/);
+  // Tag popup: Done/outside/back all Done, focus stays (TagPopup).
+  assert.match(form, /<TagPopup onDone=\{\(\) => setOpenPanel\(null\)\}>/);
+  const popup = readFileSync(new URL('../src/web/components/shared/TagPopup.tsx', import.meta.url), 'utf8');
+  assert.match(popup, /onClick=\{onDone\}/);
+  assert.match(popup, />\s*Done\s*<\/button>/);
   // Focus pattern preserved.
   assert.match(form, /keepFocusOnBlankTap/);
   assert.match(form, /titleRef\.current\?\.focus\(\{ preventScroll: true \}\)/);

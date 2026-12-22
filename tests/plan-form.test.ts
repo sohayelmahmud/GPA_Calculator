@@ -15,8 +15,8 @@ test('plan form matches approved mock order: name, topics, chips, icons+Save, st
   assert.ok(at('hasChips &&') < at('aria-label="Target date"'));
   assert.ok(at('aria-label="Target date"') < at('aria-label="Tags and course"'));
   assert.ok(at('aria-label="Tags and course"') < at('onClick={onSave}'));
-  assert.ok(at('Topics per day') < at('Revision days before target'));
-  assert.ok(at('Revision days before target') < at('Rest days'));
+  assert.ok(at('Topics per day') < at('Revision days'));
+  assert.ok(at('Revision days') < at('Rest days'));
 });
 
 test('plan form has no heading, labels, bordered fields, or dashed add chips', () => {
@@ -46,4 +46,29 @@ test('plan calendar matches TaskForm: pick stays open, red Cancel restores, Done
   assert.match(task, /className="text-sm font-bold text-\[#16336d\]" style=\{\{ minHeight: 0 \}\}>Done<\/button>/);
   assert.match(form, /setDateBefore\(draft\.targetDate\)/);
   assert.match(form, /targetDate: dateBefore/);
+});
+
+test('compact plain rows: no card, side-by-side steppers, plain rest days with dot', () => {
+  assert.match(form, /flex gap-\[18px\] px-1/);
+  assert.match(form, /label: 'Topics per day'/);
+  assert.match(form, /label: 'Revision days'/);
+  assert.doesNotMatch(form, /PillStepper|Revision days before target/);
+  assert.match(form, /mt-\[18px\] px-1/);
+  assert.match(form, /h-1 w-1 rounded-full bg-\[#16336d\]/);
+});
+
+test('tag popup above keyboard, focus stays, Done/outside/back all Done (task + plan)', () => {
+  const task = readFileSync(new URL('../src/web/components/tasks/TaskForm.tsx', import.meta.url), 'utf8');
+  const popup = readFileSync(new URL('../src/web/components/shared/TagPopup.tsx', import.meta.url), 'utf8');
+  for (const src of [form, task]) {
+    assert.match(src, /<TagPopup onDone=\{\(\) => setOpenPanel\(null\)\}>/);
+    assert.match(src, /openPanel !== 'tag'/);
+    assert.match(src, /aria-label="Tags and course"[\s\S]{0,200}onMouseDown=\{\(e\) => e\.preventDefault\(\)\}/);
+  }
+  assert.match(popup, /visualViewport/);
+  assert.match(popup, /bottom: keyboardInset \+ 8/);
+  assert.match(popup, /onMouseDown=\{\(e\) => e\.preventDefault\(\)\}[\s\S]{0,80}onClick=\{onDone\}/);
+  assert.match(popup, /bottomSheetTrap: trapId/);
+  assert.match(popup, /onDoneRef\.current\(\)/);
+  assert.match(popup, />\s*Done\s*<\/button>/);
 });

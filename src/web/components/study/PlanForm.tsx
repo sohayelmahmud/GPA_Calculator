@@ -3,7 +3,7 @@ import { capacityCheck, cleanTopics } from '@shared/studyPlan';
 import { Icon } from '@/components/shared';
 import BottomSheet from '@/components/shared/BottomSheet';
 import MiniCalendar from '@/components/shared/MiniCalendar';
-import PillStepper from '@/components/attendance/PillStepper';
+import TagPopup from '@/components/shared/TagPopup';
 import { isColorlessTag } from '@/components/tasks/TasksCard';
 import type { StudentHubExam } from '@/lib/studentHubApi';
 import { WEEKDAYS, dateLabel, type PlanDraft, type PlanTag } from './planHelpers';
@@ -42,10 +42,12 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
   }, []);
 
   useEffect(() => {
-    if (openPanel) {
+    // Tag popup never takes focus (keyboard stays open); only
+    // the date dialog blurs and refocuses on close.
+    if (openPanel && openPanel !== 'tag') {
       panelWasOpen.current = true;
       (document.activeElement as HTMLElement | null)?.blur();
-    } else if (panelWasOpen.current) {
+    } else if (!openPanel && panelWasOpen.current) {
       panelWasOpen.current = false;
       window.setTimeout(() => {
         (lastFocusRef.current === 'topics' ? topicsRef : nameRef).current?.focus({ preventScroll: true });
@@ -191,8 +193,9 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
             type="button"
             aria-label="Tags and course"
             aria-expanded={openPanel === 'tag'}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
+            className={`flex h-10 w-10 items-center justify-center rounded-full ${openPanel === 'tag' ? 'bg-[#eef2fa] text-[#16336d]' : 'text-[#475467]'}`}
             style={{ minHeight: 0, minWidth: 0 }}
           >
             <Icon name="tag" className="h-6 w-6" strokeWidth={2} />
@@ -204,17 +207,30 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
           </span>
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-bold text-[#344054]">
-            Topics per day{draftTopics.length ? ` · ${draftTopics.length} topics` : ''}
-          </span>
-          <PillStepper label="Topics per day" value={draft.topicsPerDay} min={1} max={50}
-            onChange={(value) => setDraft({ ...draft, topicsPerDay: value })} />
-        </div>
-        <div className="flex items-center justify-between gap-3 px-1">
-          <span className="text-sm font-bold text-[#344054]">Revision days before target</span>
-          <PillStepper label="Revision days before target" value={draft.revisionBufferDays} min={0} max={30}
-            onChange={(value) => setDraft({ ...draft, revisionBufferDays: value })} />
+        {/* Compact plain rows (Jim mock, 22 Dec 2026): no card/block,
+            Topics + Revision side by side, small white steppers. */}
+        <div className="flex gap-[18px] px-1">
+          {([
+            { label: 'Topics per day', value: draft.topicsPerDay, min: 1, max: 50, set: (v: number) => setDraft({ ...draft, topicsPerDay: v }) },
+            { label: 'Revision days', value: draft.revisionBufferDays, min: 0, max: 30, set: (v: number) => setDraft({ ...draft, revisionBufferDays: v }) },
+          ]).map((row) => (
+            <div key={row.label} className="flex-1">
+              <div className="mb-[7px] whitespace-nowrap text-[13px] text-[#667085]">{row.label}</div>
+              <div className="flex items-center gap-2.5">
+                <button type="button" aria-label={`Decrease ${row.label}`} disabled={row.value <= row.min}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => row.set(row.value - 1)}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-lg text-[#16336d] shadow-[0_1px_3px_rgba(23,34,53,.08)] disabled:opacity-40"
+                  style={{ minHeight: 0, minWidth: 0 }}>−</button>
+                <span className="min-w-[18px] text-center text-[17px] font-semibold text-[#172235]">{row.value}</span>
+                <button type="button" aria-label={`Increase ${row.label}`} disabled={row.value >= row.max}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => row.set(row.value + 1)}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-lg text-[#16336d] shadow-[0_1px_3px_rgba(23,34,53,.08)] disabled:opacity-40"
+                  style={{ minHeight: 0, minWidth: 0 }}>+</button>
+              </div>
+            </div>
+          ))}
         </div>
 
         {draftCapacity && draftTopics.length > 0 && !draftCapacity.fits && (
@@ -235,9 +251,9 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
           </p>
         )}
 
-        <div className="px-1">
-          <span className="mb-1.5 block text-xs font-bold text-[#475467]">Rest days</span>
-          <div className="flex gap-1.5">
+        <div className="mt-[18px] px-1">
+          <div className="mb-[7px] text-[13px] text-[#667085]">Rest days</div>
+          <div className="mt-1 flex">
             {WEEKDAYS.map((label, day) => {
               const selected = draft.restDays.includes(day);
               return (
@@ -245,14 +261,16 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
                   key={label}
                   type="button"
                   aria-pressed={selected}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => setDraft({
                     ...draft,
                     restDays: selected ? draft.restDays.filter((d) => d !== day) : [...draft.restDays, day],
                   })}
-                  className={`flex-1 rounded-full px-1 py-1.5 text-xs font-bold ${selected ? 'bg-[#16336d] text-white' : 'bg-[#eef2f7] text-[#475467]'}`}
+                  className={`flex-1 py-1.5 text-center text-sm ${selected ? 'font-bold text-[#16336d]' : 'text-[#475467]'}`}
                   style={{ minHeight: 0 }}
                 >
                   {label}
+                  {selected && <span className="mx-auto mt-[3px] block h-1 w-1 rounded-full bg-[#16336d]" />}
                 </button>
               );
             })}
@@ -260,9 +278,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
         </div>
 
         {openPanel === 'tag' && (
-          <>
-            <div className="app-popup-backdrop fixed inset-0 z-[65]" onMouseDown={() => setOpenPanel(null)} />
-            <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-72 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+          <TagPopup onDone={() => setOpenPanel(null)}>
               <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">Personal tags</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {taskTags.length === 0 && <span className="text-xs text-[#98a2b3]">No tags yet — create one in Plan settings.</span>}
@@ -300,11 +316,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
                   ))}
                 </div>
               </div>
-              <div className="mt-2 flex justify-end">
-                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
-              </div>
-            </div>
-          </>
+          </TagPopup>
         )}
 
         {openPanel === 'date' && (
