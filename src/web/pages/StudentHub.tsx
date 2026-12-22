@@ -1439,7 +1439,7 @@ export default function StudentHub({
   };
   if (invalidRoute) return <ErrorPage kind="404" />;
   return (
-    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-5' : activeTab === 'Today' ? 'pb-32 pt-4' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-6'}`}>
+    <div className={`studenthub-shell mx-auto min-h-screen w-full max-w-md px-5 text-[#1d2939] sm:px-6 ${isYouSubpage ? 'pb-6 pt-3' : activeTab === 'Today' ? 'pb-32 pt-2' : activeTab === 'Attendance' ? 'pb-32 pt-0' : 'pb-32 pt-3'}`}>
       {showInstallToast && <FloatingInstallToast onInstall={installApp} onDismiss={dismissInstallPrompt} />}
       <OnboardingTour isGuest={!user} userId={user?.id ?? null} waitForSync={Boolean(user) && !onboardingSyncReady && !loadOnboardingSeen()} />
       <ErrorBoundary resetKey={`${activeTab}-${location.key}`} onBack={() => selectTab('Today')}>

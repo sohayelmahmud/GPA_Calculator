@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StudentHubTask } from '@/lib/studentHubApi';
 import { Icon } from '../shared';
 import MiniCalendar from '../shared/MiniCalendar';
+import TagPopup from '../shared/TagPopup';
 import { isColorlessTag } from './TasksCard';
 import { dateStr, pad, type Draft, type TaskTagSel } from './taskDraft';
 
@@ -45,10 +46,12 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
   }, []);
 
   useEffect(() => {
-    if (openPanel) {
+    // Tag popup never takes focus (keyboard stays open); only
+    // date/time dialogs blur and refocus on close.
+    if (openPanel && openPanel !== 'tag') {
       panelWasOpen.current = true;
       (document.activeElement as HTMLElement | null)?.blur();
-    } else if (panelWasOpen.current) {
+    } else if (!openPanel && panelWasOpen.current) {
       panelWasOpen.current = false;
       window.setTimeout(() => {
         (lastFocusRef.current === 'details' ? detailsRef : titleRef).current?.focus({ preventScroll: true });
@@ -181,9 +184,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
         </div>
 
         {openPanel === 'tag' && (
-          <>
-            <div className="app-popup-backdrop fixed inset-0 z-[65]" onMouseDown={() => setOpenPanel(null)} />
-            <div ref={panelRef} className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-72 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
+          <TagPopup onDone={() => setOpenPanel(null)}>
               {tagGroups.map((g) => (
                 <div key={g.name} className="mb-2 last:mb-0">
                   <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#667085]">{g.name}</p>
@@ -223,11 +224,7 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                   ))}
                 </div>
               </div>
-              <div className="mt-2 flex justify-end">
-                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
-              </div>
-            </div>
-          </>
+          </TagPopup>
         )}
       </div>
 
@@ -257,8 +254,10 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
         <button
           type="button"
           aria-label="Tags and course"
+          aria-expanded={openPanel === 'tag'}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOpenPanel(openPanel === 'tag' ? null : 'tag')}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
+          className={`flex h-10 w-10 items-center justify-center rounded-full ${openPanel === 'tag' ? 'bg-[#eef2fa] text-[#16336d]' : 'text-[#475467]'}`}
           style={{ minHeight: 0, minWidth: 0 }}
         >
           <Icon name="tag" className="h-6 w-6" strokeWidth={2} />
@@ -310,8 +309,8 @@ export default function TaskForm({ draft, setDraft, editing, courses, tagGroups,
                 </button>
               )}
               <span className="flex items-center gap-5">
-                <button type="button" onClick={cancelDatePanel} className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>Cancel</button>
-                <button type="button" onClick={() => setOpenPanel(null)} className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
+                <button type="button" onClick={cancelDatePanel} className="text-sm font-bold text-red-600" style={{ minHeight: 0 }}>Cancel</button>
+                <button type="button" onClick={() => setOpenPanel(null)} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>Done</button>
               </span>
             </div>
           </div>
