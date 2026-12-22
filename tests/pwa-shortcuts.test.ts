@@ -21,3 +21,10 @@ test('PWA shortcuts open Tasks, Calendar, Papers and GPA tabs with icons', () =>
     for (const icon of shortcut.icons) assert.ok(existsSync(new URL(`../public${icon.src}`, import.meta.url)), icon.src);
   }
 });
+
+test('install toast dismiss does not cover the Install button', () => {
+  const toast = readFileSync(new URL('../src/web/components/install/FloatingInstallToast.tsx', import.meta.url), 'utf8');
+  // Global button min 44x44 made the absolute dismiss a 44px box over the pill's right edge.
+  assert.match(toast, /style=\{\{ minHeight: 0, minWidth: 0 \}\}[^>]*aria-label="Dismiss install prompt"|aria-label="Dismiss install prompt" style=\{\{ minHeight: 0, minWidth: 0 \}\}/);
+  assert.match(toast, /className="shrink-0 rounded-full bg-\[#16336d\][^"]*">Install<\/button>/);
+});

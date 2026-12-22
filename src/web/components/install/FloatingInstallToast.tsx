@@ -16,8 +16,8 @@ export default function FloatingInstallToast({
         <p className="text-sm font-semibold">Take StudentHub with you</p>
         <p className="mt-0.5 text-xs text-[#737b86]">Install the app for easy access.</p>
       </div>
-      <button type="button" onClick={onInstall} className="rounded-full bg-[#16336d] px-3 py-2 text-xs font-semibold text-white">Install</button>
-      <button type="button" onClick={onDismiss} aria-label="Dismiss install prompt" className="absolute right-2 top-2 rounded-md p-1.5 text-[#667085] hover:bg-[#f3f4f1]">
+      <button type="button" onClick={onInstall} className="shrink-0 rounded-full bg-[#16336d] px-3 py-2 text-xs font-semibold text-white">Install</button>
+      <button type="button" onClick={onDismiss} aria-label="Dismiss install prompt" style={{ minHeight: 0, minWidth: 0 }} className="absolute right-2 top-2 rounded-md p-1.5 text-[#667085] hover:bg-[#f3f4f1]">
         <span aria-hidden="true">×</span>
       </button>
     </aside>
