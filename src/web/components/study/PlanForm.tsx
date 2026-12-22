@@ -28,6 +28,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
   onCancel: () => void;
 }) {
   const [openPanel, setOpenPanel] = useState<'tag' | 'date' | null>(null);
+  const [dateBefore, setDateBefore] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const topicsRef = useRef<HTMLTextAreaElement>(null);
   const lastFocusRef = useRef<'name' | 'topics'>('name');
@@ -58,11 +59,12 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
-      setOpenPanel(null);
+      if (openPanel === 'date') cancelDatePanel();
+      else setOpenPanel(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openPanel]);
+  }, [openPanel, draft, dateBefore]);
 
   const keepFocusOnBlankTap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (openPanel) return;
@@ -70,6 +72,19 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
     if (target.closest('button, input, textarea, select, a, [role="button"]')) return;
     e.preventDefault();
     (lastFocusRef.current === 'topics' ? topicsRef : nameRef).current?.focus({ preventScroll: true });
+  };
+
+  // Calendar behaviour exactly like TaskForm: picking a date
+  // selects it but keeps the panel open; Done keeps the pick,
+  // Cancel (or backdrop/Escape) restores the before-value.
+  const openDatePanel = () => {
+    if (openPanel === 'date') { setOpenPanel(null); return; }
+    setDateBefore(draft.targetDate);
+    setOpenPanel('date');
+  };
+  const cancelDatePanel = () => {
+    if (dateBefore !== null) setDraft({ ...draft, targetDate: dateBefore });
+    setOpenPanel(null);
   };
 
   const draftTopics = cleanTopics(draft.topicsText);
@@ -116,7 +131,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
           <div className="flex flex-wrap items-center gap-1.5 px-1">
             {draft.targetDate && (
               <span className="flex items-center gap-1 rounded-full border border-[#98a2b3] py-1.5 pl-3 pr-1.5 text-xs font-semibold text-[#344054]">
-                <button type="button" onClick={() => setOpenPanel('date')} style={{ minHeight: 0 }}>
+                <button type="button" onClick={openDatePanel} style={{ minHeight: 0 }}>
                   {dateLabel(draft.targetDate)}
                 </button>
                 <button
@@ -166,7 +181,7 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
             type="button"
             aria-label="Target date"
             aria-expanded={openPanel === 'date'}
-            onClick={() => setOpenPanel(openPanel === 'date' ? null : 'date')}
+            onClick={openDatePanel}
             className="flex h-10 w-10 items-center justify-center rounded-full text-[#475467]"
             style={{ minHeight: 0, minWidth: 0 }}
           >
@@ -294,14 +309,14 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
 
         {openPanel === 'date' && (
           <>
-            <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={() => setOpenPanel(null)} />
+            <div className="app-popup-backdrop fixed inset-0 z-[65]" onClick={cancelDatePanel} />
             <div className="picker-overlay fixed left-1/2 top-1/2 z-[70] max-h-[86dvh] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[#e7e8e3] p-3 shadow-xl">
               <MiniCalendar value={draft.targetDate}
-                onPick={(d) => { setDraft({ ...draft, targetDate: d }); setOpenPanel(null); }} />
+                onPick={(d) => setDraft({ ...draft, targetDate: d })} />
               {draftExam && draft.targetDate !== draftExam.date.slice(0, 10) && (
                 <button
                   type="button"
-                  onClick={() => { setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) }); setOpenPanel(null); }}
+                  onClick={() => setDraft({ ...draft, targetDate: draftExam.date.slice(0, 10) })}
                   className="mt-2 rounded-full bg-[#eef2fa] px-3 py-1.5 text-xs font-bold text-[#16336d]"
                   style={{ minHeight: 0 }}
                 >
@@ -309,10 +324,14 @@ export default function PlanForm({ draft, setDraft, courses, taskTags, exams, to
                 </button>
               )}
               <div className="mt-2 flex items-center justify-between">
-                <button type="button" onClick={() => { setDraft({ ...draft, targetDate: '' }); setOpenPanel(null); }}
+                <button type="button" onClick={() => setDraft({ ...draft, targetDate: '' })}
                   className="min-h-11 px-2 text-sm font-bold text-[#667085]" style={{ minHeight: 44 }}>No date</button>
-                <button type="button" onClick={() => setOpenPanel(null)}
-                  className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
+                <span className="flex items-center gap-5">
+                  <button type="button" onClick={cancelDatePanel}
+                    className="min-h-11 px-2 text-sm font-bold text-red-600" style={{ minHeight: 44 }}>Cancel</button>
+                  <button type="button" onClick={() => setOpenPanel(null)}
+                    className="min-h-11 px-2 text-sm font-bold text-[#16336d]" style={{ minHeight: 44 }}>Done</button>
+                </span>
               </div>
             </div>
           </>

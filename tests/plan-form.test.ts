@@ -32,3 +32,13 @@ test('plan form uses TaskForm clock/tag icons and combined tags+course panel', (
   assert.match(form, />Course</);
   assert.doesNotMatch(form, /'course' \| 'date'|'tag' \| 'course'/);
 });
+
+test('plan calendar matches TaskForm: pick stays open, red Cancel restores, Done keeps', () => {
+  const task = readFileSync(new URL('../src/web/components/tasks/TaskForm.tsx', import.meta.url), 'utf8');
+  assert.match(form, /onPick=\{\(d\) => setDraft\(\{ \.\.\.draft, targetDate: d \}\)\}/);
+  assert.doesNotMatch(form, /targetDate: d \}\); setOpenPanel\(null\)/);
+  assert.match(form, /onClick=\{cancelDatePanel\}\s+className="[^"]*text-red-600"[^>]*>Cancel<\/button>/);
+  assert.match(task, /onClick=\{cancelDatePanel\} className="[^"]*text-red-600"[^>]*>Cancel<\/button>/);
+  assert.match(form, /setDateBefore\(draft\.targetDate\)/);
+  assert.match(form, /targetDate: dateBefore/);
+});
