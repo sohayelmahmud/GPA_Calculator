@@ -208,6 +208,12 @@ export default function NotesPage({
   // 2026: typing "oop" showed No matching courses because CSC241
   // was excluded). No query keeps the old list: other courses
   // with materials under my courses.
+  // Default list is own courses with materials only, like
+  // Past Papers (Jim, 25 Dec 2026): empty course cards waste
+  // space. All toggle searches every course.
+  const myWithMaterials = myCourses.filter((course) => list.some(
+    (material) => material.courseCode.toUpperCase() === course.code.toUpperCase(),
+  ));
   const courseResults = courseQuery.trim()
     ? searchNotesCourses(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery)
     : otherCourses.map((course) => ({ ...course, mine: false }));
@@ -312,7 +318,7 @@ export default function NotesPage({
         <CourseMaterials
           key={courseParam}
           title={name}
-          subtitle={isAll ? 'Slides, notes and resources from every course' : code}
+          subtitle={isAll ? 'Slides, notes and resources from every course' : ''}
           materials={courseMaterials}
           grouped={isAll}
           initialKind={(MATERIAL_KINDS.some((entry) => entry.kind === kindParam) ? kindParam : 'slides') as MaterialKind}
@@ -368,7 +374,7 @@ export default function NotesPage({
           <span className="min-w-0 flex-1">
             <span className="block break-words text-sm font-semibold leading-snug text-[#172235]">
               {course.code}
-              <span className="font-normal text-[#667085]"> · {course.name}</span>
+              <span> · {course.name}</span>
             </span>
             <span className="mt-0.5 block text-xs text-[#667085]">
               {course.mine ? 'Your course · ' : ''}
@@ -500,7 +506,13 @@ export default function NotesPage({
           {/* While searching other courses, my courses step aside so
               results sit right under the search box. */}
           {!courseQuery.trim() && (
-            <div className="notes-course-grid space-y-2">{myCourses.map(courseCard)}</div>
+            myWithMaterials.length > 0 ? (
+              <div className="notes-course-grid space-y-2">{myWithMaterials.map(courseCard)}</div>
+            ) : (
+              <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
+                No materials in your courses yet. Turn on All courses to browse everything.
+              </p>
+            )
           )}
           {showAll && (
             courseResults.length > 0 ? (
@@ -548,8 +560,8 @@ function MaterialRow({
       ? { bottom: window.innerHeight - rect.top + 4, right }
       : { top: rect.bottom + 4, right });
   };
-  const meta = [showCourse ? material.courseCode : null, materialMeta(material) || null]
-    .filter(Boolean).join(' · ');
+  const metaRest = [showCourse ? material.courseCode : null,
+    materialMeta({ ...material, label: '' }) || null].filter(Boolean).join(' · ');
   return (
     <div className={`relative flex items-center ${divided ? 'border-t border-[#eef2f8]' : ''}`}>
       <button
@@ -567,7 +579,15 @@ function MaterialRow({
           {material.details?.trim() && (
             <span className="mt-0.5 block line-clamp-2 text-[12.5px] text-[#667085]">{material.details}</span>
           )}
-          {meta && <span className="mt-0.5 block text-[12.5px] text-[#667085]">{meta}</span>}
+          {(material.label?.trim() || metaRest) && (
+            <span className="mt-0.5 block text-[12.5px] text-[#667085]">
+              {material.label?.trim() && (
+                <span className="font-bold text-[#16336d]">{material.label.trim()}</span>
+              )}
+              {material.label?.trim() && metaRest ? ' · ' : ''}
+              {metaRest}
+            </span>
+          )}
         </span>
         {!onBookmark && !canManage && (
           <Icon name="chevron" className="h-[19px] w-[19px] shrink-0 text-[#a5b2c6]" />
@@ -768,14 +788,23 @@ function CourseMaterials({
         )}
       </div>
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
-      <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>
+      {subtitle && <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>}
 
       <div className="relative mb-3 mt-3.5 flex items-stretch gap-2">
         <div
           role="tablist"
           aria-label="Material type"
-          className="notes-seg flex min-w-0 flex-1 rounded-full bg-[#e2eaf6]/85 p-[5px] shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)]"
+          className="notes-seg relative flex min-w-0 flex-1 rounded-full bg-[#e2eaf6]/85 p-[5px] shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)]"
         >
+          <span
+            aria-hidden
+            className="notes-seg-thumb absolute bottom-[5px] top-[5px] rounded-full bg-white shadow-[0_2px_8px_rgba(22,51,109,0.14)] transition-transform duration-300 ease-out"
+            style={{
+              left: 5,
+              width: `calc((100% - 10px) / ${MATERIAL_KINDS.length})`,
+              transform: `translateX(${Math.max(0, MATERIAL_KINDS.findIndex((entry) => entry.kind === kind)) * 100}%)`,
+            }}
+          />
           {MATERIAL_KINDS.map((entry) => {
             const selected = kind === entry.kind;
             return (
@@ -785,9 +814,9 @@ function CourseMaterials({
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setKind(entry.kind)}
-                className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-0.5 py-2.5 text-[14.5px] leading-none ${
+                className={`relative z-10 min-w-0 flex-1 whitespace-nowrap rounded-full px-0.5 py-2.5 text-[14.5px] leading-none transition-colors duration-300 ${
                   selected
-                    ? 'notes-seg-on bg-white font-bold text-[#172235] shadow-[0_2px_8px_rgba(22,51,109,0.14)]'
+                    ? 'notes-seg-on font-bold text-[#172235]'
                     : 'font-semibold text-[#5b6b84]'
                 }`}
                 style={{ minHeight: 0 }}
