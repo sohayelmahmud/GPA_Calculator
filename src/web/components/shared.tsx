@@ -71,7 +71,8 @@ export type IconName =
   | 'presentation'
   | 'pdf'
   | 'link'
-  | 'search';
+  | 'search'
+  | 'sort';
 
 export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: { name: IconName; className?: string; strokeWidth?: number; percent?: number }) {
   const common = {
@@ -111,6 +112,10 @@ export function Icon({ name, className = 'h-5 w-5', strokeWidth, percent = 0 }: 
       return <svg {...common}><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5" /><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7L12.5 18.5" /></svg>;
     case 'search':
       return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>;
+    case 'sort':
+      // Lines shrinking top to bottom with a down arrow: the
+      // Notes slider sort button (Jim, 25 Dec 2026).
+      return <svg {...common}><path d="M4 6h9M4 11h6M4 16h3" /><path d="M17 5v13m0 0 3.5-3.5M17 18l-3.5-3.5" /></svg>;
     case 'grid':
       return <svg {...common}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>;
     case 'compass':

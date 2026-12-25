@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  MATERIAL_MAX_BYTES, canManageMaterials, materialCounts, materialIconName,
-  materialMeta, searchMaterials, searchNotesCourses, validateMaterialInput,
-  type Material,
+  DEFAULT_MATERIAL_SORT, MATERIAL_MAX_BYTES, MATERIAL_SORTS,
+  canManageMaterials, isMaterialSort, materialCounts, materialIconName,
+  materialMeta, searchMaterials, searchNotesCourses, sortMaterials,
+  validateMaterialInput, type Material,
 } from '../src/shared/materials.ts';
 import {
   destinationForTab, destinationMeta, pairLevelFor, pairToggleMode,
@@ -125,9 +126,9 @@ test('about star link points at the renamed repo', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
 });
 
-test('shell v85 and materials offline cache', () => {
+test('shell v86 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v85/);
+  assert.match(sw, /studenthub-shell-v86/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -185,4 +186,40 @@ test('material row icon: PDF for files, link only for link resources', () => {
   assert.doesNotMatch(page, /KIND_ICON/);
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
   assert.match(shared, /case 'pdf':/);
+});
+
+test('material sort: recent first default, oldest, title both ways', () => {
+  const list = [
+    material({ id: 1, title: 'Unit 10 — Files', createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-25T00:00:00Z' }),
+    material({ id: 2, title: 'Unit 2 — Classes', createdAt: '2026-12-22T00:00:00Z' }),
+    material({ id: 3, title: 'abstract classes', createdAt: '2026-12-24T00:00:00Z' }),
+  ];
+  // Default is recent first by upload time: the edited-old file
+  // (id 1, updated last) does not jump to the top.
+  assert.equal(DEFAULT_MATERIAL_SORT, 'recent');
+  assert.deepEqual(sortMaterials(list, 'recent').map((m) => m.id), [3, 2, 1]);
+  assert.deepEqual(sortMaterials(list, 'oldest').map((m) => m.id), [1, 2, 3]);
+  // Title sort is case-insensitive and numeric (Unit 2 < Unit 10).
+  assert.deepEqual(sortMaterials(list, 'title-asc').map((m) => m.id), [3, 2, 1]);
+  assert.deepEqual(sortMaterials(list, 'title-desc').map((m) => m.id), [1, 2, 3]);
+  // Input never mutated; unknown stored values fall back.
+  assert.deepEqual(list.map((m) => m.id), [1, 2, 3]);
+  assert.equal(isMaterialSort('recent'), true);
+  assert.equal(isMaterialSort('bogus'), false);
+  assert.deepEqual(
+    MATERIAL_SORTS.map((entry) => entry.label),
+    ['Recent first', 'Oldest first', 'Title A-Z', 'Title Z-A'],
+  );
+  // Search keeps the chosen order.
+  assert.deepEqual(
+    searchMaterials(sortMaterials(list, 'oldest'), 'unit').map((m) => m.id),
+    [1, 2],
+  );
+  // Slider sort button + menu + remembered choice are wired.
+  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /aria-label="Sort materials"/);
+  assert.match(page, /sortMaterials\(/);
+  assert.match(page, /loadMaterialSort\(userId\)/);
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'sort':/);
 });

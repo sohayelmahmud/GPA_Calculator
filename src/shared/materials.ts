@@ -59,6 +59,43 @@ export function searchMaterials(materials: Material[], query: string): Material[
   });
 }
 
+/** Course-page sort (Jim, 25 Dec 2026): recent first by default,
+ *  because the newest upload is what students read first; the
+ *  rest is the user's choice from the slider's sort button. */
+export type MaterialSort = 'recent' | 'oldest' | 'title-asc' | 'title-desc';
+
+export const MATERIAL_SORTS: { sort: MaterialSort; label: string }[] = [
+  { sort: 'recent', label: 'Recent first' },
+  { sort: 'oldest', label: 'Oldest first' },
+  { sort: 'title-asc', label: 'Title A-Z' },
+  { sort: 'title-desc', label: 'Title Z-A' },
+];
+
+export const DEFAULT_MATERIAL_SORT: MaterialSort = 'recent';
+
+export function isMaterialSort(value: unknown): value is MaterialSort {
+  return MATERIAL_SORTS.some((entry) => entry.sort === value);
+}
+
+/** Sorted copy; input order never mutated. Recent/oldest key on
+ *  upload time (createdAt), so editing a title does not jump an
+ *  old file to the top. Ties fall back to id, then title. */
+export function sortMaterials(materials: Material[], sort: MaterialSort): Material[] {
+  const byTitle = (a: Material, b: Material) =>
+    a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' })
+    || b.id - a.id;
+  const byUpload = (a: Material, b: Material) =>
+    a.createdAt.localeCompare(b.createdAt) || a.id - b.id;
+  const sorted = [...materials];
+  switch (sort) {
+    case 'oldest': return sorted.sort(byUpload);
+    case 'title-asc': return sorted.sort(byTitle);
+    case 'title-desc': return sorted.sort((a, b) => byTitle(b, a));
+    case 'recent':
+    default: return sorted.sort((a, b) => byUpload(b, a));
+  }
+}
+
 export function formatMaterialSize(bytes: number | null | undefined): string {
   if (!bytes) return '';
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;

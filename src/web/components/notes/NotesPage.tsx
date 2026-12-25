@@ -1,12 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  MATERIAL_KINDS, canManageMaterials, formatMaterialSize, materialCounts,
-  materialIconName, materialMeta, searchMaterials, searchNotesCourses,
-  validateMaterialInput,
-  type Material, type MaterialInputErrors, type MaterialKind,
+  MATERIAL_KINDS, MATERIAL_SORTS, canManageMaterials, formatMaterialSize,
+  materialCounts, materialIconName, materialMeta, searchMaterials,
+  searchNotesCourses, sortMaterials, validateMaterialInput,
+  type Material, type MaterialInputErrors, type MaterialKind, type MaterialSort,
 } from '@shared/materials';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
+import { historyStateWith, isBottomSheetTrapEntry } from '@shared/backNavigation';
 import { mergeSavedPapers } from '@shared/savedPapers';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { Card, Icon, Skeleton } from '../shared';
@@ -17,9 +18,10 @@ import {
   applyMaterialBookmarkToggle, createMaterial, deleteMaterial, fetchMaterials,
   fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
-  loadMaterialBookmarks, loadPendingMaterialSaved, loadRecentMaterials,
-  markMaterialBookmarksSynced, materialFileUrl, rememberRecentMaterial,
-  saveCachedMaterials, setLocalMaterialBookmarks, setPendingMaterialSaved,
+  loadMaterialBookmarks, loadMaterialSort, loadPendingMaterialSaved,
+  loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
+  rememberRecentMaterial, saveCachedMaterials, saveMaterialSort,
+  setLocalMaterialBookmarks, setPendingMaterialSaved,
   setSavedMaterial, updateMaterial,
 } from './materialStore';
 
@@ -285,6 +287,7 @@ export default function NotesPage({
           initialKind={(MATERIAL_KINDS.some((entry) => entry.kind === kindParam) ? kindParam : 'slides') as MaterialKind}
           canManage={canManage}
           canAdd={canManage && !isAll}
+          userId={userId}
           courseId={courseId}
           loading={materials === null}
           bookmarks={bookmarks}
@@ -568,7 +571,7 @@ function MaterialRow({
 
 function CourseMaterials({
   title, subtitle, materials, grouped, initialKind, canManage, canAdd,
-  courseId, loading, bookmarks, onBookmark, onBack, onOpen, onChanged, onDeleted,
+  userId, courseId, loading, bookmarks, onBookmark, onBack, onOpen, onChanged, onDeleted,
 }: {
   title: string;
   subtitle: string;
@@ -577,6 +580,7 @@ function CourseMaterials({
   initialKind: MaterialKind;
   canManage: boolean;
   canAdd: boolean;
+  userId: string | null;
   courseId: string;
   loading: boolean;
   bookmarks: number[];
@@ -590,10 +594,47 @@ function CourseMaterials({
   const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState<{ editing: Material | null } | null>(null);
   const [toast, setToast] = useState('');
+  // Sort (Jim, 25 Dec 2026): recent first unless the user picks
+  // otherwise; the choice is remembered per account on this
+  // device. Saved/Recent views keep their own order.
+  const [sort, setSort] = useState<MaterialSort>(() => loadMaterialSort(userId));
+  const [sortOpen, setSortOpen] = useState(false);
+  useEffect(() => { setSort(loadMaterialSort(userId)); }, [userId]);
+  const chooseSort = (next: MaterialSort) => {
+    setSort(next);
+    saveMaterialSort(userId, next);
+    setSortOpen(false);
+  };
+  // Phone back closes the sort menu first; closing any other way
+  // pops the trap so entries never stack (GridMenu pattern).
+  const sortTrapId = useRef(`material-sort-${Math.random().toString(36).slice(2)}`);
+  const sortTrapActive = useRef(false);
+  useEffect(() => {
+    if (!sortOpen) return;
+    window.history.pushState(
+      historyStateWith(window.history.state, { bottomSheetTrap: sortTrapId.current }), '',
+    );
+    sortTrapActive.current = true;
+    const onPop = () => {
+      if (isBottomSheetTrapEntry(window.history.state, sortTrapId.current)) return;
+      sortTrapActive.current = false;
+      setSortOpen(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (sortTrapActive.current && isBottomSheetTrapEntry(window.history.state, sortTrapId.current)) {
+        sortTrapActive.current = false;
+        window.history.back();
+      }
+    };
+  }, [sortOpen]);
+  const closeSort = () => setSortOpen(false);
   const counts = materialCounts(materials);
-  const inKind = materials
-    .filter((material) => material.kind === kind)
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const inKind = sortMaterials(
+    materials.filter((material) => material.kind === kind),
+    sort,
+  );
   const visible = searchMaterials(inKind, query);
   const activeEntry = MATERIAL_KINDS.find((entry) => entry.kind === kind) ?? MATERIAL_KINDS[0];
 
@@ -648,32 +689,87 @@ function CourseMaterials({
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
       <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>
 
-      <div
-        role="tablist"
-        aria-label="Material type"
-        className="notes-seg mb-3 mt-3.5 flex rounded-full bg-[#e2eaf6]/85 p-[5px] shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)]"
-      >
-        {MATERIAL_KINDS.map((entry) => {
-          const selected = kind === entry.kind;
-          return (
+      <div className="relative mb-3 mt-3.5 flex items-stretch gap-2">
+        <div
+          role="tablist"
+          aria-label="Material type"
+          className="notes-seg flex min-w-0 flex-1 rounded-full bg-[#e2eaf6]/85 p-[5px] shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)]"
+        >
+          {MATERIAL_KINDS.map((entry) => {
+            const selected = kind === entry.kind;
+            return (
+              <button
+                key={entry.kind}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setKind(entry.kind)}
+                className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-0.5 py-2.5 text-[14.5px] leading-none ${
+                  selected
+                    ? 'notes-seg-on bg-white font-bold text-[#172235] shadow-[0_2px_8px_rgba(22,51,109,0.14)]'
+                    : 'font-semibold text-[#5b6b84]'
+                }`}
+                style={{ minHeight: 0 }}
+              >
+                {entry.label}
+                <span className="ml-[3px] text-xs font-bold text-[#8a97ab]">{counts[entry.kind]}</span>
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          aria-label="Sort materials"
+          aria-haspopup="menu"
+          aria-expanded={sortOpen}
+          onClick={() => (sortOpen ? closeSort() : setSortOpen(true))}
+          className={`notes-sort-btn flex w-11 shrink-0 items-center justify-center rounded-full shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)] ${
+            sort === 'recent'
+              ? 'notes-sort-default bg-[#e2eaf6]/85 text-[#16336d]'
+              : 'bg-[#16336d] text-white'
+          }`}
+          style={{ minHeight: 0, minWidth: 44 }}
+        >
+          <Icon name="sort" className="h-5 w-5" />
+        </button>
+        {sortOpen && (
+          <>
             <button
-              key={entry.kind}
               type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setKind(entry.kind)}
-              className={`min-w-0 flex-1 whitespace-nowrap rounded-full px-0.5 py-2.5 text-[14.5px] leading-none ${
-                selected
-                  ? 'notes-seg-on bg-white font-bold text-[#172235] shadow-[0_2px_8px_rgba(22,51,109,0.14)]'
-                  : 'font-semibold text-[#5b6b84]'
-              }`}
-              style={{ minHeight: 0 }}
+              aria-hidden
+              tabIndex={-1}
+              className="fixed inset-0 z-30 cursor-default"
+              style={{ minHeight: 0, minWidth: 0 }}
+              onClick={closeSort}
+            />
+            <div
+              role="menu"
+              aria-label="Sort materials"
+              className="picker-overlay absolute right-0 top-full z-40 mt-2 w-52 overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-xl"
             >
-              {entry.label}
-              <span className="ml-[3px] text-xs font-bold text-[#8a97ab]">{counts[entry.kind]}</span>
-            </button>
-          );
-        })}
+              {MATERIAL_SORTS.map((entry) => {
+                const selected = sort === entry.sort;
+                return (
+                  <button
+                    key={entry.sort}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    className="picker-option flex w-full items-center justify-between gap-2.5 px-4 py-3 text-left text-sm font-semibold"
+                    onClick={() => chooseSort(entry.sort)}
+                  >
+                    {entry.label}
+                    {selected && (
+                      <span className="text-[#16336d]">
+                        <Icon name="check" className="h-4 w-4" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
       </div>
 
       <label className="notes-search mb-2.5 flex items-center gap-2 rounded-2xl bg-white/80 px-3.5 py-1 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">

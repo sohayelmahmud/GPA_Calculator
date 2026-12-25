@@ -1,4 +1,7 @@
-import type { Material, MaterialKind } from '@shared/materials';
+import {
+  DEFAULT_MATERIAL_SORT, isMaterialSort,
+  type Material, type MaterialKind, type MaterialSort,
+} from '@shared/materials';
 import type { PendingSaved } from '@shared/savedPapers';
 import { ownerScopedKey } from '@shared/accountScope';
 import { isActiveAccountOwner } from '@/lib/activeAccount';
@@ -10,6 +13,7 @@ import { isActiveAccountOwner } from '@/lib/activeAccount';
 // of what was opened, same rule as recent papers.
 const LIST_KEY = 'studenthub_materials_v1';
 const RECENT_KEY = 'studenthub_recent_materials_v1';
+const SORT_KEY = 'studenthub_material_sort_v1';
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -45,6 +49,18 @@ export function forgetRecentMaterial(id: number, ownerId: string | null): Materi
   const next = loadRecentMaterials(ownerId).filter((m) => m.id !== id);
   write(ownerScopedKey(RECENT_KEY, ownerId), next);
   return next;
+}
+
+/** Course-page sort choice, remembered on this device per account
+ *  (guests get their own), like the other account-scoped caches.
+ *  No server preference: it is a view choice, not account data. */
+export function loadMaterialSort(ownerId: string | null): MaterialSort {
+  const value = read<unknown>(ownerScopedKey(SORT_KEY, ownerId), DEFAULT_MATERIAL_SORT);
+  return isMaterialSort(value) ? value : DEFAULT_MATERIAL_SORT;
+}
+
+export function saveMaterialSort(ownerId: string | null, sort: MaterialSort) {
+  write(ownerScopedKey(SORT_KEY, ownerId), sort);
 }
 
 async function errorMessage(response: Response, fallback: string): Promise<string> {
