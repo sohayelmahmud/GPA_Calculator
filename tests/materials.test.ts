@@ -891,3 +891,50 @@ test('resource edit switches PDF <-> link, old copy cleared', async () => {
     assert.equal(res.status, 400);
   } finally { b2.restore(); }
 });
+
+// ─── Title edit, exact frontend payload ─────────────────────────
+
+test('owner title edit with the full sheet payload saves (ready + converting)', async () => {
+  const h = makeDb(); const env = envFor(h);
+  const owner = addUser(h, 'owner', 'owner@x.test');
+  // envFor owner recognition: ADMIN_EMAILS in envFor is owner@x.test
+  const b2 = fakeB2();
+  try {
+    const res = await upload(env, owner,
+      { courseId: 'CSC241', kind: 'slides', title: '01. Lecture 1', details: 'Introduction', label: 'Test' },
+      { name: 'lec1.pdf', bytes: PDF });
+    assert.equal(res.status, 201);
+    const { material } = await res.json();
+    // Exactly what updateMaterial sends for a metadata edit.
+    const patch = await req(env, owner, `/api/materials/${material.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '01. Lecture 1 — Introduction', details: 'Introduction',
+        label: 'Test', linkUrl: null,
+      }),
+    });
+    assert.equal(patch.status, 200);
+    assert.equal((await patch.json()).material.title, '01. Lecture 1 — Introduction');
+    assert.equal(h.one('SELECT title FROM course_materials WHERE id = ?', material.id).title,
+      '01. Lecture 1 — Introduction');
+
+    // A still-converting PPTX (no PDF yet) edits the same way and
+    // keeps its conversion state.
+    h.raw(`INSERT INTO course_materials
+      (course_id, kind, title, storage_provider, original_key, conversion_status,
+       created_at, updated_at)
+      VALUES ('CSC102', 'slides', '02. Lecture 2', 'b2', 'slides/x.pptx', 'converting', ?, ?)`,
+      new Date().toISOString(), new Date().toISOString());
+    const convId = h.one('SELECT MAX(id) AS id FROM course_materials').id;
+    const patch2 = await req(env, owner, `/api/materials/${convId}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: '02. Lecture 2 — Sets', details: null, label: null, linkUrl: null,
+      }),
+    });
+    assert.equal(patch2.status, 200);
+    const row = h.one('SELECT title, conversion_status FROM course_materials WHERE id = ?', convId);
+    assert.equal(row.title, '02. Lecture 2 — Sets');
+    assert.equal(row.conversion_status, 'converting');
+  } finally { b2.restore(); }
+});

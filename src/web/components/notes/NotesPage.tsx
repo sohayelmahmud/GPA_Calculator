@@ -1007,9 +1007,14 @@ function MaterialSheet({
 
   return (
     <BottomSheet label={editing ? `Edit ${entry.label.toLowerCase()}` : entry.addLabel} onClose={onClose}>
+      {/* Save/Cancel keep focus on mousedown (TaskForm pattern):
+          blurring first closes the keyboard, the sheet drops, and
+          the tap misses Save / lands on the backdrop, closing the
+          sheet unsaved — Jim's title edit that did not add. */}
       <div className="flex items-center justify-between px-1 pb-1 pt-1">
         <button
           type="button"
+          onMouseDown={(event) => event.preventDefault()}
           onClick={onClose}
           className="text-sm font-bold text-red-600"
           style={{ minHeight: 0 }}
@@ -1021,6 +1026,7 @@ function MaterialSheet({
         </h2>
         <button
           type="button"
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => void save()}
           disabled={saving}
           className="text-sm font-bold text-[#16336d] disabled:opacity-50"
@@ -1031,6 +1037,11 @@ function MaterialSheet({
       </div>
 
       <div className="space-y-3 px-1 pb-2 pt-2">
+        {formError && (
+          <p role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
+            {formError}
+          </p>
+        )}
         <div>
           <label htmlFor="material-title" className="mb-1 block text-xs font-bold text-[#475467]">Title</label>
           <input
@@ -1097,6 +1108,7 @@ function MaterialSheet({
             />
             <button
               type="button"
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => fileInputRef.current?.click()}
               className={`flex w-full items-center gap-2.5 rounded-xl border border-dashed px-3.5 py-3 text-left text-sm font-semibold ${
                 errors.file ? 'border-[#d92d20] text-red-700' : 'border-[#aebfd9] text-[#16336d]'
@@ -1139,11 +1151,6 @@ function MaterialSheet({
           </div>
         )}
 
-        {formError && (
-          <p role="alert" className="rounded-xl bg-red-50 px-3 py-2.5 text-sm font-semibold text-red-700">
-            {formError}
-          </p>
-        )}
       </div>
     </BottomSheet>
   );

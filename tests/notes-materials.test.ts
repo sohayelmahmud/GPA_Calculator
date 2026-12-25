@@ -126,9 +126,9 @@ test('about star link points at the renamed repo', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
 });
 
-test('shell v89 and materials offline cache', () => {
+test('shell v90 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v89/);
+  assert.match(sw, /studenthub-shell-v90/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -267,4 +267,21 @@ test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
     kind: 'resources', title: 'R', linkUrl: '', editing: true, hasFile: false,
     file: { name: 'r.pdf', type: 'application/pdf', size: 10 },
   }), {});
+});
+
+test('material edit sheet Save keeps focus so the tap cannot miss', () => {
+  // Jim, 25 Dec 2026: editing a title and tapping Save did not
+  // add it. The sheet rides above the keyboard; blurring the
+  // title first closes the keyboard, the sheet drops mid-tap,
+  // and the click misses Save (or lands on the backdrop and
+  // closes unsaved). TaskForm/PlanForm guard this with
+  // onMouseDown preventDefault; the material sheet must too,
+  // and a failed save's error must sit at the top, visible
+  // above the keyboard, not below the last field.
+  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const sheet = page.slice(page.indexOf('function MaterialSheet'));
+  assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{onClose\}/);
+  assert.match(sheet, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}\s*\n\s*onClick=\{\(\) => void save\(\)\}/);
+  assert.ok(sheet.indexOf('role="alert"') < sheet.indexOf('id="material-title"'),
+    'form error renders above the title field');
 });
