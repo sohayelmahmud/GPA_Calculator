@@ -146,10 +146,11 @@ export async function signSigV4(input: SignInput): Promise<SignedRequest> {
 // ─── B2 object operations ────────────────────────────────────────
 
 /** Random, unguessable object key under a kind prefix:
- *  slides/<uuid>.pdf, notes/<uuid>.pdf, resources/<uuid>.pdf.
+ *  slides/<uuid>.pdf (or .ppt/.pptx for a retained original),
+ *  notes/<uuid>.pdf, resources/<uuid>.pdf.
  *  The original filename is never part of the key. */
-export function materialStorageKey(kind: string): string {
-    return `${kind}/${crypto.randomUUID()}.pdf`;
+export function materialStorageKey(kind: string, ext = 'pdf'): string {
+    return `${kind}/${crypto.randomUUID()}.${ext}`;
 }
 
 function objectUrl(config: StorageConfig, key: string): string {

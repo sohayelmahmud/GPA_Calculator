@@ -1,8 +1,9 @@
 import { searchCourses, type SearchableCourse } from './courseSearch.ts';
 
 // Course materials (Notes tab, Jim 25 Dec 2026): Slides / Notes /
-// Resources per course. Notes and Slides are PDFs only; Resources
-// may be a PDF or a link. Viewing is for everyone, guests included;
+// Resources per course. Slides are PDF or PPT/PPTX (converted to
+// PDF server-side, original retained); Notes are PDFs only;
+// Resources may be a PDF or a link. Viewing is for everyone, guests included;
 // only the owner uploads, edits or deletes (server enforces, the
 // UI simply never shows those controls to anyone else).
 export type MaterialKind = 'slides' | 'notes' | 'resources';
@@ -19,6 +20,11 @@ export interface Material {
   linkUrl: string | null;
   sizeBytes: number | null;
   hasFile: boolean;
+  /** PPT/PPTX slides only: converting -> ready | failed. */
+  conversionStatus?: 'converting' | 'ready' | 'failed' | null;
+  conversionProvider?: string | null;
+  conversionError?: string | null;
+  originalFormat?: 'ppt' | 'pptx' | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -102,15 +108,27 @@ export function formatMaterialSize(bytes: number | null | undefined): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Row meta line: label · PDF · size, or label · Link. */
+/** Row meta line: label · PDF · size, or label · Link. A
+ *  PPT/PPTX still converting (or failed) says so in the same
+ *  meta line, so the row height never grows. */
 export function materialMeta(material: Material): string {
   const parts = [material.label?.trim() || null];
-  if (material.hasFile) {
+  if (material.conversionStatus === 'converting') {
+    parts.push((material.originalFormat ?? 'pptx').toUpperCase(), 'Converting to PDF…');
+  } else if (material.conversionStatus === 'failed') {
+    parts.push((material.originalFormat ?? 'pptx').toUpperCase(), 'Conversion failed');
+  } else if (material.hasFile) {
     parts.push('PDF', formatMaterialSize(material.sizeBytes) || null);
   } else if (material.linkUrl) {
     parts.push('Link');
   }
   return parts.filter(Boolean).join(' · ');
+}
+
+/** A material opens in the viewer only when its PDF exists;
+ *  converting/failed PPT/PPTX rows are placeholders. */
+export function materialIsOpenable(material: Material): boolean {
+  return material.hasFile || Boolean(material.linkUrl);
 }
 
 export interface MaterialInput {
@@ -136,9 +154,15 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
   if (!input.title.trim()) errors.title = 'Give it a title.';
   const link = (input.linkUrl ?? '').trim();
   if (input.file) {
-    const isPdf = input.file.type === 'application/pdf'
-      || input.file.name.toLowerCase().endsWith('.pdf');
-    if (!isPdf) errors.file = 'Only PDF files are allowed.';
+    const name = input.file.name.toLowerCase();
+    const isPdf = input.file.type === 'application/pdf' || name.endsWith('.pdf');
+    const isSlidesDeck = input.kind === 'slides'
+      && (name.endsWith('.ppt') || name.endsWith('.pptx'));
+    if (!isPdf && !isSlidesDeck) {
+      errors.file = input.kind === 'slides'
+        ? 'Only PDF, PPT or PPTX files are allowed for Slides.'
+        : 'Only PDF files are allowed.';
+    }
     else if (input.file.size > MATERIAL_MAX_BYTES) errors.file = 'File is larger than 10 MB.';
     else if (input.file.size === 0) errors.file = 'That file is empty.';
   }
@@ -152,18 +176,24 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
   }
   if (!input.editing && !input.file && !link) {
     if (input.kind === 'resources') errors.file = 'Choose a PDF or paste a link.';
+    else if (input.kind === 'slides') errors.file = 'Choose a PDF, PPT or PPTX file.';
     else errors.file = 'Choose a PDF file.';
   }
   if (input.kind !== 'resources' && link && !input.file && !input.editing) {
-    errors.file = 'Slides and notes are PDF only.';
+    errors.file = 'Slides and notes take a file, not a link.';
   }
   return errors;
 }
 
 /** Row icon: every PDF material (slides, notes, PDF resource)
  *  shows the PDF icon; only a link resource shows the link icon. */
-export function materialIconName(material: Pick<Material, 'hasFile'>): 'pdf' | 'link' {
-  return material.hasFile ? 'pdf' : 'link';
+export function materialIconName(
+  material: Pick<Material, 'hasFile' | 'originalFormat' | 'conversionStatus'>,
+): 'pdf' | 'link' {
+  // A PPT/PPTX converting/failed is still a file material, never
+  // a link, even though its PDF does not exist yet.
+  return material.hasFile || material.originalFormat || material.conversionStatus
+    ? 'pdf' : 'link';
 }
 
 export interface NotesCourseChoice extends SearchableCourse {

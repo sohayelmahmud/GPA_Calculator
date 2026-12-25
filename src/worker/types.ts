@@ -19,6 +19,13 @@ export type Env = {
     B2_BUCKET?: string;
     B2_ENDPOINT?: string;
     B2_REGION?: string;
+    // PPT/PPTX -> PDF conversion providers (Slides only), Worker
+    // secrets set by the owner; routing CloudConvert ->
+    // ConvertAPI -> iLovePDF by default, owner-configurable.
+    CLOUDCONVERT_API_KEY?: string;
+    CONVERTAPI_TOKEN?: string;
+    ILOVEPDF_PUBLIC_KEY?: string;
+    ILOVEPDF_SECRET_KEY?: string;
 };
 
 export type UserRow = {

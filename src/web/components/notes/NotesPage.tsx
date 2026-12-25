@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   MATERIAL_KINDS, MATERIAL_SORTS, canManageMaterials, formatMaterialSize,
-  materialCounts, materialIconName, materialMeta, searchMaterials,
+  materialCounts, materialIconName, materialIsOpenable, materialMeta, searchMaterials,
   searchNotesCourses, sortMaterials, validateMaterialInput,
   type Material, type MaterialInputErrors, type MaterialKind, type MaterialSort,
 } from '@shared/materials';
@@ -20,9 +20,11 @@ import {
   forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
   loadMaterialBookmarks, loadMaterialSort, loadPendingMaterialSaved,
   loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
-  rememberRecentMaterial, saveCachedMaterials, saveMaterialSort,
+  fetchConversionMonitor, rememberRecentMaterial, retryMaterialConversion,
+  saveCachedMaterials, saveConversionConfig, saveMaterialSort,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
   setSavedMaterial, updateMaterial,
+  type ConversionConfig, type ConversionMonitor,
 } from './materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -60,7 +62,7 @@ export default function NotesPage({
   const canBookmark = Boolean(userId);
   const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
   const [savedRows, setSavedRows] = useState<Material[]>([]);
-  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
+  const [view, setView] = useState<'courses' | 'saved' | 'recent' | 'monitor'>('courses');
   const [showAll, setShowAll] = useState(false);
   const [courseQuery, setCourseQuery] = useState('');
   const [toast, setToast] = useState('');
@@ -166,6 +168,20 @@ export default function NotesPage({
     return () => { cancelled = true; window.removeEventListener('online', refresh); };
   }, [userId]);
 
+  // While a PPT/PPTX is converting, poll the list so the row
+  // flips to ready/failed without reopening the page.
+  const hasConverting = (materials ?? []).some(
+    (material) => material.conversionStatus === 'converting');
+  useEffect(() => {
+    if (!hasConverting) return;
+    const timer = window.setInterval(() => {
+      void fetchMaterials(userId)
+        .then((list) => setMaterials(list))
+        .catch(() => { /* keep showing converting */ });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [hasConverting, userId]);
+
   // Phone back closes the viewer first, like the paper viewer.
   const viewerTrapRef = useRef(false);
   useEffect(() => {
@@ -213,6 +229,16 @@ export default function NotesPage({
   };
 
   const handleOpen = (material: Material, siblings: Material[]) => {
+    // Converting/failed PPT/PPTX: placeholder row, no viewer and
+    // no recents entry until the PDF exists. Guests and students
+    // see the same placeholder, without any actions.
+    if (!materialIsOpenable(material)) {
+      setToast(material.conversionStatus === 'failed'
+        ? 'Conversion failed. The owner can retry it.'
+        : 'Still converting to PDF. Try again in a moment.');
+      window.setTimeout(() => setToast(''), 2400);
+      return;
+    }
     setRecents(rememberRecentMaterial(material, userId));
     if (material.hasFile) {
       setOpenSet(siblings.filter((entry) => entry.hasFile));
@@ -220,6 +246,17 @@ export default function NotesPage({
     } else if (material.linkUrl) {
       window.open(material.linkUrl, '_blank', 'noopener,noreferrer');
     }
+  };
+
+  const handleRetry = async (material: Material) => {
+    try {
+      const saved = await retryMaterialConversion(material.id);
+      applyList(list.map((entry) => (entry.id === saved.id ? saved : entry)));
+      setToast('Converting to PDF…');
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : 'Could not retry conversion.');
+    }
+    window.setTimeout(() => setToast(''), 2400);
   };
 
   const applyList = (next: Material[]) => {
@@ -362,6 +399,12 @@ export default function NotesPage({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {canManage && (
+            <button type="button" onClick={() => setView(view === 'monitor' ? 'courses' : 'monitor')}
+              className={`rounded-full px-3 py-2 text-xs font-semibold ${view === 'monitor' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              Conversions
+            </button>
+          )}
           {canBookmark && (
             <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
               className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
@@ -387,7 +430,14 @@ export default function NotesPage({
       )}
       {materials === null && <Skeleton rows={4} card />}
 
-      {view !== 'courses' && (
+      {view === 'monitor' && canManage && (
+        <ConversionMonitorPanel
+          onRetry={(material) => void handleRetry(material)}
+          onBack={() => setView('courses')}
+        />
+      )}
+
+      {view !== 'courses' && view !== 'monitor' && (
         <section className="notes-list-view mb-4">
           <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">
             {view === 'saved' ? `SAVED · ${savedMaterials.length}` : `RECENTLY OPENED · ${recents.length}`}
@@ -401,8 +451,10 @@ export default function NotesPage({
                   showCourse
                   divided={index > 0}
                   bookmarked={bookmarks.includes(material.id)}
+                  canManage={canManage}
                   onBookmark={canBookmark ? () => handleBookmark(material) : undefined}
                   onOpen={() => handleOpen(material, view === 'saved' ? savedMaterials : recents)}
+                  onRetry={() => void handleRetry(material)}
                 />
               ))}
             </div>
@@ -474,7 +526,7 @@ export default function NotesPage({
 }
 
 function MaterialRow({
-  material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete,
+  material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete, onRetry,
 }: {
   material: Material;
   showCourse?: boolean;
@@ -485,6 +537,7 @@ function MaterialRow({
   onOpen: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
+  onRetry?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const meta = [showCourse ? material.courseCode : null, materialMeta(material) || null]
@@ -512,6 +565,16 @@ function MaterialRow({
           <Icon name="chevron" className="h-[19px] w-[19px] shrink-0 text-[#a5b2c6]" />
         )}
       </button>
+      {canManage && onRetry && material.conversionStatus === 'failed' && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mr-1 shrink-0 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white"
+          style={{ minHeight: 0 }}
+        >
+          Retry
+        </button>
+      )}
       {onBookmark && (
         <button
           type="button"
@@ -641,6 +704,16 @@ function CourseMaterials({
   const showToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 2200);
+  };
+
+  const handleRetry = async (material: Material) => {
+    try {
+      const saved = await retryMaterialConversion(material.id);
+      onChanged(materials.map((entry) => (entry.id === saved.id ? saved : entry)));
+      showToast('Converting to PDF…');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not retry conversion.');
+    }
   };
 
   const handleDelete = async (material: Material) => {
@@ -823,6 +896,7 @@ function CourseMaterials({
                 bookmarked={bookmarks.includes(material.id)}
                 onBookmark={onBookmark ? () => onBookmark(material) : undefined}
                 onOpen={() => onOpen(material, inKind)}
+                onRetry={canManage ? () => void handleRetry(material) : undefined}
                 onEdit={() => setSheet({ editing: material })}
                 onDelete={() => void handleDelete(material)}
               />
@@ -846,7 +920,7 @@ function CourseMaterials({
           onSaved={(saved, isNew) => {
             onChanged(isNew ? [saved, ...materials] : materials.map((m) => (m.id === saved.id ? saved : m)));
             setSheet(null);
-            showToast(isNew ? 'Added' : 'Saved');
+            showToast(saved.conversionStatus === 'converting' ? 'Converting to PDF…' : isNew ? 'Added' : 'Saved');
           }}
         />
       )}
@@ -984,14 +1058,17 @@ function MaterialSheet({
         {!editing && (
           <div>
             <span className="mb-1 block text-xs font-bold text-[#475467]">
-              {effectiveKind === 'resources' ? 'PDF file or link' : 'PDF file'}
+              {effectiveKind === 'resources' ? 'PDF file or link'
+                : effectiveKind === 'slides' ? 'PDF, PPT or PPTX file' : 'PDF file'}
             </span>
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/pdf,.pdf"
+              accept={effectiveKind === 'slides'
+                ? 'application/pdf,.pdf,.ppt,.pptx,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation'
+                : 'application/pdf,.pdf'}
               className="sr-only"
-              aria-label="Choose PDF file"
+              aria-label={effectiveKind === 'slides' ? 'Choose PDF, PPT or PPTX file' : 'Choose PDF file'}
               onChange={(event) => {
                 const chosen = event.target.files?.[0] ?? null;
                 setFile(chosen);
@@ -1013,7 +1090,8 @@ function MaterialSheet({
             >
               <Icon name="upload" className="h-5 w-5 shrink-0" />
               <span className="min-w-0 break-words">
-                {file ? `${file.name} · ${formatMaterialSize(file.size)}` : 'Choose PDF (max 10 MB)'}
+                {file ? `${file.name} · ${formatMaterialSize(file.size)}`
+                  : effectiveKind === 'slides' ? 'Choose PDF, PPT or PPTX (max 10 MB)' : 'Choose PDF (max 10 MB)'}
               </span>
             </button>
             <FieldError id="material-file-error" message={errors.file} />
@@ -1022,7 +1100,9 @@ function MaterialSheet({
 
         {editing?.hasFile && (
           <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">
-            PDF attached{editing.sizeBytes ? ` · ${formatMaterialSize(editing.sizeBytes)}` : ''}. Delete and re-add to replace the file.
+            {editing.originalFormat
+              ? `${editing.originalFormat.toUpperCase()} attached${editing.conversionStatus === 'converting' ? ' · converting to PDF…' : editing.conversionStatus === 'failed' ? ' · conversion failed' : ' · converted to PDF'}. Delete and re-add to replace the file.`
+              : `PDF attached${editing.sizeBytes ? ` · ${formatMaterialSize(editing.sizeBytes)}` : ''}. Delete and re-add to replace the file.`}
           </p>
         )}
 
@@ -1051,5 +1131,186 @@ function MaterialSheet({
         )}
       </div>
     </BottomSheet>
+  );
+}
+
+// Owner-only conversion monitoring: provider credits, routing
+// order/enable/force controls, converting/stuck/failed counts
+// and the failed list with Retry. Rendered only for the owner;
+// the API answers 403 to everyone else.
+function ConversionMonitorPanel({
+  onRetry, onBack,
+}: {
+  onRetry: (material: Material) => void;
+  onBack: () => void;
+}) {
+  const [monitor, setMonitor] = useState<ConversionMonitor | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const refresh = () => {
+    void fetchConversionMonitor()
+      .then((next) => { setMonitor(next); setError(''); })
+      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load conversion status.'));
+  };
+  useEffect(refresh, []);
+
+  const save = async (config: ConversionConfig) => {
+    if (!monitor || saving) return;
+    setSaving(true);
+    try {
+      const saved = await saveConversionConfig(config);
+      setMonitor({ ...monitor, config: saved });
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save provider settings.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const move = (id: string, delta: number) => {
+    if (!monitor) return;
+    const order = [...monitor.config.order];
+    const index = order.indexOf(id);
+    const next = index + delta;
+    if (index < 0 || next < 0 || next >= order.length) return;
+    [order[index], order[next]] = [order[next], order[index]];
+    void save({ ...monitor.config, order });
+  };
+  const toggleEnabled = (id: string) => {
+    if (!monitor) return;
+    const disabled = monitor.config.disabled.includes(id)
+      ? monitor.config.disabled.filter((entry) => entry !== id)
+      : [...monitor.config.disabled, id];
+    void save({ ...monitor.config, disabled });
+  };
+  const when = (value: string | null) => value
+    ? new Date(value).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    : 'Never';
+
+  return (
+    <section className="notes-list-view mb-4" aria-label="Conversion monitoring">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h2 className="text-xs font-semibold tracking-wide text-[#667085]">SLIDES CONVERSION</h2>
+        <span className="flex items-center gap-2">
+          <button type="button" onClick={refresh}
+            className="rounded-full bg-[#e8edf7] px-3 py-1.5 text-xs font-semibold text-[#16336d]" style={{ minHeight: 0 }}>
+            Refresh credits
+          </button>
+          <button type="button" onClick={onBack}
+            className="rounded-full bg-[#e8edf7] px-3 py-1.5 text-xs font-semibold text-[#16336d]" style={{ minHeight: 0 }}>
+            Back
+          </button>
+        </span>
+      </div>
+      {error && (
+        <p role="alert" className="mb-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{error}</p>
+      )}
+      {!monitor && !error && <Skeleton rows={3} card />}
+      {monitor && (
+        <>
+          <p className="mb-2 text-sm text-[#667085]">
+            Converting {monitor.converting} · Stuck {monitor.stuck} · Failed {monitor.failed}
+            {monitor.config.force
+              ? ` · Forced: ${monitor.providers.find((p) => p.id === monitor.config.force)?.label ?? monitor.config.force}`
+              : ' · Automatic routing in the order below'}
+          </p>
+          <div className="space-y-2">
+            {monitor.providers.map((provider, index) => (
+              <div key={provider.id}
+                className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-3 shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
+                <div className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold text-[#172235]">
+                      {index + 1}. {provider.label}
+                      {!provider.enabled && <span className="font-normal text-[#667085]"> · Disabled</span>}
+                      {monitor.config.force === provider.id && (
+                        <span className="font-normal text-[#16336d]"> · Forced</span>
+                      )}
+                    </span>
+                    <span className="block text-xs text-[#667085]">{provider.note} · {provider.cost} credits per file</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button type="button" aria-label={`Move ${provider.label} up`} disabled={index === 0 || saving}
+                      onClick={() => move(provider.id, -1)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] disabled:opacity-40"
+                      style={{ minHeight: 32, minWidth: 32 }}>
+                      <Icon name="chevron" className="h-4 w-4 -rotate-90" />
+                    </button>
+                    <button type="button" aria-label={`Move ${provider.label} down`}
+                      disabled={index === monitor.providers.length - 1 || saving}
+                      onClick={() => move(provider.id, 1)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] disabled:opacity-40"
+                      style={{ minHeight: 32, minWidth: 32 }}>
+                      <Icon name="chevron" className="h-4 w-4 rotate-90" />
+                    </button>
+                  </span>
+                </div>
+                <p className={`mt-1.5 text-sm font-semibold ${provider.low ? 'text-red-700' : 'text-[#172235]'}`}>
+                  {!provider.configured
+                    ? 'Not configured'
+                    : provider.remaining === null
+                      ? 'Credits unknown'
+                      : `${provider.remaining} credits left${provider.low ? ' — low' : ''}`}
+                  {provider.used !== null && provider.total !== null
+                    ? <span className="font-normal text-[#667085]"> · used {provider.used} of {provider.total}</span>
+                    : null}
+                </p>
+                {provider.creditError && (
+                  <p className="mt-0.5 text-xs font-semibold text-red-700">{provider.creditError}</p>
+                )}
+                <p className="mt-0.5 text-xs text-[#667085]">
+                  Last success {when(provider.lastSuccessAt)}
+                  {provider.lastFailureAt
+                    ? ` · Last failure ${when(provider.lastFailureAt)}${provider.lastFailureError ? `: ${provider.lastFailureError}` : ''}`
+                    : ''}
+                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" disabled={saving} onClick={() => toggleEnabled(provider.id)}
+                    className="rounded-full bg-[#e8edf7] px-3 py-1.5 text-xs font-semibold text-[#16336d] disabled:opacity-50"
+                    style={{ minHeight: 0 }}>
+                    {provider.enabled ? 'Disable' : 'Enable'}
+                  </button>
+                  {monitor.config.force === provider.id ? (
+                    <button type="button" disabled={saving}
+                      onClick={() => void save({ ...monitor.config, force: null })}
+                      className="rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                      style={{ minHeight: 0 }}>
+                      Stop forcing
+                    </button>
+                  ) : (
+                    <button type="button" disabled={saving}
+                      onClick={() => void save({ ...monitor.config, force: provider.id })}
+                      className="rounded-full bg-[#e8edf7] px-3 py-1.5 text-xs font-semibold text-[#16336d] disabled:opacity-50"
+                      style={{ minHeight: 0 }}>
+                      Force this provider
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+          {monitor.failedMaterials.length > 0 && (
+            <>
+              <h3 className="mb-1.5 mt-4 text-xs font-semibold tracking-wide text-[#667085]">
+                FAILED · {monitor.failedMaterials.length}
+              </h3>
+              <div className="overflow-hidden rounded-[20px] border border-[#e7e8e3] bg-white shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
+                {monitor.failedMaterials.map((material, index) => (
+                  <MaterialRow
+                    key={material.id}
+                    material={material}
+                    showCourse
+                    divided={index > 0}
+                    canManage
+                    onOpen={() => undefined}
+                    onRetry={() => { onRetry(material); window.setTimeout(refresh, 800); }}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

@@ -5,12 +5,20 @@ import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
+import {
+    CONVERSION_STUCK_MS, PROVIDERS, SLIDES_CONTENT_TYPES, cleanConversionConfig,
+    detectSlidesFormat, ensureConversionSchema, isPdfBytes, loadConversionConfig,
+    providerCredits, runConversion, saveConversionConfig,
+} from '../conversion.ts';
 
 // Course materials: Slides / Notes / Resources per course.
 // Viewing is public (guests included, "All" filtering is
 // client-side); upload/edit/delete is owner-only, enforced here
 // via ADMIN_EMAILS (isOwner, same recognition as papers/whoami).
-// Files are PDFs in Backblaze B2, served through this route;
+// Files are PDFs in Backblaze B2, served through this route.
+// Slides may also be PPT/PPTX: the original is retained in B2
+// and converted to PDF in the background (conversion.ts); the
+// viewer only ever serves the converted PDF.
 // popular files are silently copied into the PAPERS KV namespace
 // (key material:<id>) — B2 stays the only durable copy.
 
@@ -68,12 +76,16 @@ export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
         ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
         ensuredDbs.add(db);
     } catch (e) { console.error('materials ensure failed', e); }
+    await ensureConversionSchema(db);
 }
 
 type MaterialRow = {
     id: number; course_id: string; kind: MaterialKind; title: string;
     label: string | null; details: string | null; link_url: string | null;
     storage_provider: string; storage_key: string | null;
+    original_key?: string | null; pdf_key?: string | null;
+    conversion_status?: string | null; conversion_provider?: string | null;
+    conversion_error?: string | null;
     size_bytes: number | null; content_type: string | null;
     is_cached: number; created_at: string; updated_at: string;
     course_name?: string | null; opened_at?: string;
@@ -94,6 +106,11 @@ function summary(row: MaterialRow) {
         linkUrl: row.link_url,
         sizeBytes: row.size_bytes,
         hasFile: Boolean(row.storage_key),
+        conversionStatus: row.conversion_status ?? null,
+        conversionProvider: row.conversion_provider ?? null,
+        conversionError: row.conversion_error ?? null,
+        originalFormat: row.original_key?.endsWith('.pptx') ? 'pptx'
+            : row.original_key?.endsWith('.ppt') ? 'ppt' : null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         ...(row.opened_at ? { openedAt: row.opened_at } : {}),
@@ -144,11 +161,9 @@ export function cleanLinkUrl(raw: unknown): string | null | undefined {
         return url.protocol === 'https:' ? url.toString() : undefined;
     } catch { return undefined; }
 }
-export function isPdfBytes(bytes: Uint8Array): boolean {
-    return bytes.length >= 5
-        && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44
-        && bytes[3] === 0x46 && bytes[4] === 0x2d; // %PDF-
-}
+// isPdfBytes lives in conversion.ts with the PPT/PPTX magic
+// checks; re-exported so existing imports keep working.
+export { isPdfBytes };
 
 // ─── List / recents (guests may list; recents need an account) ──
 
@@ -157,6 +172,20 @@ export function isPdfBytes(bytes: Uint8Array): boolean {
 materialRoutes.get('/api/materials', async (c) => {
     await ensureMaterialsSchema(c.env.gpa_db);
     try {
+        // Resume-on-open: a conversion whose waitUntil died with
+        // its isolate stays 'converting' with an old updated_at.
+        // Opening the list restarts it from the retained
+        // original; fresh ones are left alone.
+        const stuck = await c.env.gpa_db.prepare(
+            `SELECT id FROM course_materials
+             WHERE conversion_status = 'converting' AND original_key IS NOT NULL
+               AND updated_at < ? LIMIT 5`,
+        ).bind(new Date(Date.now() - CONVERSION_STUCK_MS).toISOString())
+            .all<{ id: number }>().catch(() => ({ results: [] as { id: number }[] }));
+        for (const row of stuck.results ?? []) {
+            const work = runConversion(c.env, row.id);
+            try { c.executionCtx.waitUntil(work); } catch { void work; }
+        }
         const rows = await c.env.gpa_db.prepare(
             `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
         ).all<MaterialRow>();
@@ -241,8 +270,9 @@ materialRoutes.post('/api/materials/:id/save', async (c) => {
 // ─── Create / edit / delete (owner only) ─────────────────────────
 
 // POST /api/materials (multipart: courseId, kind, title, label?, details?,
-// linkUrl?, file?) — owner only. Slides/Notes need a PDF file;
-// Resources need a PDF file and/or an https link.
+// linkUrl?, file?) — owner only. Slides take a PDF or a PPT/PPTX
+// (converted to PDF in the background, original retained);
+// Notes need a PDF; Resources a PDF and/or an https link.
 materialRoutes.post('/api/materials', async (c) => {
     if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
     await ensureMaterialsSchema(c.env.gpa_db);
@@ -269,28 +299,53 @@ materialRoutes.post('/api/materials', async (c) => {
         return c.json({
             error: kind === 'resources'
                 ? 'Add a PDF file or a link.'
-                : 'Add a PDF file.',
+                : kind === 'slides'
+                    ? 'Add a PDF, PPT or PPTX file.'
+                    : 'Add a PDF file.',
         }, 400);
     }
 
     let storageKey: string | null = null;
+    let originalKey: string | null = null;
+    let conversionStatus: string | null = null;
+    let contentType: string | null = null;
     let sizeBytes: number | null = null;
     if (file) {
         if (file.size > MAX_FILE_BYTES) {
             return c.json({ error: 'Over 10 MB limit' }, 413);
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (!isPdfBytes(bytes)) {
-            return c.json({ error: 'Only PDF files are allowed.' }, 400);
+        // Magic bytes decide, and the extension must agree, so a
+        // renamed file cannot sneak past either check.
+        const format = detectSlidesFormat(bytes);
+        const ext = file.name.toLowerCase().split('.').pop() ?? '';
+        if (!format || ext !== format) {
+            return c.json({
+                error: kind === 'slides'
+                    ? 'Only PDF, PPT or PPTX files are allowed for Slides.'
+                    : 'Only PDF files are allowed.',
+            }, 400);
+        }
+        if (format !== 'pdf' && kind !== 'slides') {
+            return c.json({ error: 'PPT/PPTX files are only for Slides. Notes and Resources are PDF.' }, 400);
         }
         const config = storageConfig(c.env);
         if (!config) return c.json({ error: 'File storage not configured' }, 503);
-        storageKey = materialStorageKey(kind);
+        contentType = SLIDES_CONTENT_TYPES[format];
         sizeBytes = bytes.length;
+        if (format === 'pdf') {
+            storageKey = materialStorageKey(kind);
+        } else {
+            // Original to B2 first and retained; storage_key
+            // stays null until the converted PDF exists, so the
+            // viewer can never serve the PPT itself.
+            originalKey = materialStorageKey(kind, format);
+            conversionStatus = 'converting';
+        }
         try {
             // B2 first, then the DB row: a row must never point at
             // an object that was never uploaded.
-            await putObject(config, storageKey, bytes, 'application/pdf');
+            await putObject(config, (storageKey ?? originalKey)!, bytes, contentType);
         } catch (e) {
             console.error('material upload to B2 failed', e);
             return c.json({ error: 'Upload failed. Please try again.' }, 502);
@@ -303,22 +358,30 @@ materialRoutes.post('/api/materials', async (c) => {
         const result = await c.env.gpa_db.prepare(
             `INSERT INTO course_materials
                 (course_id, kind, title, label, details, link_url, storage_provider,
-                 storage_key, size_bytes, content_type, uploader_id,
-                 created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?)`,
+                 storage_key, original_key, conversion_status, size_bytes,
+                 content_type, uploader_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
-            courseId, kind, title, label, details, linkUrl, storageKey, sizeBytes,
-            file ? 'application/pdf' : null, c.get('user')?.id ?? null, now, now,
+            courseId, kind, title, label, details, linkUrl, storageKey, originalKey,
+            conversionStatus, sizeBytes, contentType, c.get('user')?.id ?? null, now, now,
         ).run();
         insertedId = Number(result.meta.last_row_id);
     } catch (e) {
         // DB failed after the object landed: remove the orphan so
         // B2 never accumulates files nothing references.
-        if (storageKey) {
+        const orphan = storageKey ?? originalKey;
+        if (orphan) {
             const config = storageConfig(c.env);
-            if (config) await deleteObject(config, storageKey).catch(() => undefined);
+            if (config) await deleteObject(config, orphan).catch(() => undefined);
         }
         throw e;
+    }
+    if (conversionStatus === 'converting') {
+        // Answer now; conversion runs after the response, so
+        // closing the page does not kill it. If it outlives
+        // waitUntil, list-open resume / owner Retry restarts it.
+        const work = runConversion(c.env, insertedId);
+        try { c.executionCtx.waitUntil(work); } catch { void work; }
     }
     const row = await findMaterial(c.env, insertedId);
     return c.json({ material: row ? summary(row) : null }, 201);
@@ -351,7 +414,7 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     if (linkUrl && kind !== 'resources') {
         return c.json({ error: 'Only Resources can have a link.' }, 400);
     }
-    if (!existing.storage_key && !linkUrl) {
+    if (!existing.storage_key && !existing.original_key && !linkUrl) {
         return c.json({ error: 'A material needs a PDF file or a link.' }, 400);
     }
 
@@ -375,11 +438,15 @@ materialRoutes.delete('/api/materials/:id', async (c) => {
     const existing = await findMaterial(c.env, id);
     if (!existing) return c.json({ error: 'Not found' }, 404);
 
-    if (existing.storage_key) {
+    // Converted PDF + retained PPT/PPTX original both go.
+    const keys = [...new Set(
+        [existing.storage_key, existing.pdf_key, existing.original_key].filter(Boolean),
+    )] as string[];
+    if (keys.length) {
         const config = storageConfig(c.env);
         if (!config) return c.json({ error: 'File storage not configured' }, 503);
         try {
-            await deleteObject(config, existing.storage_key);
+            for (const key of keys) await deleteObject(config, key);
         } catch (e) {
             console.error('material delete from B2 failed', e);
             return c.json({ error: 'Could not delete the file. Please retry.' }, 502);
@@ -389,9 +456,127 @@ materialRoutes.delete('/api/materials/:id', async (c) => {
     await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('DELETE FROM user_recent_files WHERE material_id = ?').bind(id),
         c.env.gpa_db.prepare('DELETE FROM user_saved_materials WHERE material_id = ?').bind(id),
+        c.env.gpa_db.prepare('DELETE FROM conversion_attempts WHERE material_id = ?').bind(id),
         c.env.gpa_db.prepare('DELETE FROM course_materials WHERE id = ?').bind(id),
     ]);
     return c.json({ ok: true });
+});
+
+
+// ─── Conversion retry + owner monitoring ────────────────────────
+// Owner only (ADMIN_EMAILS via isOwner, same as uploads). Guests
+// and students get 403 and the client never renders the section.
+
+// POST /api/materials/:id/retry-conversion — owner only. A fresh
+// 'converting' row is left alone (409); failed/stuck/ready rows
+// re-run from the retained original.
+materialRoutes.post('/api/materials/:id/retry-conversion', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const existing = await findMaterial(c.env, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    if (!existing.original_key) {
+        return c.json({ error: 'This material was not a PPT/PPTX upload.' }, 400);
+    }
+    const stuck = Date.now() - Date.parse(existing.updated_at) > CONVERSION_STUCK_MS;
+    if (existing.conversion_status === 'converting' && !stuck) {
+        return c.json({ error: 'Already converting.' }, 409);
+    }
+    await c.env.gpa_db.prepare(
+        `UPDATE course_materials
+         SET conversion_status = 'converting', conversion_error = NULL, updated_at = ?
+         WHERE id = ?`,
+    ).bind(new Date().toISOString(), id).run();
+    const work = runConversion(c.env, id);
+    try { c.executionCtx.waitUntil(work); } catch { void work; }
+    const row = await findMaterial(c.env, id);
+    return c.json({ material: row ? summary(row) : null });
+});
+
+// GET /api/materials/conversion-monitor — owner only. Live
+// remaining credits per provider (server-side calls), last
+// success/failure from the attempts log, converting/stuck/failed
+// counts, the failed list, and the routing config.
+materialRoutes.get('/api/materials/conversion-monitor', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const config = await loadConversionConfig(c.env.gpa_db);
+    const stuckBefore = new Date(Date.now() - CONVERSION_STUCK_MS).toISOString();
+    const counts = await c.env.gpa_db.prepare(
+        `SELECT
+            SUM(CASE WHEN conversion_status = 'converting' THEN 1 ELSE 0 END) AS converting,
+            SUM(CASE WHEN conversion_status = 'converting' AND updated_at < ? THEN 1 ELSE 0 END) AS stuck,
+            SUM(CASE WHEN conversion_status = 'failed' THEN 1 ELSE 0 END) AS failed
+         FROM course_materials WHERE original_key IS NOT NULL`,
+    ).bind(stuckBefore).first<any>();
+    const failedRows = await c.env.gpa_db.prepare(
+        `${SELECT_WITH_COURSE}
+         WHERE m.conversion_status = 'failed'
+         ORDER BY m.updated_at DESC LIMIT 20`,
+    ).all<MaterialRow>();
+    const providers = await Promise.all(PROVIDERS.map(async (info) => {
+        const lastSuccess = await c.env.gpa_db.prepare(
+            `SELECT created_at FROM conversion_attempts
+             WHERE provider = ? AND status = 'success'
+             ORDER BY created_at DESC, id DESC LIMIT 1`,
+        ).bind(info.id).first<any>().catch(() => null);
+        const lastFailure = await c.env.gpa_db.prepare(
+            `SELECT created_at, error FROM conversion_attempts
+             WHERE provider = ? AND status IN ('failed', 'skipped')
+             ORDER BY created_at DESC, id DESC LIMIT 1`,
+        ).bind(info.id).first<any>().catch(() => null);
+        let credits: { remaining: number | null; total: number | null; used: number | null }
+            = { remaining: null, total: null, used: null };
+        let creditError: string | null = null;
+        if (info.configured(c.env)) {
+            try {
+                credits = await providerCredits[info.id](
+                    c.env, (url, init) => fetch(url, init));
+            } catch (e) {
+                creditError = e instanceof Error ? e.message : 'Credit check failed.';
+            }
+        }
+        return {
+            id: info.id, label: info.label, note: info.note, cost: info.cost,
+            configured: info.configured(c.env),
+            enabled: !config.disabled.includes(info.id),
+            position: config.order.indexOf(info.id) + 1,
+            remaining: credits.remaining, total: credits.total, used: credits.used,
+            low: credits.remaining !== null && credits.remaining <= info.lowAt,
+            creditError,
+            lastSuccessAt: lastSuccess?.created_at ?? null,
+            lastFailureAt: lastFailure?.created_at ?? null,
+            lastFailureError: lastFailure?.error ?? null,
+        };
+    }));
+    // Show providers in the owner's routing order.
+    providers.sort((a, b) => a.position - b.position);
+    return c.json({
+        config,
+        providers,
+        converting: Number(counts?.converting ?? 0),
+        stuck: Number(counts?.stuck ?? 0),
+        failed: Number(counts?.failed ?? 0),
+        failedMaterials: (failedRows.results ?? []).map(summary),
+    });
+});
+
+// PUT /api/materials/conversion-config — owner only. Reorder /
+// enable-disable / force a provider; applies to the next
+// conversion with no deploy.
+materialRoutes.put('/api/materials/conversion-config', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const body = await c.req.json().catch(() => null);
+    const config = cleanConversionConfig(body);
+    if (!config) {
+        return c.json({
+            error: 'Order must list every provider once; disabled/force must name real providers.',
+        }, 400);
+    }
+    return c.json({ config: await saveConversionConfig(c.env.gpa_db, config) });
 });
 
 // ─── File serving + silent popularity cache ──────────────────────
@@ -514,7 +699,20 @@ materialRoutes.get('/api/materials/:id/file', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
     const row = await findMaterial(c.env, id);
-    if (!row || !row.storage_key) return c.json({ error: 'Not found' }, 404);
+    if (!row) return c.json({ error: 'Not found' }, 404);
+    if (!row.storage_key) {
+        // PPT/PPTX still converting (or failed): no PDF to serve
+        // yet, and the original is never served as a file.
+        if (row.conversion_status === 'converting' || row.conversion_status === 'failed') {
+            return c.json({
+                error: row.conversion_status === 'converting'
+                    ? 'Still converting to PDF. Try again in a moment.'
+                    : 'Conversion failed.',
+                conversionStatus: row.conversion_status,
+            }, 409);
+        }
+        return c.json({ error: 'Not found' }, 404);
+    }
 
     const userId = c.get('user')?.id ?? null;
     const rangeHeader = c.req.header('Range');
