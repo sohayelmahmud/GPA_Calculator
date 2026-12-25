@@ -11,10 +11,7 @@ Your whole campus day in one place — timetable, deadlines, tasks, past papers,
 **Try it:** [studenthub.cuisb.workers.dev](https://studenthub.cuisb.workers.dev/) — no install needed, or add it to your home screen as an app.
 
 <p align="center">
-  <img src="docs/images/01-home.svg" alt="StudentHub home — your whole campus day, one place" width="200">
-  <img src="docs/images/02-calendar.svg" alt="StudentHub calendar — classes and deadlines, side by side" width="200">
-  <img src="docs/images/03-papers.svg" alt="StudentHub past papers — one tap away" width="200">
-  <img src="docs/images/04-gpa.svg" alt="StudentHub GPA — GPA and target, always clear" width="200">
+  <img src="docs/images/screenshots-banner.svg" alt="StudentHub screenshots — home, calendar, past papers and GPA" width="100%">
 </p>
 
 ## Features
