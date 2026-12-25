@@ -226,7 +226,8 @@ export async function deleteObject(config: StorageConfig, key: string): Promise<
 }
 
 export type StorageFolder = { name: string; count: number; bytes: number };
-export type StorageListing = { files: number; bytes: number; folders: StorageFolder[] };
+export type StorageListing = { files: number; bytes: number; folders: StorageFolder[];
+    originals: { count: number; bytes: number }; pdfs: { count: number; bytes: number } };
 
 /** Actual bucket listing (S3 ListObjectsV2, paginated), grouped
  *  by top-level folder/prefix — slides/, notes/, resources/,
@@ -235,6 +236,7 @@ export type StorageListing = { files: number; bytes: number; folders: StorageFol
 export async function listObjects(config: StorageConfig): Promise<StorageListing> {
     const byFolder = new Map<string, StorageFolder>();
     let files = 0; let bytes = 0; let token = '';
+    const originals = { count: 0, bytes: 0 }; const pdfs = { count: 0, bytes: 0 };
     for (let page = 0; page < 100; page += 1) {
         const params = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
         if (token) params.set('continuation-token', token);
@@ -249,6 +251,10 @@ export async function listObjects(config: StorageConfig): Promise<StorageListing
             const folder = byFolder.get(name) ?? { name, count: 0, bytes: 0 };
             folder.count += 1; folder.bytes += size; byFolder.set(name, folder);
             files += 1; bytes += size;
+            // Originals are the duplicate PPT/PPTX kept beside the
+            // converted PDF; PDFs are the unique served files.
+            if (/\.pptx?$/i.test(key)) { originals.count += 1; originals.bytes += size; }
+            else if (/\.pdf$/i.test(key)) { pdfs.count += 1; pdfs.bytes += size; }
         }
         if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) break;
         token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? '';
@@ -259,5 +265,5 @@ export async function listObjects(config: StorageConfig): Promise<StorageListing
         (order.indexOf(a.name) + 99 * (order.indexOf(a.name) < 0 ? 1 : 0))
         - (order.indexOf(b.name) + 99 * (order.indexOf(b.name) < 0 ? 1 : 0))
         || a.name.localeCompare(b.name));
-    return { files, bytes, folders };
+    return { files, bytes, folders, originals, pdfs };
 }

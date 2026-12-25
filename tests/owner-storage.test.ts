@@ -134,6 +134,8 @@ test('B2 listing groups actual files by folder', async () => {
     });
     assert.equal(listing.files, 3);
     assert.equal(listing.bytes, 175);
+    assert.deepEqual(listing.originals, { count: 1, bytes: 50 });
+    assert.deepEqual(listing.pdfs, { count: 2, bytes: 125 });
     assert.deepEqual(listing.folders, [
       { name: 'slides', count: 2, bytes: 150 },
       { name: 'papers', count: 1, bytes: 25 },
@@ -149,4 +151,17 @@ test('storage UI: B2 expandable folders, migrate button only when old papers rem
   assert.match(owner, /legacyPapers\.count > 0/);
   assert.match(owner, /Migrate old papers to B2/);
   assert.match(owner, /not in B2 yet, not counted above/);
+  // Approved mock: no repeated used/free or cached MB in subtitles,
+  // KV bar scaled to 1 GB with a thin yellow budget marker, and
+  // unique files (original + converted PDF counted once) beside actual.
+  assert.match(owner, /uniqueFiles\} unique files/);
+  assert.doesNotMatch(owner, /used · 10 GB free/);
+  assert.match(owner, /cached copies · budget/);
+  assert.match(owner, /limitBytes=\{1024 \*\* 3\}/);
+  assert.match(owner, /markerBytes=\{data\.storage\.kv\.budgetMb/);
+  assert.match(owner, /bg-yellow-400/);
+  assert.match(owner, /Originals \(PPT\/PPTX\)/);
+  const routes = readFileSync(new URL('../src/worker/routes/owner.ts', import.meta.url), 'utf8');
+  assert.match(routes, /unique_files/);
+  assert.match(routes, /original_key IS NOT NULL/);
 });

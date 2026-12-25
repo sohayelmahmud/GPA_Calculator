@@ -27,7 +27,7 @@ type Provider = {
 type Overview = {
   fetchedAt: string;
   storage: {
-    b2: { actual: boolean; files: number; bytes: number; folders: Array<{ name: string; count: number; bytes: number }>; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
+    b2: { actual: boolean; files: number; uniqueFiles: number; originals: { count: number; bytes: number }; pdfs: { count: number; bytes: number }; bytes: number; folders: Array<{ name: string; count: number; bytes: number }>; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
     kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number } };
     db: { bytes: number | null };
   };
@@ -52,12 +52,13 @@ const fmtWhen = (iso: string | null) => iso
   ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   : 'Never';
 
-function Bar({ label, bytes, limitBytes, detail, onToggle, expanded, children }: {
+function Bar({ label, bytes, limitBytes, detail, onToggle, expanded, markerBytes, children }: {
   label: string; bytes: number | null; limitBytes: number; detail: string;
-  onToggle?: () => void; expanded?: boolean; children?: React.ReactNode;
+  onToggle?: () => void; expanded?: boolean; markerBytes?: number;
+  children?: React.ReactNode;
 }) {
   const pct = bytes == null ? 0 : Math.min(100, (bytes / limitBytes) * 100);
-  const hot = pct >= 85;
+  const hot = bytes != null && bytes >= (markerBytes ?? limitBytes) * 0.85;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
@@ -72,10 +73,17 @@ function Bar({ label, bytes, limitBytes, detail, onToggle, expanded, children }:
           {fmtBytes(bytes)} of {fmtBytes(limitBytes)}
         </span>
       </div>
-      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#e8edf7]" role="progressbar"
-        aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className={`h-full rounded-full ${hot ? 'bg-red-500' : 'bg-[#16336d]'}`}
-          style={{ width: `${Math.max(pct, bytes ? 1.5 : 0)}%` }} />
+      <div className="relative mt-1.5">
+        <div className="h-2 overflow-hidden rounded-full bg-[#e8edf7]" role="progressbar"
+          aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+          <div className={`h-full rounded-full ${hot ? 'bg-red-500' : 'bg-[#16336d]'}`}
+            style={{ width: `${Math.max(pct, bytes ? 1.5 : 0)}%` }} />
+        </div>
+        {markerBytes != null && markerBytes < limitBytes && (
+          <span aria-hidden="true" title="Cache budget"
+            className="absolute -top-[3px] h-[14px] w-[2px] -translate-x-1/2 rounded-full bg-yellow-400"
+            style={{ left: `${(markerBytes / limitBytes) * 100}%` }} />
+        )}
       </div>
       <p className="mt-1 text-xs text-[#667085]">{detail}</p>
       {expanded && children}
@@ -246,11 +254,19 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
             <div className="mt-3 grid gap-3.5">
               <Bar label="Backblaze B2" bytes={data.storage.b2.bytes} limitBytes={10 * 1024 ** 3}
                 onToggle={() => setB2Open(!b2Open)} expanded={b2Open}
-                detail={`${data.storage.b2.files} actual files · ${fmtBytes(data.storage.b2.bytes)} used · 10 GB free${data.storage.b2.actual ? '' : ' · counted from records, B2 listing unavailable'} · tap for folders`}>
+                detail={`${data.storage.b2.files} actual files · ${data.storage.b2.uniqueFiles} unique files${data.storage.b2.actual ? '' : ' · counted from records, B2 listing unavailable'} · tap for folders`}>
                 <div className="mt-2 grid gap-1 rounded-xl border border-[#eef0ec] p-2.5">
                   {data.storage.b2.folders.length === 0 && (
                     <p className="text-xs text-[#667085]">No folder breakdown available.</p>
                   )}
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#172235]">Originals (PPT/PPTX)</span>
+                    <span className="text-[#667085]">{data.storage.b2.originals.count} files · {fmtBytes(data.storage.b2.originals.bytes)}</span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#172235]">PDFs</span>
+                    <span className="text-[#667085]">{data.storage.b2.pdfs.count} files · {fmtBytes(data.storage.b2.pdfs.bytes)}</span>
+                  </div>
                   {data.storage.b2.folders.map((folder) => (
                     <div key={folder.name} className="flex items-baseline justify-between gap-2 text-xs">
                       <span className="font-semibold text-[#172235]">{folder.name}/</span>
@@ -260,8 +276,9 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                 </div>
               </Bar>
               <Bar label="KV cache" bytes={data.storage.kv.cachedBytes}
-                limitBytes={data.storage.kv.budgetMb * 1024 ** 2}
-                detail={`${data.storage.kv.cachedFiles} cached copies · ${fmtBytes(data.storage.kv.cachedBytes)} · budget ${data.storage.kv.budgetMb} MB`} />
+                limitBytes={1024 ** 3}
+                markerBytes={data.storage.kv.budgetMb * 1024 ** 2}
+                detail={`${data.storage.kv.cachedFiles} cached copies · budget ${data.storage.kv.budgetMb} MB`} />
               {data.storage.kv.legacyPapers.count > 0 && (
                 <div className="rounded-xl border border-[#eef0ec] p-3">
                   <p className="text-sm font-semibold text-[#172235]">Old papers in KV</p>

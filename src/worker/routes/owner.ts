@@ -55,7 +55,9 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
     const one = async (sql: string) => db.prepare(sql).first<any>().catch(() => null);
     const [materials, papers, cached, dbSize, settings, config, brevo] = await Promise.all([
         one(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes,
-                    SUM(CASE WHEN storage_key IS NOT NULL THEN 1 ELSE 0 END) AS files
+                    SUM(CASE WHEN storage_key IS NOT NULL THEN 1 ELSE 0 END) AS files,
+                    SUM(CASE WHEN storage_key IS NOT NULL OR original_key IS NOT NULL
+                              OR pdf_key IS NOT NULL THEN 1 ELSE 0 END) AS unique_files
              FROM course_materials`),
         one(`SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes,
                     SUM(CASE WHEN storage_provider='b2' THEN 1 ELSE 0 END) AS b2n,
@@ -125,6 +127,11 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
                 bytes: b2Actual ? b2Actual.bytes
                     : Number(materials?.bytes ?? 0) + Number(papers?.b2bytes ?? 0),
                 folders: b2Actual?.folders ?? [],
+                // Unique = distinct records in B2; a slide's original
+                // plus its converted PDF is one file, not two.
+                uniqueFiles: Number(materials?.unique_files ?? 0) + Number(papers?.b2n ?? 0),
+                originals: b2Actual?.originals ?? { count: 0, bytes: 0 },
+                pdfs: b2Actual?.pdfs ?? { count: 0, bytes: 0 },
                 materials: { count: Number(materials?.n ?? 0), bytes: Number(materials?.bytes ?? 0) },
                 papers: { count: Number(papers?.b2n ?? 0), bytes: Number(papers?.b2bytes ?? 0) },
             },
