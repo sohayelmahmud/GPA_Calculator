@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Card, Icon } from '../shared';
+import { BackButton, Card, Icon, type IconName } from '../shared';
 
 // Owner section (Jim, 26 Dec 2026): below Teacher info / Visible
-// courses in his profile, like the CR section but for the owner.
+// courses in his profile, like the CR section — a few option rows
+// only (Storage, Converters, Cache, Email); tapping one opens its
+// own page with the details/controls, back returns to profile.
 // Rendered only for the owner; every endpoint re-checks server-side.
-// Values are live on open/refresh — converter and email credits are
-// fetched by the Worker (it holds the keys), never from here.
+// Values are live on page open/refresh — converter and email credits
+// are fetched by the Worker (it holds the keys), never from here.
+
+export type OwnerPage = 'storage' | 'converters' | 'cache' | 'email';
+const OWNER_ROWS: Array<{ page: OwnerPage; title: string; subtitle: string; icon: IconName }> = [
+  { page: 'storage', title: 'Storage', subtitle: 'B2, KV cache and database usage', icon: 'download-inbox' },
+  { page: 'converters', title: 'Converters', subtitle: 'Credits, routing and failed conversions', icon: 'presentation' },
+  { page: 'cache', title: 'Cache settings', subtitle: 'Cache mode, budget, TTL and upload limit', icon: 'sliders' },
+  { page: 'email', title: 'Email', subtitle: 'Brevo email credits', icon: 'mail' },
+];
 
 type Provider = {
   id: string; label: string; note: string; cost: number; lowAt: number;
@@ -77,7 +87,11 @@ function SectionTitle({ title, action }: { title: string; action?: React.ReactNo
 const pillBtn = 'rounded-full bg-[#e8edf7] px-2.5 py-1 text-[11px] font-semibold text-[#16336d] transition hover:bg-[#dce4f2] disabled:opacity-50';
 const numInput = 'w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]';
 
-export default function OwnerSection() {
+export default function OwnerSection({ page = null, onOpen, onBack }: {
+  page?: OwnerPage | null;
+  onOpen?: (page: OwnerPage) => void;
+  onBack?: () => void;
+}) {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,7 +109,7 @@ export default function OwnerSection() {
     } finally { setBusy(false); }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (page) void load(); }, [load, page]);
 
   const put = async (url: string, body: unknown) => {
     setBusy(true);
@@ -131,26 +145,59 @@ export default function OwnerSection() {
     } catch (e: any) { setError(e?.message ?? 'Retry failed.'); setBusy(false); }
   };
 
+  if (!page) {
+    return (
+      <Card primary flush className="mt-2.5 divide-y divide-[#eef0ec] overflow-hidden [border-radius:12px_!important]">
+        <div className="px-3.5 py-3">
+          <p className="flex items-center gap-1.5 text-sm font-bold text-[#172235]">
+            <Icon name="crown" className="h-4 w-4 text-[#16336d]" /> Owner
+          </p>
+          <p className="mt-0.5 text-xs text-[#667085]">
+            Storage, converters, cache and email — only you see this.
+          </p>
+        </div>
+        {OWNER_ROWS.map((row) => (
+          <button
+            key={row.page}
+            type="button"
+            onClick={() => onOpen?.(row.page)}
+            className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#f7f8f5] focus-visible:ring-2 focus-visible:ring-[#16336d]"
+          >
+            <span className="cr-row-tile flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px]">
+              <Icon name={row.icon} className="h-[18px] w-[18px]" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-[#172235]">{row.title}</span>
+              <span className="mt-0.5 block truncate text-xs text-[#667085]">{row.subtitle}</span>
+            </span>
+            <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#667085]" />
+          </button>
+        ))}
+      </Card>
+    );
+  }
+
+  const pageTitle = OWNER_ROWS.find((row) => row.page === page)?.title ?? 'Owner';
   return (
-    <div className="mt-5">
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-[#172235]">
-          <Icon name="crown" className="h-4 w-4 text-[#16336d]" /> Owner
-        </h2>
+    <main className="min-h-[calc(100vh-48px)]">
+      <header className="mb-3 flex items-center gap-3">
+        <BackButton onClick={() => onBack?.()} aria-label="Back to profile" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[22px] font-semibold tracking-[-0.035em] text-[#172235]">{pageTitle}</h1>
+          <p className="mt-0.5 text-sm text-[#667085]">
+            {data ? `Live values · updated ${fmtWhen(data.fetchedAt)}` : 'Owner only'}
+          </p>
+        </div>
         <button type="button" onClick={() => void load()} disabled={busy} className={pillBtn}>
           {busy ? 'Refreshing…' : 'Refresh'}
         </button>
-      </div>
-      {data && (
-        <p className="mt-0.5 px-0.5 text-xs text-[#667085]">
-          Live values · updated {fmtWhen(data.fetchedAt)}
-        </p>
-      )}
+      </header>
       {error && <p role="alert" className="mt-2 text-xs font-semibold text-red-600">{error}</p>}
       {!data && !error && <p className="mt-3 text-sm text-[#667085]">Loading…</p>}
 
       {data && (
         <div className="mt-2.5 grid gap-2.5">
+          {page === 'storage' && (
           <Card compact dense>
             <SectionTitle title="Storage" />
             <div className="mt-3 grid gap-3.5">
@@ -163,7 +210,9 @@ export default function OwnerSection() {
                 detail="D1 · 5 GB free" />
             </div>
           </Card>
+          )}
 
+          {page === 'converters' && (
           <Card compact dense>
             <SectionTitle title="Converters"
               action={<span className="text-xs text-[#667085]">Converting {data.conversion.converting}</span>} />
@@ -249,7 +298,9 @@ export default function OwnerSection() {
               </div>
             )}
           </Card>
+          )}
 
+          {page === 'cache' && (
           <Card compact dense>
             <SectionTitle title="Cache settings" />
             {draft && (
@@ -286,7 +337,9 @@ export default function OwnerSection() {
               </div>
             )}
           </Card>
+          )}
 
+          {page === 'email' && (
           <Card compact dense>
             <SectionTitle title="Email · Brevo" />
             {!data.brevo.configured ? (
@@ -300,8 +353,9 @@ export default function OwnerSection() {
               </p>
             )}
           </Card>
+          )}
         </div>
       )}
-    </div>
+    </main>
   );
 }

@@ -85,8 +85,25 @@ test('owner config + settings saves validate', async () => {
   assert.equal((await saved.json() as any).settings.popularityThreshold, 5);
 });
 
-test('profile renders owner section only for owner, below teacher/course cards', () => {
+test('profile renders owner option rows only for owner, below teacher/course cards', () => {
   const you = readFileSync(new URL('../src/web/components/you/YouTab.tsx', import.meta.url), 'utf8');
-  assert.match(you, /\{user && isOwner && <OwnerSection \/>\}/);
-  assert.ok(you.indexOf('Visible courses') < you.indexOf('<OwnerSection />'));
+  assert.match(you, /\{user && isOwner && <OwnerSection onOpen=\{openOwnerPage\} \/>\}/);
+  assert.ok(you.indexOf('Visible courses') < you.indexOf('<OwnerSection onOpen'));
+  // Tapping a row opens its own history subpage; back returns.
+  assert.match(you, /studentHubOwnerPage: page/);
+  assert.match(you, /<OwnerSection page=\{ownerPage\} onBack=\{closeCrPage\} \/>/);
+});
+
+test('owner profile shows option rows, details live on their own pages', () => {
+  const owner = readFileSync(new URL('../src/web/components/you/OwnerSection.tsx', import.meta.url), 'utf8');
+  for (const title of ['Storage', 'Converters', 'Cache settings', 'Email']) {
+    assert.ok(owner.includes(`title: '${title}'`), title);
+  }
+  // No card data on the profile: cards render only on their page,
+  // and the overview is fetched only when a page is open.
+  for (const page of ['storage', 'converters', 'cache', 'email']) {
+    assert.ok(owner.includes(`page === '${page}'`), page);
+  }
+  assert.match(owner, /if \(page\) void load\(\)/);
+  assert.match(owner, /aria-label="Back to profile"/);
 });

@@ -14,7 +14,7 @@ import TeacherInfoPage from './TeacherInfoPage';
 import { CrDeadlinesPage, CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
-import OwnerSection from './OwnerSection';
+import OwnerSection, { type OwnerPage } from './OwnerSection';
 import OverlayPicker from '../shared/OverlayPicker';
 import ErrorBoundary from '../shared/ErrorBoundary';
 import { CharCounter } from '../shared/FieldError';
@@ -165,6 +165,17 @@ export default function YouTab({
       state: { ...routeState, activeTab: 'You', studentHubCrPage: page },
     });
   };
+  // Owner pages are history subpages like CR pages: back to profile.
+  const requestedOwnerPage = routeState.studentHubOwnerPage;
+  const ownerPage: OwnerPage | null =
+    requestedOwnerPage === 'storage' || requestedOwnerPage === 'converters'
+    || requestedOwnerPage === 'cache' || requestedOwnerPage === 'email'
+      ? requestedOwnerPage : null;
+  const openOwnerPage = (page: OwnerPage) => {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubOwnerPage: page },
+    });
+  };
   const closeCrPage = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     if (idx > 0) navigate(-1);
@@ -313,6 +324,10 @@ export default function YouTab({
       />
       </ErrorBoundary>
     );
+  }
+
+  if (ownerPage && user && isOwner) {
+    return <OwnerSection page={ownerPage} onBack={closeCrPage} />;
   }
 
   const canManageCr = Boolean(user) && (isOwner || crSections.length > 0);
@@ -700,7 +715,7 @@ export default function YouTab({
         </button>
       </div>
 
-      {user && isOwner && <OwnerSection />}
+      {user && isOwner && <OwnerSection onOpen={openOwnerPage} />}
 
       {shouldShowPhoneInstallCard && (
         <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white px-3 py-2 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">

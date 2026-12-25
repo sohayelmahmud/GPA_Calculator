@@ -193,7 +193,8 @@ export default function StudentHub({
     if (seededRef.current || invalidRoute) return;
     seededRef.current = true;
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string';
+    const hasSubpage = isYouSubpage || typeof routeState.studentHubCrPage === 'string'
+      || typeof routeState.studentHubOwnerPage === 'string';
     const initialTab = hasSubpage
       ? 'You'
       : isStudentHubTab(urlTab) ? urlTab : isStudentHubTab(requestedTab) ? requestedTab : 'Today';
@@ -272,6 +273,7 @@ export default function StudentHub({
     const notesCourseOpen = activeTab === 'Notes'
       && new URLSearchParams(location.search).has('course');
     const subpageOpen = isYouSubpage || typeof routeState.studentHubCrPage === 'string'
+      || typeof routeState.studentHubOwnerPage === 'string'
       || notesCourseOpen;
     // A plan detail sits one entry above All plans; tapping
     // Plans again pops back to All plans, and any other navbar
