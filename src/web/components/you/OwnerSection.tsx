@@ -325,14 +325,23 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                     ['cacheBudgetMb', 'Cache budget (MB)'],
                     ['cacheTtlDays', 'Cache TTL (days, 0 = forever)'],
                     ['maxUploadMb', 'Max upload (MB)'],
-                  ] as const).map(([key, label]) => (
-                    <label key={key} className="block text-xs font-semibold text-[#172235]">
+                  ] as const).map(([key, label]) => {
+                    // Only fields relevant to the selected mode stay open:
+                    // Always needs no opener count; Off needs no cache fields.
+                    // Max upload always applies. Values stay visible either way.
+                    const fieldDisabled =
+                      (key === 'popularityThreshold' && draft.cacheMode !== 'popular') ||
+                      ((key === 'cacheBudgetMb' || key === 'cacheTtlDays') && draft.cacheMode === 'off');
+                    return (
+                    <label key={key} aria-disabled={fieldDisabled}
+                      className={`block text-xs font-semibold text-[#172235] transition ${fieldDisabled ? 'opacity-40' : ''}`}>
                       {label}
-                      <input type="number" inputMode="numeric" value={draft[key]}
+                      <input type="number" inputMode="numeric" value={draft[key]} disabled={fieldDisabled}
                         onChange={(event) => setDraft({ ...draft, [key]: Number(event.target.value) })}
-                        className={`${numInput} mt-1`} />
+                        className={`${numInput} mt-1 ${fieldDisabled ? 'cursor-not-allowed' : ''}`} />
                     </label>
-                  ))}
+                    );
+                  })}
                 </div>
                 <button type="button" disabled={busy || !cacheDirty}
                   aria-disabled={busy || !cacheDirty}

@@ -114,3 +114,13 @@ test('cache save stays faded until a value or mode changes', () => {
   assert.match(owner, /disabled=\{busy \|\| !cacheDirty\}/);
   assert.match(owner, /opacity-40/);
 });
+
+test('cache fields open only where relevant to the mode', () => {
+  const owner = readFileSync(new URL('../src/web/components/you/OwnerSection.tsx', import.meta.url), 'utf8');
+  // Always/Off: opener count irrelevant. Off: budget/TTL irrelevant.
+  assert.match(owner, /key === 'popularityThreshold' && draft\.cacheMode !== 'popular'/);
+  assert.match(owner, /key === 'cacheBudgetMb' \|\| key === 'cacheTtlDays'\) && draft\.cacheMode === 'off'/);
+  assert.match(owner, /disabled=\{fieldDisabled\}/);
+  // Max upload is never mode-disabled.
+  assert.doesNotMatch(owner, /maxUploadMb' && draft\.cacheMode/);
+});
