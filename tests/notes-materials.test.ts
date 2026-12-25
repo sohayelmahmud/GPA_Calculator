@@ -128,7 +128,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v93/);
+  assert.match(sw, /studenthub-shell-v94/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);

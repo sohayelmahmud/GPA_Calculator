@@ -34,3 +34,13 @@ test('shouldCache per mode', () => {
   assert.equal(shouldCache(popular, 2), false);
   assert.equal(shouldCache(popular, 3), true);
 });
+
+test('cache-warm: list routes trigger maybeWarmCache, off mode skips', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const f of ['src/worker/routes/materials.ts', 'src/worker/routes/papers.ts']) {
+    assert.match(readFileSync(f, 'utf8'), /maybeWarmCache\(c\.env\)/);
+  }
+  const src = readFileSync('src/worker/storageSettings.ts', 'utf8');
+  assert.match(src, /cacheMode === 'off'\) return/);
+  assert.match(src, /cache-warm/);
+});

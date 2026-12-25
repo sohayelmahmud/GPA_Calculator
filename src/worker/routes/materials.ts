@@ -10,7 +10,7 @@ import {
     detectSlidesFormat, ensureConversionSchema, isPdfBytes, runConversion,
 } from '../conversion.ts';
 import {
-    loadStorageSettings, shouldCache, writeCacheCopy,
+    loadStorageSettings, maybeWarmCache, shouldCache, writeCacheCopy,
 } from '../storageSettings.ts';
 
 // Course materials: Slides / Notes / Resources per course.
@@ -184,6 +184,7 @@ materialRoutes.get('/api/materials', async (c) => {
             const work = runConversion(c.env, row.id);
             try { c.executionCtx.waitUntil(work); } catch { void work; }
         }
+        { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
         const rows = await c.env.gpa_db.prepare(
             `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
         ).all<MaterialRow>();

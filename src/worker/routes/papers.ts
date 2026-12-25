@@ -4,7 +4,7 @@ import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
 import {
-    loadStorageSettings, shouldCache, writeCacheCopy,
+    loadStorageSettings, maybeWarmCache, shouldCache, writeCacheCopy,
 } from '../storageSettings.ts';
 
 export const paperRoutes = new Hono<AppContext>();
@@ -68,6 +68,7 @@ function parseCodes(raw: string | undefined): string[] {
 //    (for the "all courses" list). Empty when the table is missing.
 paperRoutes.get('/api/studenthub/papers', async (c) => {
     const codes = parseCodes(c.req.query('codes'));
+        { const work = maybeWarmCache(c.env); try { c.executionCtx.waitUntil(work); } catch { void work; } }
     try {
         const all = await c.env.gpa_db
             .prepare('SELECT course_code, COUNT(*) AS n FROM papers GROUP BY course_code ORDER BY course_code')

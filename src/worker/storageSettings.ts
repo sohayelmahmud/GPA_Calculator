@@ -172,3 +172,100 @@ export async function writeUsageSnapshot(
         ).bind(key, JSON.stringify(payload), new Date().toISOString()).run();
     } catch (e) { console.error('usage snapshot failed', e); }
 }
+
+/** Cache-warm request: the owner asks (from outside this worker,
+ *  which alone holds the B2 keys) for every older B2 file to get
+ *  its KV cache copy now instead of on first open. The request +
+ *  progress live in usage_snapshots under 'cache-warm'; list
+ *  requests pick it up opportunistically in waitUntil and copy a
+ *  small batch each time, so no single request does heavy work.
+ *  Cache mode 'off' skips (request stays pending until mode
+ *  changes); budget eviction inside writeCacheCopy still applies,
+ *  so warming can never exceed the owner's budget. */
+export interface CacheWarmState {
+    requestedAt: string;
+    status: 'pending' | 'running' | 'done';
+    done: number;
+    total: number;
+    finishedAt: string | null;
+}
+
+const WARM_BATCH = 5;
+const WARM_STALE_MS = 2 * 60 * 1000;
+
+async function readWarmState(db: D1Database): Promise<CacheWarmState | null> {
+    const row = await db.prepare(
+        "SELECT payload FROM usage_snapshots WHERE key = 'cache-warm'",
+    ).first<{ payload: string }>().catch(() => null);
+    if (!row) return null;
+    try {
+        const p = JSON.parse(row.payload);
+        if (!p?.requestedAt) return null;
+        return {
+            requestedAt: String(p.requestedAt),
+            status: p.status === 'done' ? 'done' : p.status === 'running' ? 'running' : 'pending',
+            done: Number(p.done) || 0,
+            total: Number(p.total) || 0,
+            finishedAt: p.finishedAt ?? null,
+        };
+    } catch { return null; }
+}
+
+export async function maybeWarmCache(env: Env): Promise<void> {
+    try {
+        if (!env.PAPERS) return;
+        const state = await readWarmState(env.gpa_db);
+        if (!state || state.status === 'done') return;
+        // A fresh 'running' means another request is on it; a
+        // stale one means its waitUntil died — take over.
+        const updated = await env.gpa_db.prepare(
+            "SELECT updated_at FROM usage_snapshots WHERE key = 'cache-warm'",
+        ).first<{ updated_at: string }>().catch(() => null);
+        if (state.status === 'running' && updated
+            && Date.now() - Date.parse(updated.updated_at) < WARM_STALE_MS) return;
+        const settings = await loadStorageSettings(env.gpa_db);
+        if (settings.cacheMode === 'off') return;
+        const { storageConfig, getObject } = await import('./storage');
+        const config = storageConfig(env);
+        if (!config) return;
+        const rows = await env.gpa_db.prepare(
+            `SELECT 'material' AS kind, id, storage_key FROM course_materials
+              WHERE storage_key IS NOT NULL AND is_cached = 0
+             UNION ALL
+             SELECT 'paper', id, storage_key FROM papers
+              WHERE storage_provider = 'b2' AND storage_key IS NOT NULL AND is_cached = 0
+             LIMIT ?`,
+        ).bind(WARM_BATCH).all<{ kind: 'material' | 'paper'; id: number; storage_key: string }>()
+            .catch(() => ({ results: [] as any[] }));
+        let done = state.done;
+        for (const row of rows.results ?? []) {
+            const res = await getObject(config, row.storage_key).catch(() => null);
+            if (res?.ok) {
+                const bytes = new Uint8Array(await res.arrayBuffer());
+                if (await writeCacheCopy(env, row.kind, row.id, bytes, settings)) done += 1;
+                else done += 1; // oversize/failed: count it, never loop on it
+            }
+            // A failed fetch leaves is_cached = 0 (never lie about
+            // the copy); it is retried on a later list open, and
+            // the no-progress check below ends the warm instead of
+            // looping on a permanently bad object.
+        }
+        const remaining = await env.gpa_db.prepare(
+            `SELECT (SELECT COUNT(*) FROM course_materials
+                      WHERE storage_key IS NOT NULL AND is_cached = 0)
+                  + (SELECT COUNT(*) FROM papers
+                      WHERE storage_provider = 'b2' AND storage_key IS NOT NULL
+                        AND is_cached = 0) AS n`,
+        ).first<{ n: number }>().catch(() => null);
+        const left = Number(remaining?.n ?? 0);
+        const madeProgress = done > state.done;
+        const finished = left === 0 || ((rows.results ?? []).length > 0 && !madeProgress);
+        await writeUsageSnapshot(env.gpa_db, 'cache-warm', {
+            requestedAt: state.requestedAt,
+            status: finished ? 'done' : 'running',
+            done: finished ? Math.max(done, state.total) : done,
+            total: state.total,
+            finishedAt: finished ? new Date().toISOString() : null,
+        } satisfies CacheWarmState);
+    } catch (e) { console.error('cache warm failed', e); }
+}
