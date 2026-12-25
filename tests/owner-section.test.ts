@@ -107,3 +107,10 @@ test('owner profile shows option rows, details live on their own pages', () => {
   assert.match(owner, /if \(page\) void load\(\)/);
   assert.match(owner, /aria-label="Back to profile"/);
 });
+
+test('cache save stays faded until a value or mode changes', () => {
+  const owner = readFileSync(new URL('../src/web/components/you/OwnerSection.tsx', import.meta.url), 'utf8');
+  assert.match(owner, /const cacheDirty = Boolean\(data && draft/);
+  assert.match(owner, /disabled=\{busy \|\| !cacheDirty\}/);
+  assert.match(owner, /opacity-40/);
+});

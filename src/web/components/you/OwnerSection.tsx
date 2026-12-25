@@ -123,6 +123,11 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
     } catch (e: any) { setError(e?.message ?? 'Save failed.'); setBusy(false); }
   };
 
+  // Save stays faded until a value/mode actually changes (Jim,
+  // 26 Dec 2026, like admin); after save, load() resets draft to the
+  // saved settings, so it fades again on its own.
+  const cacheDirty = Boolean(data && draft
+    && JSON.stringify(draft) !== JSON.stringify(data.settings));
   const config = data?.conversion.config;
   const saveConfig = (next: Overview['conversion']['config']) =>
     void put('/api/owner/conversion-config', next);
@@ -329,10 +334,11 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                     </label>
                   ))}
                 </div>
-                <button type="button" disabled={busy}
+                <button type="button" disabled={busy || !cacheDirty}
+                  aria-disabled={busy || !cacheDirty}
                   onClick={() => void put('/api/owner/storage-settings', draft)}
-                  className="w-full rounded-full bg-[#16336d] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102958] disabled:opacity-50">
-                  Save cache settings
+                  className={`w-full rounded-full px-4 py-2 text-sm font-semibold text-white transition ${cacheDirty && !busy ? 'bg-[#16336d] hover:bg-[#102958]' : 'cursor-not-allowed bg-[#16336d] opacity-40'}`}>
+                  {busy ? 'Saving…' : 'Save cache settings'}
                 </button>
               </div>
             )}
