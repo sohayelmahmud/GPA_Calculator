@@ -43,7 +43,7 @@ export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 course_id TEXT NOT NULL,
                 kind TEXT NOT NULL CHECK (kind IN ('slides', 'notes', 'resources')),
-                title TEXT NOT NULL, label TEXT, link_url TEXT,
+                title TEXT NOT NULL, label TEXT, details TEXT, link_url TEXT,
                 storage_provider TEXT NOT NULL DEFAULT 'b2',
                 storage_key TEXT, original_key TEXT, pdf_key TEXT,
                 conversion_status TEXT, size_bytes INTEGER, content_type TEXT,
@@ -56,6 +56,15 @@ export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
                 opened_at TEXT NOT NULL, PRIMARY KEY (user_id, material_id))`,
             `CREATE INDEX IF NOT EXISTS idx_user_recent_files_material
                 ON user_recent_files (material_id)`,
+            `CREATE TABLE IF NOT EXISTS user_saved_materials (
+                user_id TEXT NOT NULL, material_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL, PRIMARY KEY (user_id, material_id))`,
+            `CREATE INDEX IF NOT EXISTS idx_user_saved_materials_material
+                ON user_saved_materials (material_id)`,
+            // Existing tables predate details (migration 0028);
+            // fresh ones already have it, so this throws and is
+            // swallowed by the per-statement catch.
+            `ALTER TABLE course_materials ADD COLUMN details TEXT`,
         ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
         ensuredDbs.add(db);
     } catch (e) { console.error('materials ensure failed', e); }
@@ -63,7 +72,7 @@ export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
 
 type MaterialRow = {
     id: number; course_id: string; kind: MaterialKind; title: string;
-    label: string | null; link_url: string | null;
+    label: string | null; details: string | null; link_url: string | null;
     storage_provider: string; storage_key: string | null;
     size_bytes: number | null; content_type: string | null;
     is_cached: number; created_at: string; updated_at: string;
@@ -81,6 +90,7 @@ function summary(row: MaterialRow) {
         kind: row.kind,
         title: row.title,
         label: row.label,
+        details: row.details ?? null,
         linkUrl: row.link_url,
         sizeBytes: row.size_bytes,
         hasFile: Boolean(row.storage_key),
@@ -119,6 +129,11 @@ function cleanTitle(raw: unknown): string | null {
 function cleanLabel(raw: unknown): string | null {
     if (typeof raw !== 'string') return null;
     return raw.trim().slice(0, 100) || null;
+}
+/** Optional free-text details; empty/non-string clears to null. */
+function cleanDetails(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    return raw.trim().slice(0, 1000) || null;
 }
 /** https links only, resources only (checked by callers). */
 export function cleanLinkUrl(raw: unknown): string | null | undefined {
@@ -172,9 +187,60 @@ materialRoutes.get('/api/materials/recents', async (c) => {
     return c.json({ materials: (rows.results ?? []).map(summary) });
 });
 
+// Saved materials per account, same shape as saved papers.
+// Registered before /:id/file so "saved" is never read as an id.
+materialRoutes.get('/api/materials/saved', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT material_id FROM user_saved_materials
+         WHERE user_id = ? ORDER BY created_at DESC, material_id DESC`,
+    ).bind(user.id).all<{ material_id: number }>();
+    // Summary rows too, like saved papers: Saved must show
+    // bookmarks from courses the student no longer takes.
+    const materialRows = await c.env.gpa_db.prepare(
+        `SELECT m.*, p.name AS course_name
+         FROM user_saved_materials s
+         JOIN course_materials m ON m.id = s.material_id
+         LEFT JOIN preset_courses p ON p.code = m.course_id
+         WHERE s.user_id = ? ORDER BY s.created_at DESC, s.material_id DESC`,
+    ).bind(user.id).all<MaterialRow>();
+    return c.json({
+        saved: (rows.results ?? []).map((r) => r.material_id),
+        materials: (materialRows.results ?? []).map(summary),
+    });
+});
+
+materialRoutes.post('/api/materials/:id/save', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    if (!await findMaterial(c.env, id)) return c.json({ error: 'Not found' }, 404);
+    const body = await c.req.json().catch(() => null) as { saved?: boolean } | null;
+    const existing = await c.env.gpa_db.prepare(
+        'SELECT material_id FROM user_saved_materials WHERE user_id = ? AND material_id = ?',
+    ).bind(user.id, id).first();
+    // Desired-state when body given (idempotent, like saved
+    // papers); no body = toggle.
+    const wantSaved = typeof body?.saved === 'boolean' ? body.saved : !existing;
+    if (!wantSaved) {
+        if (existing) await c.env.gpa_db.prepare(
+            'DELETE FROM user_saved_materials WHERE user_id = ? AND material_id = ?',
+        ).bind(user.id, id).run();
+        return c.json({ saved: false });
+    }
+    await c.env.gpa_db.prepare(
+        'INSERT OR IGNORE INTO user_saved_materials (user_id, material_id, created_at) VALUES (?, ?, ?)',
+    ).bind(user.id, id, new Date().toISOString()).run();
+    return c.json({ saved: true });
+});
+
 // ─── Create / edit / delete (owner only) ─────────────────────────
 
-// POST /api/materials (multipart: courseId, kind, title, label?,
+// POST /api/materials (multipart: courseId, kind, title, label?, details?,
 // linkUrl?, file?) — owner only. Slides/Notes need a PDF file;
 // Resources need a PDF file and/or an https link.
 materialRoutes.post('/api/materials', async (c) => {
@@ -190,6 +256,7 @@ materialRoutes.post('/api/materials', async (c) => {
     const title = cleanTitle(form.get('title'));
     if (!title) return c.json({ error: 'Give it a title.' }, 400);
     const label = cleanLabel(form.get('label'));
+    const details = cleanDetails(form.get('details'));
     const linkUrl = cleanLinkUrl(form.get('linkUrl'));
     if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
     if (linkUrl && kind !== 'resources') {
@@ -231,19 +298,19 @@ materialRoutes.post('/api/materials', async (c) => {
     }
 
     const now = new Date().toISOString();
+    let insertedId: number;
     try {
         const result = await c.env.gpa_db.prepare(
             `INSERT INTO course_materials
-                (course_id, kind, title, label, link_url, storage_provider,
+                (course_id, kind, title, label, details, link_url, storage_provider,
                  storage_key, size_bytes, content_type, uploader_id,
                  created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?)`,
+             VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?)`,
         ).bind(
-            courseId, kind, title, label, linkUrl, storageKey, sizeBytes,
+            courseId, kind, title, label, details, linkUrl, storageKey, sizeBytes,
             file ? 'application/pdf' : null, c.get('user')?.id ?? null, now, now,
         ).run();
-        const row = await findMaterial(c.env, Number(result.meta.last_row_id));
-        return c.json({ material: row ? summary(row) : null }, 201);
+        insertedId = Number(result.meta.last_row_id);
     } catch (e) {
         // DB failed after the object landed: remove the orphan so
         // B2 never accumulates files nothing references.
@@ -253,9 +320,11 @@ materialRoutes.post('/api/materials', async (c) => {
         }
         throw e;
     }
+    const row = await findMaterial(c.env, insertedId);
+    return c.json({ material: row ? summary(row) : null }, 201);
 });
 
-// PATCH /api/materials/:id JSON {title?, label?, kind?, courseId?,
+// PATCH /api/materials/:id JSON {title?, label?, details?, kind?, courseId?,
 // linkUrl?} — owner only. The file itself is replaced by
 // delete + re-upload; metadata edits never touch storage.
 materialRoutes.patch('/api/materials/:id', async (c) => {
@@ -276,6 +345,7 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     const title = body.title === undefined ? existing.title : cleanTitle(body.title);
     if (!title) return c.json({ error: 'Give it a title.' }, 400);
     const label = body.label === undefined ? existing.label : cleanLabel(body.label);
+    const details = body.details === undefined ? existing.details : cleanDetails(body.details);
     const linkUrl = body.linkUrl === undefined ? existing.link_url : cleanLinkUrl(body.linkUrl);
     if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
     if (linkUrl && kind !== 'resources') {
@@ -287,9 +357,9 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
 
     await c.env.gpa_db.prepare(
         `UPDATE course_materials
-         SET course_id = ?, kind = ?, title = ?, label = ?, link_url = ?, updated_at = ?
+         SET course_id = ?, kind = ?, title = ?, label = ?, details = ?, link_url = ?, updated_at = ?
          WHERE id = ?`,
-    ).bind(courseId, kind, title, label, linkUrl, new Date().toISOString(), id).run();
+    ).bind(courseId, kind, title, label, details, linkUrl, new Date().toISOString(), id).run();
     const row = await findMaterial(c.env, id);
     return c.json({ material: row ? summary(row) : null });
 });
@@ -318,6 +388,7 @@ materialRoutes.delete('/api/materials/:id', async (c) => {
     if (c.env.PAPERS) await c.env.PAPERS.delete(kvKey(id)).catch(() => undefined);
     await c.env.gpa_db.batch([
         c.env.gpa_db.prepare('DELETE FROM user_recent_files WHERE material_id = ?').bind(id),
+        c.env.gpa_db.prepare('DELETE FROM user_saved_materials WHERE material_id = ?').bind(id),
         c.env.gpa_db.prepare('DELETE FROM course_materials WHERE id = ?').bind(id),
     ]);
     return c.json({ ok: true });
@@ -478,6 +549,14 @@ materialRoutes.get('/api/materials/:id/file', async (c) => {
         return c.json({ error: 'Could not load the file. Please retry.' }, 502);
     }
     if (upstream.status === 404) return c.json({ error: 'File missing' }, 404);
+    if (upstream.status === 416) {
+        // Unsatisfiable range: pass B2's 416 through, same as the
+        // KV path answers, instead of masking it as a 502.
+        const headers: Record<string, string> = { 'Accept-Ranges': 'bytes' };
+        const contentRange = upstream.headers.get('Content-Range');
+        if (contentRange) headers['Content-Range'] = contentRange;
+        return new Response(null, { status: 416, headers });
+    }
     if (!upstream.ok && upstream.status !== 206) {
         return c.json({ error: 'Could not load the file. Please retry.' }, 502);
     }

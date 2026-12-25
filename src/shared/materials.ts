@@ -13,6 +13,7 @@ export interface Material {
   kind: MaterialKind;
   title: string;
   label: string | null;
+  details: string | null;
   linkUrl: string | null;
   sizeBytes: number | null;
   hasFile: boolean;
@@ -41,12 +42,19 @@ export function materialCounts(materials: Material[]): Record<MaterialKind, numb
   return counts;
 }
 
+/** Token search: every whitespace-separated token must match
+ *  (AND), as a case-insensitive substring of title, details,
+ *  label, course code or course name. Empty query returns all. */
 export function searchMaterials(materials: Material[], query: string): Material[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return materials;
-  return materials.filter((material) =>
-    material.title.toLowerCase().includes(q)
-    || (material.label ?? '').toLowerCase().includes(q));
+  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return materials;
+  return materials.filter((material) => {
+    const haystack = [
+      material.title, material.details ?? '', material.label ?? '',
+      material.courseCode, material.courseName,
+    ].join(' ').toLowerCase();
+    return tokens.every((token) => haystack.includes(token));
+  });
 }
 
 export function formatMaterialSize(bytes: number | null | undefined): string {

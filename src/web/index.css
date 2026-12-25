@@ -650,7 +650,7 @@ html[data-theme="glass"][data-mode="dark"] .app-bottom-nav .nav-slider { backgro
    The navbar pill keeps its own centred 448px cap. */
 @media (min-width: 1024px) {
   .studenthub-shell.desktop-wide { max-width: 1120px; }
-  .target-page, .target-page-head, .notes-course-page, .notes-recents {
+  .target-page, .target-page-head, .notes-course-page, .notes-list-view {
     max-width: 760px;
     margin-inline: auto;
   }
@@ -682,5 +682,9 @@ html[data-mode="dark"] .notes-seg { background-color: rgba(255,255,255,.08) !imp
 html[data-mode="dark"] .notes-seg .notes-seg-on { background-color: #232d40 !important; color: #e6ebf2 !important; }
 html[data-mode="dark"] .notes-search { background-color: rgba(26,33,48,.85) !important; }
 html[data-mode="dark"] .notes-tile { background-color: rgba(147,178,255,.16) !important; color: #a9c2f5 !important; }
-html[data-mode="dark"] .notes-add { background-color: rgba(255,255,255,.04) !important; border-color: rgba(147,178,255,.35) !important; }
+html[data-mode="dark"] .notes-all-toggle { background-color: rgba(255,255,255,.18) !important; }
+html[data-mode="dark"] .notes-all-toggle[aria-checked="true"] { background-color: #2f5fd0 !important; }
+html[data-theme="glass"] button.notes-all-toggle span.notes-all-toggle-knob, html[data-mode="dark"] button.notes-all-toggle span.notes-all-toggle-knob, html[data-theme="glass"][data-mode="dark"] button.notes-all-toggle span.notes-all-toggle-knob {
+  background-color: #ffffff !important; backdrop-filter: none !important;
+}
 html[data-mode="dark"] [class*="border-[#eef2f8]"] { border-color: #2a3345 !important; }

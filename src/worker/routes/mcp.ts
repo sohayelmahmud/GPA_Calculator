@@ -853,7 +853,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'list_materials', scope: 'notes:read',
-        description: 'Course materials (Slides, Notes, Resources) for all courses, optionally filtered by courseCode and/or kind. Metadata only; open files in the app. Read-only: materials cannot be uploaded, edited or deleted through MCP.',
+        description: 'Course materials (Slides, Notes, Resources) for all courses, optionally filtered by courseCode and/or kind. Metadata only, including details; open files in the app. Read-only: materials cannot be uploaded, edited or deleted through MCP.',
         inputSchema: obj({
             courseCode: str('Course code, e.g. CSC241 (optional)'),
             kind: { type: 'string', enum: ['slides', 'notes', 'resources'], description: 'Material kind (optional)' },
@@ -870,7 +870,7 @@ const TOOLS: Tool[] = [
     },
     {
         name: 'get_material', scope: 'notes:read',
-        description: 'One course material by id: course, kind, title, label, link and size. Metadata only, no file bytes.',
+        description: 'One course material by id: course, kind, title, label, details, link and size. Metadata only, no file bytes.',
         inputSchema: obj({ id: num('Material id') }, ['id']),
         run: async (ctx, args) => {
             const data = await must(ctx, 'GET', '/api/materials');

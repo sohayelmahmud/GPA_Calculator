@@ -15,7 +15,7 @@ import { GITHUB_REPO_URL } from '../src/shared/appInfo.ts';
 const material = (patch: Partial<Material>): Material => ({
   id: 1, courseId: 'CSC241', courseCode: 'CSC241',
   courseName: 'Object Oriented Programming', kind: 'notes',
-  title: 'Unit 3 — Inheritance', label: 'Lectures 11–17',
+  title: 'Unit 3 — Inheritance', label: 'Lectures 11–17', details: null,
   linkUrl: null, sizeBytes: 2_400_000, hasFile: true,
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T00:00:00Z',
   ...patch,
@@ -49,15 +49,27 @@ test('segmented counts cover slides, notes and resources', () => {
   assert.deepEqual(materialCounts([]), { slides: 0, notes: 0, resources: 0 });
 });
 
-test('search matches title and label only', () => {
+test('token search: AND across title/details/label/course, partial, case-insensitive', () => {
   const list = [
-    material({ id: 1, title: 'Unit 3 — Inheritance', label: 'Lectures 11–17' }),
-    material({ id: 2, title: 'Quiz 3 revision', label: 'Combined note' }),
+    material({
+      id: 1, title: 'Unit 3 — Inheritance', label: 'Lectures 11–17',
+      details: 'Abstract classes and polymorphism practice',
+    }),
+    material({
+      id: 2, title: 'Quiz 3 revision', label: 'Combined note',
+      courseId: 'CSC102', courseCode: 'CSC102', courseName: 'Discrete Structures',
+      details: 'Graphs and trees basics',
+    }),
   ];
-  assert.equal(searchMaterials(list, 'inherit').length, 1);
-  assert.equal(searchMaterials(list, 'combined').length, 1);
-  assert.equal(searchMaterials(list, '  ').length, 2);
-  assert.equal(searchMaterials(list, 'graphs').length, 0);
+  const ids = (q: string) => searchMaterials(list, q).map((m) => m.id);
+  assert.deepEqual(ids('inherit'), [1], 'partial title');
+  assert.deepEqual(ids('INHERITANCE polymorphism'), [1], 'tokens across title + details, any case');
+  assert.deepEqual(ids('abstract lectures'), [1], 'tokens across details + label');
+  assert.deepEqual(ids('csc102 graphs'), [2], 'course code token + details token');
+  assert.deepEqual(ids('discrete quiz'), [2], 'course name token + title token');
+  assert.deepEqual(ids('inheritance graphs'), [], 'AND: one missing token fails the row');
+  assert.deepEqual(ids('  '), [1, 2], 'empty query returns all');
+  assert.deepEqual(ids(''), [1, 2]);
 });
 
 test('row meta: label, PDF and size, or Link', () => {
@@ -114,7 +126,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v83 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v83/);
+  assert.match(sw, /studenthub-shell-v84/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);

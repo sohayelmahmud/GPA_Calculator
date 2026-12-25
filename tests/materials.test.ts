@@ -100,6 +100,9 @@ function makeKv() {
 function fakeB2() {
   const objects = new Map<string, Uint8Array>();
   const calls: Array<{ method: string; url: string; authorization: string }> = [];
+  // Failure injection: failPut / failGetStatus make B2 answer
+  // that status instead of doing the operation.
+  const state = { failPut: false, failGetStatus: 0 };
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (url: any, init: any = {}) => {
     const u = String(url);
@@ -112,6 +115,7 @@ function fakeB2() {
       authorization: init.headers?.Authorization ?? '',
     });
     if (init.method === 'PUT') {
+      if (state.failPut) return new Response('InternalError', { status: 500 });
       objects.set(key, new Uint8Array(init.body));
       return new Response(null, { status: 200 });
     }
@@ -119,11 +123,17 @@ function fakeB2() {
       objects.delete(key);
       return new Response(null, { status: 204 });
     }
+    if (state.failGetStatus) return new Response('InternalError', { status: state.failGetStatus });
     const bytes = objects.get(key);
     if (!bytes) return new Response('NoSuchKey', { status: 404 });
     const range = init.headers?.Range?.match(/^bytes=(\d+)-(\d*)$/);
     if (range) {
       const start = Number(range[1]);
+      if (start >= bytes.length) {
+        return new Response(null, {
+          status: 416, headers: { 'Content-Range': `bytes */${bytes.length}` },
+        });
+      }
       const end = range[2] ? Math.min(Number(range[2]), bytes.length - 1) : bytes.length - 1;
       return new Response(bytes.subarray(start, end + 1) as any, {
         status: 206,
@@ -135,7 +145,7 @@ function fakeB2() {
     }
     return new Response(bytes as any, { status: 200 });
   }) as any;
-  return { objects, calls, restore: () => { globalThis.fetch = realFetch; } };
+  return { objects, calls, state, restore: () => { globalThis.fetch = realFetch; } };
 }
 
 const envFor = (h: any, kv: any = makeKv(), extra: any = {}) => ({
@@ -492,6 +502,12 @@ test('deleting the owner account keeps materials, drops recents', async () => {
     const { material } = await res.json();
     await req(env, stu, `/api/materials/${material.id}/file`);
     assert.equal(h.one('SELECT COUNT(*) AS n FROM user_recent_files').n, 1);
+    const saveRes = await req(env, stu, `/api/materials/${material.id}/save`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ saved: true }),
+    });
+    assert.equal(saveRes.status, 200);
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_saved_materials').n, 1);
 
     // Delete stu's account via the real route (password proof:
     // seed a known hash first).
@@ -504,6 +520,8 @@ test('deleting the owner account keeps materials, drops recents', async () => {
     });
     assert.equal(del.status, 200, await del.clone().text().catch(() => ''));
     assert.equal(h.one('SELECT COUNT(*) AS n FROM user_recent_files').n, 0);
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_saved_materials').n, 0,
+      'saved rows deleted with the account');
     assert.equal(h.one('SELECT COUNT(*) AS n FROM course_materials').n, 1);
 
     // Owner deletion: material + B2 object survive, uploader nulled.
@@ -534,4 +552,271 @@ test('migration 0027 records the materials schema, no user FK cascade', () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS user_recent_files/);
   assert.doesNotMatch(sql, /REFERENCES users/);
   assert.doesNotMatch(sql, /ON DELETE CASCADE/);
+  const sql28 = readFileSync(
+    new URL('../migrations/0028_saved_materials_details.sql', import.meta.url), 'utf8');
+  assert.match(sql28, /ALTER TABLE course_materials ADD COLUMN details TEXT/);
+  assert.match(sql28, /CREATE TABLE IF NOT EXISTS user_saved_materials/);
+  assert.match(sql28, /PRIMARY KEY \(user_id, material_id\)/);
+});
+
+// ─── B2/KV verification (fake B2/KV only, never live) ────────────
+
+const saveReq = (env: any, user: any, id: number, body?: any) =>
+  req(env, user, `/api/materials/${id}/save`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+test('B2 put failure -> 502, no DB row, no KV write; success writes no KV', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const b2 = fakeB2();
+  try {
+    const fields = { courseId: 'CSC241', kind: 'notes', title: 'Unit 3' };
+    const file = { name: 'u3.pdf', bytes: PDF };
+
+    b2.state.failPut = true;
+    const failed = await upload(env, owner, fields, file);
+    assert.equal(failed.status, 502);
+    assert.ok((await failed.json()).error, 'clean JSON error');
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM course_materials').n, 0, 'no DB row');
+    assert.equal(b2.objects.size, 0);
+    assert.equal(kv.puts.length, 0, 'no KV write on failed upload');
+    assert.equal(kv.store.size, 0);
+
+    b2.state.failPut = false;
+    const ok = await upload(env, owner, fields, file);
+    assert.equal(ok.status, 201);
+    assert.equal(kv.puts.length, 0, 'upload success writes no KV (promotion is open-driven)');
+    assert.equal(kv.store.size, 0);
+  } finally { b2.restore(); }
+});
+
+test('promotion counts distinct signed-in openers only, exactly at the 3rd', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const b2 = fakeB2();
+  try {
+    const { material } = await (await upload(env, owner,
+      { courseId: 'CSC241', kind: 'notes', title: 'Popular' },
+      { name: 'p.pdf', bytes: PDF })).json();
+    const open = (user: any) => req(env, user, `/api/materials/${material.id}/file`);
+
+    // Guests: served, but no recents and never any promotion.
+    for (let i = 0; i < 3; i++) assert.equal((await open(null)).status, 200);
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_recent_files').n, 0,
+      'guest opens write no recents');
+    assert.equal(kv.store.size, 0, 'guest opens never promote');
+
+    // Same user three times is still one distinct opener.
+    const stu1 = addUser(h, 'stu1');
+    for (let i = 0; i < 3; i++) await open(stu1);
+    assert.equal(h.one(
+      'SELECT COUNT(DISTINCT user_id) AS n FROM user_recent_files WHERE material_id = ?',
+      material.id).n, 1);
+    assert.equal(kv.store.size, 0, '1 user x3: no promotion');
+    assert.equal(kv.puts.length, 0);
+
+    const stu2 = addUser(h, 'stu2');
+    await open(stu2);
+    assert.equal(kv.store.size, 0, '2 distinct: not yet');
+
+    const stu3 = addUser(h, 'stu3');
+    await open(stu3);
+    assert.ok(kv.store.has(`material:${material.id}`), '3rd distinct opener promotes');
+    const put = kv.puts.find((x) => x.key === `material:${material.id}`);
+    assert.equal(put.options.expirationTtl, 2592000, '30-day TTL');
+    assert.equal(h.one('SELECT is_cached FROM course_materials WHERE id = ?', material.id).is_cached, 1);
+  } finally { b2.restore(); }
+});
+
+test('KV-first serving skips B2; ranges slice from KV and pass through B2', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const b2 = fakeB2();
+  try {
+    const { material } = await (await upload(env, owner,
+      { courseId: 'CSC241', kind: 'slides', title: 'Lec 1' },
+      { name: 'l1.pdf', bytes: PDF })).json();
+    const b2Gets = () => b2.calls.filter((x) => x.method === 'GET').length;
+
+    // Range from B2 (not cached yet): 206 passthrough slice.
+    const ranged = await req(env, null, `/api/materials/${material.id}/file`,
+      { headers: { Range: 'bytes=5-9' } });
+    assert.equal(ranged.status, 206);
+    assert.equal(await ranged.text(), new TextDecoder().decode(PDF.subarray(5, 10)));
+    assert.equal(ranged.headers.get('Content-Range'), `bytes 5-9/${PDF.length}`);
+    assert.ok(b2Gets() > 0, 'range came from B2');
+
+    // Promote with 3 distinct openers, then KV must serve alone.
+    for (const id of ['stu1', 'stu2', 'stu3']) {
+      await req(env, addUser(h, id), `/api/materials/${material.id}/file`);
+    }
+    assert.ok(kv.store.has(`material:${material.id}`));
+    const getsBefore = b2Gets();
+    const full = await req(env, null, `/api/materials/${material.id}/file`);
+    assert.equal(full.status, 200);
+    assert.deepEqual(new Uint8Array(await full.arrayBuffer()), PDF);
+    const kvRanged = await req(env, null, `/api/materials/${material.id}/file`,
+      { headers: { Range: 'bytes=0-4' } });
+    assert.equal(kvRanged.status, 206);
+    assert.equal(await kvRanged.text(), '%PDF-');
+    assert.equal(kvRanged.headers.get('Content-Range'), `bytes 0-4/${PDF.length}`);
+    assert.equal(b2Gets(), getsBefore, 'KV hit: B2 get not called');
+  } finally { b2.restore(); }
+});
+
+test('B2 get failure -> clean 502 JSON, B2 404 -> 404, bad range -> 416', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const b2 = fakeB2();
+  try {
+    const { material } = await (await upload(env, owner,
+      { courseId: 'CSC102', kind: 'notes', title: 'Unit 7' },
+      { name: 'u7.pdf', bytes: PDF })).json();
+    const open = (init: any = {}) => req(env, null, `/api/materials/${material.id}/file`, init);
+
+    b2.state.failGetStatus = 500;
+    const failed = await open();
+    assert.equal(failed.status, 502);
+    assert.ok((await failed.json()).error, 'clean JSON error, no upstream body leak');
+    b2.state.failGetStatus = 0;
+
+    const badRange = await open({ headers: { Range: 'bytes=99999-' } });
+    assert.equal(badRange.status, 416);
+    assert.equal(badRange.headers.get('Content-Range'), `bytes */${PDF.length}`);
+
+    b2.objects.clear(); // row points at a missing object
+    const missing = await open();
+    assert.equal(missing.status, 404);
+    assert.ok((await missing.json()).error);
+    assert.equal(kv.store.size, 0, 'failures never write KV');
+  } finally { b2.restore(); }
+});
+
+test('delete removes KV copy, recents and saved rows', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const stu = addUser(h, 'stu1');
+  const b2 = fakeB2();
+  try {
+    const { material } = await (await upload(env, owner,
+      { courseId: 'CSC241', kind: 'notes', title: 'Doomed' },
+      { name: 'd.pdf', bytes: PDF })).json();
+    await req(env, stu, `/api/materials/${material.id}/file`); // recents row
+    await saveReq(env, stu, material.id, { saved: true });     // saved row
+    await kv.put(`material:${material.id}`, PDF, { expirationTtl: 2592000 });
+
+    assert.equal((await req(env, owner, `/api/materials/${material.id}`,
+      { method: 'DELETE' })).status, 200);
+    assert.ok(!kv.store.has(`material:${material.id}`), 'KV copy removed');
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_recent_files WHERE material_id = ?',
+      material.id).n, 0);
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_saved_materials WHERE material_id = ?',
+      material.id).n, 0);
+    assert.equal(b2.objects.size, 0);
+  } finally { b2.restore(); }
+});
+
+test('saved materials: guest 401, desired-state idempotent, per-user list', async () => {
+  const h = makeDb(); const env = envFor(h);
+  const owner = addUser(h, 'owner');
+  const stu = addUser(h, 'stu1');
+  const other = addUser(h, 'stu2');
+  const b2 = fakeB2();
+  try {
+    const mk = async (title: string) => (await (await upload(env, owner,
+      { courseId: 'CSC241', kind: 'notes', title },
+      { name: 'x.pdf', bytes: PDF })).json()).material;
+    const a = await mk('Alpha');
+    const b = await mk('Beta');
+
+    assert.equal((await req(env, null, '/api/materials/saved')).status, 401);
+    assert.equal((await saveReq(env, null, a.id, { saved: true })).status, 401);
+    assert.equal((await saveReq(env, stu, 99999, { saved: true })).status, 404);
+    assert.equal((await saveReq(env, stu, 99999, { saved: false })).status, 404);
+
+    // Desired-state save is idempotent; list carries summary rows,
+    // newest save first.
+    assert.deepEqual(await (await saveReq(env, stu, a.id, { saved: true })).json(), { saved: true });
+    assert.deepEqual(await (await saveReq(env, stu, a.id, { saved: true })).json(), { saved: true });
+    assert.equal(h.one('SELECT COUNT(*) AS n FROM user_saved_materials').n, 1);
+    await saveReq(env, stu, b.id, { saved: true });
+    const list = await (await req(env, stu, '/api/materials/saved')).json();
+    assert.deepEqual(list.saved, [b.id, a.id]);
+    assert.deepEqual(list.materials.map((m: any) => m.title), ['Beta', 'Alpha']);
+    assert.equal(list.materials[0].courseCode, 'CSC241');
+
+    // Another user's saved list is empty / not visible.
+    const otherList = await (await req(env, other, '/api/materials/saved')).json();
+    assert.deepEqual(otherList, { saved: [], materials: [] });
+
+    // Desired-state unsave idempotent; bare POST toggles.
+    assert.deepEqual(await (await saveReq(env, stu, a.id, { saved: false })).json(), { saved: false });
+    assert.deepEqual(await (await saveReq(env, stu, a.id, { saved: false })).json(), { saved: false });
+    assert.deepEqual(await (await saveReq(env, stu, a.id)).json(), { saved: true }, 'toggle on');
+    assert.deepEqual(await (await saveReq(env, stu, a.id)).json(), { saved: false }, 'toggle off');
+    const after = await (await req(env, stu, '/api/materials/saved')).json();
+    assert.deepEqual(after.saved, [b.id]);
+  } finally { b2.restore(); }
+});
+
+test('details round-trip: create, keep, cap, clear; MCP includes details', async () => {
+  const h = makeDb(); const env = envFor(h);
+  const owner = addUser(h, 'owner');
+  const stu = addUser(h, 'stu1');
+  const b2 = fakeB2();
+  try {
+    const res = await upload(env, owner,
+      { courseId: 'CSC241', kind: 'notes', title: 'Unit 3', details: '  Covers inheritance + polymorphism.  ' },
+      { name: 'u3.pdf', bytes: PDF });
+    assert.equal(res.status, 201);
+    const { material } = await res.json();
+    assert.equal(material.details, 'Covers inheritance + polymorphism.', 'trimmed on create');
+
+    const patch = (body: any) => req(env, owner, `/api/materials/${material.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    // Omitted = keep.
+    let patched = await (await patch({ title: 'Unit 3 (fixed)' })).json();
+    assert.equal(patched.material.details, 'Covers inheritance + polymorphism.');
+    // Cap at 1000 chars.
+    patched = await (await patch({ details: 'x'.repeat(1500) })).json();
+    assert.equal(patched.material.details.length, 1000);
+    patched = await (await patch({ details: 'Exam focus: abstract classes.' })).json();
+    assert.equal(patched.material.details, 'Exam focus: abstract classes.');
+
+    // List + saved summaries carry details too.
+    const list = await (await req(env, null, '/api/materials')).json();
+    assert.equal(list.materials[0].details, 'Exam focus: abstract classes.');
+
+    // MCP list/get metadata includes details.
+    const token = `sh_mcp_${'reader'.padEnd(32, 'x')}`;
+    h.raw(
+      `INSERT INTO mcp_tokens (id, user_id, name, token_hash, token_hint, scopes_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      'reader', stu.id, 'reader', await hashMcpToken(token), token.slice(-4),
+      JSON.stringify(['notes:read']), Date.now(),
+    );
+    const rpc = (params: any) => req(env, null, '/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params }),
+    });
+    const mcpList = await (await rpc({ name: 'list_materials', arguments: {} })).json();
+    assert.equal(mcpList.result.structuredContent.materials[0].details,
+      'Exam focus: abstract classes.');
+    const mcpOne = await (await rpc({ name: 'get_material', arguments: { id: material.id } })).json();
+    assert.equal(mcpOne.result.structuredContent.material.details,
+      'Exam focus: abstract classes.');
+
+    // null and empty both clear.
+    patched = await (await patch({ details: null })).json();
+    assert.equal(patched.material.details, null);
+    await patch({ details: 'back again' });
+    patched = await (await patch({ details: '   ' })).json();
+    assert.equal(patched.material.details, null, 'blank clears');
+    assert.equal(h.one('SELECT details FROM course_materials WHERE id = ?', material.id).details, null);
+  } finally { b2.restore(); }
 });

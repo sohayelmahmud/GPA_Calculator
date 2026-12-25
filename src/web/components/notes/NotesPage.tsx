@@ -5,14 +5,22 @@ import {
   materialMeta, searchMaterials, validateMaterialInput,
   type Material, type MaterialInputErrors, type MaterialKind,
 } from '@shared/materials';
+import { searchCourses } from '@shared/courseSearch';
+import { CUI_BCS_COURSES } from '@shared/cuiCourses';
+import { mergeSavedPapers } from '@shared/savedPapers';
+import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { Card, Icon, Skeleton, type IconName } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
-  createMaterial, deleteMaterial, fetchMaterials, fetchRecentMaterials,
-  forgetRecentMaterial, loadCachedMaterials, loadRecentMaterials,
-  materialFileUrl, rememberRecentMaterial, saveCachedMaterials, updateMaterial,
+  applyMaterialBookmarkToggle, createMaterial, deleteMaterial, fetchMaterials,
+  fetchRecentMaterials, fetchSavedMaterials, forgetMaterialBookmark,
+  forgetRecentMaterial, hasSyncedMaterialBookmarks, loadCachedMaterials,
+  loadMaterialBookmarks, loadPendingMaterialSaved, loadRecentMaterials,
+  markMaterialBookmarksSynced, materialFileUrl, rememberRecentMaterial,
+  saveCachedMaterials, setLocalMaterialBookmarks, setPendingMaterialSaved,
+  setSavedMaterial, updateMaterial,
 } from './materialStore';
 
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
@@ -31,12 +39,10 @@ function kindLabel(kind: MaterialKind): string {
 
 export default function NotesPage({
   myCourses,
-  teacherByCode,
   isOwner,
   userId,
 }: {
   myCourses: NotesCourse[];
-  teacherByCode: Record<string, string>;
   isOwner: boolean;
   userId: string | null;
 }) {
@@ -53,6 +59,83 @@ export default function NotesPage({
   const [openMaterial, setOpenMaterial] = useState<Material | null>(null);
   const [openSet, setOpenSet] = useState<Material[]>([]);
   const canManage = canManageMaterials(isOwner);
+  // Saved/recent like Papers: bookmark only when signed in, clock
+  // only when recents exist, views toggle back to courses.
+  const canBookmark = Boolean(userId);
+  const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
+  const [savedRows, setSavedRows] = useState<Material[]>([]);
+  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
+  const [showAll, setShowAll] = useState(false);
+  const [courseQuery, setCourseQuery] = useState('');
+  const [toast, setToast] = useState('');
+  useEffect(() => { setBookmarks(loadMaterialBookmarks(userId)); }, [userId]);
+  useEffect(() => {
+    if (!canBookmark || !userId) return;
+    const scope = userId;
+    let cancelled = false;
+    const syncBookmarks = () => {
+      void fetchSavedMaterials(scope).then(async (result) => {
+        if (!result || cancelled) return;
+        setSavedRows(result.materials);
+        // Re-read local/pending after fetch: an unbook made while
+        // the fetch was in flight is in pending and must win.
+        const pending = loadPendingMaterialSaved(scope);
+        const firstSync = !hasSyncedMaterialBookmarks(scope);
+        const local = loadMaterialBookmarks(scope);
+        const { merged, toSaveUp } = mergeSavedPapers(result.saved, local, pending, !firstSync);
+        for (const id of toSaveUp) await setSavedMaterial(id, true, scope);
+        for (const [id, on] of Object.entries(pending)) {
+          const saved = await setSavedMaterial(Number(id), on, scope);
+          if (saved === on && loadPendingMaterialSaved(scope)[Number(id)] === on) {
+            setPendingMaterialSaved(Number(id), null, scope);
+          }
+        }
+        if (cancelled) return;
+        // Refetch before settling: a toggle during the awaits may
+        // already be confirmed + pending cleared, so settling from
+        // the stale `merged` would resurrect an unbooked material.
+        const fresh = await fetchSavedMaterials(scope);
+        if (cancelled) return;
+        if (fresh) setSavedRows(fresh.materials);
+        const final = mergeSavedPapers(
+          fresh?.saved ?? merged, loadMaterialBookmarks(scope),
+          loadPendingMaterialSaved(scope), true,
+        ).merged;
+        setBookmarks(final);
+        setLocalMaterialBookmarks(final, scope);
+        markMaterialBookmarksSynced(scope);
+      });
+    };
+    syncBookmarks();
+    const onMerged = () => { setBookmarks(loadMaterialBookmarks(scope)); syncBookmarks(); };
+    window.addEventListener(GUEST_MERGED_EVENT, onMerged);
+    window.addEventListener('online', syncBookmarks);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(GUEST_MERGED_EVENT, onMerged);
+      window.removeEventListener('online', syncBookmarks);
+    };
+  }, [canBookmark, userId]);
+  useEffect(() => {
+    if (view !== 'saved' || !userId) return;
+    let cancelled = false;
+    void fetchSavedMaterials(userId).then((result) => {
+      if (!cancelled && result) setSavedRows(result.materials);
+    });
+    return () => { cancelled = true; };
+  }, [view, userId, bookmarks.length]);
+  // Never strand the user in a view whose header button vanished
+  // (signed out, or the last recent was deleted).
+  useEffect(() => {
+    if (view === 'saved' && !canBookmark) setView('courses');
+    if (view === 'recent' && recents.length === 0) setView('courses');
+  }, [view, canBookmark, recents.length]);
+  const handleBookmark = (material: Material) => {
+    const on = applyMaterialBookmarkToggle(material.id, userId, bookmarks.includes(material.id));
+    setBookmarks(loadMaterialBookmarks(userId));
+    setToast(on ? 'Saved to bookmarks' : 'Bookmark removed');
+    window.setTimeout(() => setToast(''), 1800);
+  };
 
   useEffect(() => {
     setMaterials(loadCachedMaterials(userId));
@@ -115,6 +198,26 @@ export default function NotesPage({
     return [...seen.values()].sort((a, b) => a.code.localeCompare(b.code));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, myCourses]);
+  // All-courses search pool: catalogue + material courses missing
+  // from it, my courses excluded (they are already listed above).
+  const searchableCourses = useMemo(() => {
+    const catalogue = CUI_BCS_COURSES.filter(
+      (course) => !myCodes.includes(course.code.toUpperCase()),
+    );
+    const catalogueCodes = new Set(catalogue.map((course) => course.code.toUpperCase()));
+    return [
+      ...catalogue,
+      ...otherCourses.filter((course) => !catalogueCodes.has(course.code.toUpperCase())),
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherCourses, myCourses]);
+  const courseResults = courseQuery.trim()
+    ? searchCourses(searchableCourses, courseQuery)
+    : otherCourses;
+  // Saved shows every bookmark: union list, recents, server rows.
+  const savedMaterials = [...list, ...recents, ...savedRows]
+    .filter((material, index, all) => bookmarks.includes(material.id)
+      && all.findIndex((other) => other.id === material.id) === index);
 
   const openCourse = (code: string) => {
     navigate(`/?tab=notes&course=${encodeURIComponent(code)}`, {
@@ -183,15 +286,15 @@ export default function NotesPage({
     const myCourse = myCourses.find((course) => course.code.toUpperCase() === code);
     const name = isAll
       ? 'All courses'
-      : myCourse?.name ?? courseMaterials[0]?.courseName ?? code;
-    const teacher = isAll ? '' : teacherByCode[code] ?? '';
+      : myCourse?.name ?? courseMaterials[0]?.courseName
+        ?? CUI_BCS_COURSES.find((course) => course.code.toUpperCase() === code)?.name ?? code;
     const courseId = courseMaterials[0]?.courseId ?? code;
     return (
       <>
         <CourseMaterials
           key={courseParam}
           title={name}
-          subtitle={isAll ? 'Slides, notes and resources from every course' : [code, teacher].filter(Boolean).join(' · ')}
+          subtitle={isAll ? 'Slides, notes and resources from every course' : code}
           materials={courseMaterials}
           grouped={isAll}
           initialKind={(MATERIAL_KINDS.some((entry) => entry.kind === kindParam) ? kindParam : 'slides') as MaterialKind}
@@ -199,6 +302,8 @@ export default function NotesPage({
           canAdd={canManage && !isAll}
           courseId={courseId}
           loading={materials === null}
+          bookmarks={bookmarks}
+          onBookmark={canBookmark ? handleBookmark : undefined}
           onBack={() => navigate(-1)}
           onOpen={handleOpen}
           onChanged={(next) => applyList(
@@ -209,8 +314,15 @@ export default function NotesPage({
           onDeleted={(id) => {
             applyList(list.filter((material) => material.id !== id));
             setRecents(forgetRecentMaterial(id, userId));
+            setBookmarks(forgetMaterialBookmark(id, userId));
+            setSavedRows((rows) => rows.filter((material) => material.id !== id));
           }}
         />
+        {toast && (
+          <p role="status" className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">
+            {toast}
+          </p>
+        )}
         {viewer}
       </>
     );
@@ -253,64 +365,118 @@ export default function NotesPage({
 
   return (
     <main>
-      <header className="mb-4">
-        <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Notes</h1>
-        <p className="mt-0.5 text-sm text-[#667085]">
-          Slides, notes and resources by course · {list.length} {list.length === 1 ? 'material' : 'materials'}
-        </p>
+      <header className="mb-4 flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Notes</h1>
+          <p className="mt-0.5 text-sm text-[#667085]">
+            Slides, notes and resources by course · {list.length} {list.length === 1 ? 'material' : 'materials'}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {canBookmark && (
+            <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="bookmark" className="h-[20px] w-[20px]" />
+              {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
+            </button>
+          )}
+          {recents.length > 0 && (
+            <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
+              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              <Icon name="clock" className="h-[20px] w-[20px]" />
+            </button>
+          )}
+        </div>
       </header>
       {loadError && (
         <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{loadError}</p>
       )}
+      {toast && (
+        <p role="status" className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">
+          {toast}
+        </p>
+      )}
       {materials === null && <Skeleton rows={4} card />}
 
-      {recents.length > 0 && (
-        <section className="notes-recents mb-4">
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">RECENTLY OPENED</h2>
-          <div className="overflow-hidden rounded-[20px] border border-[#e7e8e3] bg-white shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
-            {recents.slice(0, 5).map((material, index) => (
-              <MaterialRow
-                key={material.id}
-                material={material}
-                showCourse
-                divided={index > 0}
-                onOpen={() => handleOpen(material, recents)}
-              />
-            ))}
-          </div>
+      {view !== 'courses' && (
+        <section className="notes-list-view mb-4">
+          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">
+            {view === 'saved' ? `SAVED · ${savedMaterials.length}` : `RECENTLY OPENED · ${recents.length}`}
+          </h2>
+          {(view === 'saved' ? savedMaterials : recents).length ? (
+            <div className="overflow-hidden rounded-[20px] border border-[#e7e8e3] bg-white shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
+              {(view === 'saved' ? savedMaterials : recents).map((material, index) => (
+                <MaterialRow
+                  key={material.id}
+                  material={material}
+                  showCourse
+                  divided={index > 0}
+                  bookmarked={bookmarks.includes(material.id)}
+                  onBookmark={canBookmark ? () => handleBookmark(material) : undefined}
+                  onOpen={() => handleOpen(material, view === 'saved' ? savedMaterials : recents)}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
+              Nothing saved yet. Tap the bookmark on a material.
+            </p>
+          )}
         </section>
       )}
 
-      <section className="mb-4">
-        <div className="notes-course-grid space-y-2">
-          <Card flush className="overflow-hidden">
-            <button
-              type="button"
-              onClick={() => openCourse('all')}
-              className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-[#fafbf9]"
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] notes-tile bg-[#e3ecfb] text-[#16336d]">
-                <Icon name="grid" className="h-5 w-5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold leading-snug text-[#172235]">All courses</span>
-                <span className="mt-0.5 block text-xs text-[#667085]">
-                  {list.length} {list.length === 1 ? 'material' : 'materials'} from every course
-                </span>
-              </span>
-              <Icon name="chevron" className="h-4 w-4 shrink-0 text-[#98a2b3]" />
-            </button>
-          </Card>
-          {myCourses.map(courseCard)}
-        </div>
-      </section>
-
-      {otherCourses.length > 0 && (
-        <section>
-          <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">
-            OTHER COURSES · {otherCourses.length}
-          </h2>
-          <div className="notes-course-grid space-y-2">{otherCourses.map(courseCard)}</div>
+      {view === 'courses' && (
+        <section className="mb-4">
+          <div className="mb-1.5 flex items-center justify-between gap-3">
+            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
+              YOUR COURSES · {myCourses.length}
+            </h2>
+            <span className="flex items-center gap-2">
+              <span className="text-xs font-bold text-[#16336d]">All courses</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showAll}
+                aria-label="All courses"
+                onClick={() => {
+                  setShowAll((prev) => !prev);
+                  setCourseQuery('');
+                }}
+                className={`notes-all-toggle relative h-7 w-12 shrink-0 rounded-full transition-colors ${showAll ? 'bg-[#16336d]' : 'bg-[#d0d5dd]'}`}
+                style={{ minHeight: 0, minWidth: 0 }}
+              >
+                <span className={`notes-all-toggle-knob absolute left-0.5 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform duration-300 ${showAll ? 'translate-x-5' : 'translate-x-0'}`} />
+              </button>
+            </span>
+          </div>
+          {showAll && (
+            <input
+              type="search"
+              value={courseQuery}
+              onChange={(event) => setCourseQuery(event.target.value)}
+              placeholder="Search code, name or alias (oop, tnw…)"
+              aria-label="Search courses"
+              className="mb-2 w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
+            />
+          )}
+          {/* While searching other courses, my courses step aside so
+              results sit right under the search box. */}
+          {!courseQuery.trim() && (
+            <div className="notes-course-grid space-y-2">{myCourses.map(courseCard)}</div>
+          )}
+          {showAll && (
+            courseResults.length > 0 ? (
+              <div className={`notes-course-grid space-y-2 ${courseQuery.trim() ? '' : 'mt-2'}`}>
+                {courseResults.map(courseCard)}
+              </div>
+            ) : (
+              <p className={`rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085] ${courseQuery.trim() ? '' : 'mt-2'}`}>
+                {courseQuery.trim()
+                  ? 'No matching courses.'
+                  : 'No other courses have materials yet. Search to browse all courses.'}
+              </p>
+            )
+          )}
         </section>
       )}
       {viewer}
@@ -319,12 +485,14 @@ export default function NotesPage({
 }
 
 function MaterialRow({
-  material, showCourse, divided, canManage, onOpen, onEdit, onDelete,
+  material, showCourse, divided, canManage, bookmarked, onBookmark, onOpen, onEdit, onDelete,
 }: {
   material: Material;
   showCourse?: boolean;
   divided?: boolean;
   canManage?: boolean;
+  bookmarked?: boolean;
+  onBookmark?: () => void;
   onOpen: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
@@ -346,10 +514,26 @@ function MaterialRow({
           <span className="block break-words text-[15px] font-semibold leading-snug text-[#172235]">
             {material.title}
           </span>
+          {material.details?.trim() && (
+            <span className="mt-0.5 block line-clamp-2 text-[12.5px] text-[#667085]">{material.details}</span>
+          )}
           {meta && <span className="mt-0.5 block text-[12.5px] text-[#667085]">{meta}</span>}
         </span>
-        <Icon name="chevron" className="h-[19px] w-[19px] shrink-0 text-[#a5b2c6]" />
+        {!onBookmark && !canManage && (
+          <Icon name="chevron" className="h-[19px] w-[19px] shrink-0 text-[#a5b2c6]" />
+        )}
       </button>
+      {onBookmark && (
+        <button
+          type="button"
+          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark material'}
+          onClick={onBookmark}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center bg-transparent ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
+          style={{ minHeight: 40, minWidth: 40 }}
+        >
+          <Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} />
+        </button>
+      )}
       {canManage && onEdit && onDelete && (
         <>
           <button
@@ -398,7 +582,7 @@ function MaterialRow({
 
 function CourseMaterials({
   title, subtitle, materials, grouped, initialKind, canManage, canAdd,
-  courseId, loading, onBack, onOpen, onChanged, onDeleted,
+  courseId, loading, bookmarks, onBookmark, onBack, onOpen, onChanged, onDeleted,
 }: {
   title: string;
   subtitle: string;
@@ -409,6 +593,8 @@ function CourseMaterials({
   canAdd: boolean;
   courseId: string;
   loading: boolean;
+  bookmarks: number[];
+  onBookmark?: (material: Material) => void;
   onBack: () => void;
   onOpen: (material: Material, siblings: Material[]) => void;
   onChanged: (next: Material[]) => void;
@@ -462,6 +648,16 @@ function CourseMaterials({
           <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
         </button>
         <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#5b6b84]">Notes</p>
+        {canAdd && (
+          <button
+            type="button"
+            onClick={() => setSheet({ editing: null })}
+            className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]"
+            style={{ minHeight: 0 }}
+          >
+            {activeEntry.addLabel}
+          </button>
+        )}
       </div>
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
       <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>
@@ -542,6 +738,8 @@ function CourseMaterials({
                 material={material}
                 divided={index > 0}
                 canManage={canManage}
+                bookmarked={bookmarks.includes(material.id)}
+                onBookmark={onBookmark ? () => onBookmark(material) : undefined}
                 onOpen={() => onOpen(material, inKind)}
                 onEdit={() => setSheet({ editing: material })}
                 onDelete={() => void handleDelete(material)}
@@ -550,16 +748,6 @@ function CourseMaterials({
           </div>
         </section>
       ))}
-
-      {canAdd && (
-        <button
-          type="button"
-          onClick={() => setSheet({ editing: null })}
-          className="notes-add mt-2.5 w-full rounded-[20px] border-[1.5px] border-dashed border-[#aebfd9] bg-white/45 px-4 py-3 text-[15px] font-bold text-[#16336d]"
-        >
-          + {activeEntry.addLabel}
-        </button>
-      )}
 
       {toast && (
         <p role="status" className="fixed bottom-24 left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#172235] px-4 py-2 text-center text-xs font-semibold text-white shadow-lg">
@@ -595,6 +783,7 @@ function MaterialSheet({
 }) {
   const effectiveKind = editing?.kind ?? kind;
   const [title, setTitle] = useState(editing?.title ?? '');
+  const [details, setDetails] = useState(editing?.details ?? '');
   const [label, setLabel] = useState(editing?.label ?? '');
   const [linkUrl, setLinkUrl] = useState(editing?.linkUrl ?? '');
   const [file, setFile] = useState<File | null>(null);
@@ -625,12 +814,12 @@ function MaterialSheet({
     try {
       if (editing) {
         const saved = await updateMaterial(editing.id, {
-          title, label, linkUrl: effectiveKind === 'resources' ? linkUrl : (editing.linkUrl ?? ''),
+          title, details, label, linkUrl: effectiveKind === 'resources' ? linkUrl : (editing.linkUrl ?? ''),
         });
         onSaved(saved, false);
       } else {
         const saved = await createMaterial({
-          courseId, kind: effectiveKind, title, label,
+          courseId, kind: effectiveKind, title, details, label,
           linkUrl: effectiveKind === 'resources' ? linkUrl : '', file,
         });
         onSaved(saved, true);
@@ -683,6 +872,19 @@ function MaterialSheet({
             {...invalidProps('material-title', errors.title)}
           />
           <FieldError id="material-title-error" message={errors.title} />
+        </div>
+        <div>
+          <label htmlFor="material-details" className="mb-1 block text-xs font-bold text-[#475467]">
+            Details <span className="font-semibold text-[#98a2b3]">(optional)</span>
+          </label>
+          <textarea
+            id="material-details"
+            value={details}
+            onChange={(event) => setDetails(event.target.value)}
+            placeholder="What this covers…"
+            rows={3}
+            className={`${inputClass} resize-none`}
+          />
         </div>
         <div>
           <label htmlFor="material-label" className="mb-1 block text-xs font-bold text-[#475467]">

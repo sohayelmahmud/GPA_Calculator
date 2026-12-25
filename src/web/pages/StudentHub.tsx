@@ -1572,11 +1572,6 @@ export default function StudentHub({
       {activeTab === 'Notes' && (
         <NotesPage
           myCourses={visibleSchedule.courses}
-          teacherByCode={Object.fromEntries(
-            visibleSchedule.slots
-              .filter((slot) => slot.teacher_name && slot.slot_type !== 'Lab')
-              .map((slot) => [slot.course_code.toUpperCase(), slot.teacher_name]),
-          )}
           isOwner={isOwner}
           userId={user?.id ?? null}
         />

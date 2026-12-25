@@ -1,4 +1,5 @@
 import type { Material, MaterialKind } from '@shared/materials';
+import type { PendingSaved } from '@shared/savedPapers';
 import { ownerScopedKey } from '@shared/accountScope';
 import { isActiveAccountOwner } from '@/lib/activeAccount';
 
@@ -87,6 +88,7 @@ export interface MaterialDraft {
   courseId: string;
   kind: MaterialKind;
   title: string;
+  details: string;
   label: string;
   linkUrl: string;
   file: File | null;
@@ -97,6 +99,7 @@ export async function createMaterial(draft: MaterialDraft): Promise<Material> {
   form.append('courseId', draft.courseId);
   form.append('kind', draft.kind);
   form.append('title', draft.title.trim());
+  if (draft.details.trim()) form.append('details', draft.details.trim());
   if (draft.label.trim()) form.append('label', draft.label.trim());
   if (draft.linkUrl.trim()) form.append('linkUrl', draft.linkUrl.trim());
   if (draft.file) form.append('file', draft.file);
@@ -107,13 +110,14 @@ export async function createMaterial(draft: MaterialDraft): Promise<Material> {
   return data.material;
 }
 
-export async function updateMaterial(id: number, patch: { title: string; label: string; linkUrl: string }): Promise<Material> {
+export async function updateMaterial(id: number, patch: { title: string; details: string; label: string; linkUrl: string }): Promise<Material> {
   const response = await fetch(`/api/materials/${id}`, {
     method: 'PATCH',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       title: patch.title.trim(),
+      details: patch.details.trim() || null,
       label: patch.label.trim() || null,
       linkUrl: patch.linkUrl.trim() || null,
     }),
@@ -131,4 +135,102 @@ export async function deleteMaterial(id: number): Promise<void> {
 
 export function materialFileUrl(material: Material): string {
   return `/api/materials/${material.id}/file`;
+}
+
+// Saved materials mirror saved papers (paperStore) exactly:
+// account-scoped local bookmarks, pending desired-state ops that
+// win over a stale server list, first-sync merge-up, owner-bound
+// fetches so account A's saves never land in account B's UI.
+const BOOKMARK_KEY = 'studenthub_bookmarked_materials_v1';
+const PENDING_KEY = 'studenthub_material_bookmark_pending_v1';
+const SYNCED_KEY = 'studenthub_material_bookmark_synced_v1';
+
+export type MaterialBookmarkScope = string | null;
+function scoped(base: string, scope: MaterialBookmarkScope): string {
+  return scope ? `${base}:${scope}` : base;
+}
+
+export function loadMaterialBookmarks(scope: MaterialBookmarkScope = null): number[] {
+  const value = read<number[]>(scoped(BOOKMARK_KEY, scope), []);
+  return Array.isArray(value) ? value : [];
+}
+export function setLocalMaterialBookmarks(ids: number[], scope: MaterialBookmarkScope = null) {
+  write(scoped(BOOKMARK_KEY, scope), ids);
+}
+export function toggleMaterialBookmark(id: number, scope: MaterialBookmarkScope = null, currentlyOn?: boolean): boolean {
+  const cur = loadMaterialBookmarks(scope);
+  // Desired state from what the UI shows, not local storage: if the
+  // two diverged, blind toggling local inverts the tap.
+  const on = currentlyOn === undefined ? !cur.includes(id) : !currentlyOn;
+  setLocalMaterialBookmarks(on ? [...new Set([...cur, id])] : cur.filter((x) => x !== id), scope);
+  return on;
+}
+/** Deleted material: drop it from local bookmarks + pending ops. */
+export function forgetMaterialBookmark(id: number, scope: MaterialBookmarkScope = null): number[] {
+  const next = loadMaterialBookmarks(scope).filter((x) => x !== id);
+  setLocalMaterialBookmarks(next, scope);
+  setPendingMaterialSaved(id, null, scope);
+  return next;
+}
+
+export function loadPendingMaterialSaved(scope: MaterialBookmarkScope = null): PendingSaved {
+  const value = read<PendingSaved>(scoped(PENDING_KEY, scope), {});
+  return value && typeof value === 'object' ? value : {};
+}
+export function setPendingMaterialSaved(id: number, on: boolean | null, scope: MaterialBookmarkScope = null) {
+  const cur = loadPendingMaterialSaved(scope);
+  if (on === null) delete cur[id]; else cur[id] = on;
+  write(scoped(PENDING_KEY, scope), cur);
+}
+export function hasSyncedMaterialBookmarks(scope: MaterialBookmarkScope = null): boolean {
+  try { return localStorage.getItem(scoped(SYNCED_KEY, scope)) === '1'; } catch { return false; }
+}
+export function markMaterialBookmarksSynced(scope: MaterialBookmarkScope = null) {
+  try { localStorage.setItem(scoped(SYNCED_KEY, scope), '1'); } catch { /* bonus */ }
+}
+
+/** Server saved ids + rows (signed-in). Null when unavailable/guest. */
+export async function fetchSavedMaterials(
+  scope?: MaterialBookmarkScope,
+): Promise<{ saved: number[]; materials: Material[] } | null> {
+  if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
+  try {
+    const response = await fetch('/api/materials/saved', { credentials: 'include' });
+    if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
+    if (!response.ok) return null;
+    const data = await response.json() as { saved?: number[]; materials?: Material[] };
+    return {
+      saved: Array.isArray(data.saved) ? data.saved : [],
+      materials: Array.isArray(data.materials) ? data.materials : [],
+    };
+  } catch { return null; }
+}
+
+/** Desired-state save (idempotent). Returns server state or null. */
+export async function setSavedMaterial(id: number, on: boolean, scope?: MaterialBookmarkScope): Promise<boolean | null> {
+  // Owner-bound: a toggle queued by account A must not write under
+  // account B; it stays in A's pending map instead.
+  if (scope !== undefined && scope !== null && !isActiveAccountOwner(scope)) return null;
+  try {
+    const response = await fetch(`/api/materials/${id}/save`, {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ saved: on }),
+    });
+    if (!response.ok) return null;
+    const data = await response.json() as { saved?: boolean };
+    return Boolean(data.saved);
+  } catch { return null; }
+}
+
+/** Toggle locally, record pending desired state, sync it. Guest: local only. */
+export function applyMaterialBookmarkToggle(id: number, scope: MaterialBookmarkScope, currentlyOn?: boolean): boolean {
+  const on = toggleMaterialBookmark(id, scope, currentlyOn);
+  if (scope) {
+    setPendingMaterialSaved(id, on, scope);
+    void setSavedMaterial(id, on, scope).then((result) => {
+      if (result === on && loadPendingMaterialSaved(scope)[id] === on) setPendingMaterialSaved(id, null, scope);
+    });
+  }
+  return on;
 }
