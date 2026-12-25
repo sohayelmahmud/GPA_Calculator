@@ -507,7 +507,7 @@ export default function PapersPage({
                 onChange={(e) => void handleFiles(e.target.files)} />
               <label htmlFor="papers-upload-input" aria-disabled={uploading}
                 onClick={() => { if (!uploading) setUploadMsg('Choose PDF files named CODE-TERM-TYPE.pdf (e.g. CSC241-FA25-Final.pdf).'); }}
-                className={`shrink-0 cursor-pointer rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+                className={`shrink-0 cursor-pointer rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958] peer-focus-visible:ring-2 peer-focus-visible:ring-[#16336d] ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
                 {uploading ? 'Uploading…' : 'Upload'}
               </label>
             </>

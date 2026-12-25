@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { Hono } from 'hono';
+import { ownerRoutes } from '../src/worker/routes/owner.ts';
+
+// Owner section (Jim, 26 Dec 2026): profile cards for storage,
+// converter credits/routing, cache settings, Brevo, failed retry.
+// Owner only, server-enforced on every route.
+
+const fakeDb = () => ({
+  prepare: () => {
+    const stmt: any = {
+      bind: () => stmt,
+      first: async () => ({ n: 0, bytes: 0, files: 0, b2n: 0, b2bytes: 0, kvn: 0, kvbytes: 0 }),
+      all: async () => ({ results: [] }),
+      run: async () => ({ meta: { last_row_id: 1 } }),
+    };
+    return stmt;
+  },
+});
+
+function appAs(email: string | null) {
+  const app = new Hono<any>();
+  app.use('*', async (c, next) => {
+    if (email) c.set('user', { id: 'u1', email });
+    await next();
+  });
+  app.route('/', ownerRoutes);
+  return app;
+}
+const env = { gpa_db: fakeDb(), ADMIN_EMAILS: 'owner@x.test' };
+const call = (app: any, path: string, init: any = {}) =>
+  app.request(path, init, env, { waitUntil: () => {}, passThroughOnException: () => {} });
+
+test('guest and other students get 403 on every owner route', async () => {
+  for (const email of [null, 'student@x.test']) {
+    const app = appAs(email);
+    assert.equal((await call(app, '/api/owner/overview')).status, 403);
+    assert.equal((await call(app, '/api/owner/conversion-config', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}',
+    })).status, 403);
+    assert.equal((await call(app, '/api/owner/storage-settings', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}',
+    })).status, 403);
+    assert.equal((await call(app, '/api/owner/conversions/1/retry', { method: 'POST' })).status, 403);
+  }
+});
+
+test('owner overview returns storage, providers, settings, brevo', async () => {
+  const res = await call(appAs('owner@x.test'), '/api/owner/overview');
+  assert.equal(res.status, 200);
+  const body: any = await res.json();
+  assert.ok(body.storage.b2 && body.storage.kv && body.storage.db);
+  assert.deepEqual(body.conversion.providers.map((p: any) => p.id),
+    ['cloudconvert', 'convertapi', 'ilovepdf']);
+  assert.equal(body.settings.cacheMode, 'always');
+  assert.equal(body.brevo.configured, false);
+  assert.ok(body.fetchedAt);
+});
+
+test('owner config + settings saves validate', async () => {
+  const app = appAs('owner@x.test');
+  const bad = await call(app, '/api/owner/conversion-config', {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ order: ['cloudconvert'], disabled: [], force: null }),
+  });
+  assert.equal(bad.status, 400);
+  const good = await call(app, '/api/owner/conversion-config', {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      order: ['convertapi', 'cloudconvert', 'ilovepdf'],
+      disabled: ['ilovepdf'], force: 'convertapi',
+    }),
+  });
+  assert.equal(good.status, 200);
+  const saved = await call(app, '/api/owner/storage-settings', {
+    method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      cacheMode: 'popular', popularityThreshold: 5,
+      cacheBudgetMb: 500, cacheTtlDays: 14, maxUploadMb: 10,
+    }),
+  });
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json() as any).settings.popularityThreshold, 5);
+});
+
+test('profile renders owner section only for owner, below teacher/course cards', () => {
+  const you = readFileSync(new URL('../src/web/components/you/YouTab.tsx', import.meta.url), 'utf8');
+  assert.match(you, /\{user && isOwner && <OwnerSection \/>\}/);
+  assert.ok(you.indexOf('Visible courses') < you.indexOf('<OwnerSection />'));
+});

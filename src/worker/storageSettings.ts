@@ -66,6 +66,28 @@ export async function ensureStorageSettingsSchema(db: D1Database): Promise<void>
     } catch (e) { console.error('storage settings ensure failed', e); }
 }
 
+export async function saveStorageSettings(
+    db: D1Database, settings: StorageSettings,
+): Promise<StorageSettings> {
+    const clean = cleanStorageSettings(settings);
+    await ensureStorageSettingsSchema(db);
+    await db.prepare(
+        `INSERT INTO storage_settings
+            (id, cache_mode, popularity_threshold, cache_budget_mb,
+             cache_ttl_days, max_upload_mb, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+            cache_mode = excluded.cache_mode,
+            popularity_threshold = excluded.popularity_threshold,
+            cache_budget_mb = excluded.cache_budget_mb,
+            cache_ttl_days = excluded.cache_ttl_days,
+            max_upload_mb = excluded.max_upload_mb,
+            updated_at = excluded.updated_at`,
+    ).bind(clean.cacheMode, clean.popularityThreshold, clean.cacheBudgetMb,
+        clean.cacheTtlDays, clean.maxUploadMb, new Date().toISOString()).run();
+    return clean;
+}
+
 export async function loadStorageSettings(db: D1Database): Promise<StorageSettings> {
     try {
         await ensureStorageSettingsSchema(db);

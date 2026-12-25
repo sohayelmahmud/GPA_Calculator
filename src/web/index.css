@@ -40,9 +40,45 @@ input[type="radio"] {
   min-width: 20px;
 }
 
-:where(button, a[href], input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #16336d;
-  outline-offset: 2px;
+/* Focus indication (Jim, 26 Dec 2026): no square blue outline around
+   rounded search boxes/forms. A box-shadow ring follows the element's
+   own border-radius and never pushes layout. Fields keep their navy
+   border on focus; the search pill rings as one rounded piece. */
+:where(button, a[href], [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] :where(button, a[href], [tabindex]):focus-visible {
+  box-shadow: 0 0 0 2px #a9c2f5;
+}
+:where(input, select, textarea):focus {
+  outline: none;
+  border-color: #16336d;
+}
+html[data-mode="dark"] input:not(.field-invalid):not([class*="focus:border-red"]):focus,
+html[data-mode="dark"] select:focus,
+html[data-mode="dark"] textarea:not(.field-invalid):focus {
+  border-color: #a9c2f5;
+}
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] :where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  box-shadow: 0 0 0 2px #a9c2f5;
+}
+/* Bordered fields: 1px ring following the radius (glass border-colour
+   overrides would otherwise hide the navy focus border). */
+:where(input, select, textarea)[class*="border"]:not([class*="border-0"]):focus {
+  box-shadow: 0 0 0 1px #16336d;
+}
+html[data-mode="dark"] :where(input, select, textarea)[class*="border"]:not([class*="border-0"]):not(.field-invalid):focus {
+  box-shadow: 0 0 0 1px #a9c2f5;
+}
+.notes-search:focus-within {
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] .notes-search:focus-within {
+  box-shadow: 0 0 0 2px #a9c2f5;
 }
 
 :where(button, a[href], input, select, textarea) {
