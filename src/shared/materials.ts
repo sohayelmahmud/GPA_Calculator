@@ -139,6 +139,8 @@ export interface MaterialInput {
   file?: { name: string; type: string; size: number } | null;
   /** Editing keeps the existing file/link unless replaced. */
   editing?: boolean;
+  /** Editing a material that already has a PDF attached. */
+  hasFile?: boolean;
 }
 
 export interface MaterialInputErrors {
@@ -173,6 +175,9 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
       ok = url.protocol === 'http:' || url.protocol === 'https:';
     } catch { ok = false; }
     if (!ok) errors.linkUrl = 'Enter a valid link starting with http:// or https://.';
+  }
+  if (input.editing && input.kind === 'resources' && !input.hasFile && !input.file && !link) {
+    errors.file = 'Choose a PDF or paste a link.';
   }
   if (!input.editing && !input.file && !link) {
     if (input.kind === 'resources') errors.file = 'Choose a PDF or paste a link.';

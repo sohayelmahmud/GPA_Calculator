@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   MATERIAL_KINDS, MATERIAL_SORTS, canManageMaterials, formatMaterialSize,
@@ -21,7 +21,7 @@ import {
   loadMaterialBookmarks, loadMaterialSort, loadPendingMaterialSaved,
   loadRecentMaterials, markMaterialBookmarksSynced, materialFileUrl,
   fetchConversionMonitor, rememberRecentMaterial, retryMaterialConversion,
-  saveCachedMaterials, saveConversionConfig, saveMaterialSort,
+  saveCachedMaterials, saveConversionConfig, saveMaterialSort, saveRecentMaterials,
   setLocalMaterialBookmarks, setPendingMaterialSaved,
   setSavedMaterial, updateMaterial,
   type ConversionConfig, type ConversionMonitor,
@@ -154,12 +154,7 @@ export default function NotesPage({
           // Server recents win when signed in; mirror locally so
           // the next open (or offline) shows them instantly.
           setRecents(serverRecents);
-          try {
-            localStorage.setItem(
-              `studenthub_recent_materials_v1:${encodeURIComponent(userId)}`,
-              JSON.stringify(serverRecents),
-            );
-          } catch { /* mirror is a bonus */ }
+          saveRecentMaterials(userId, serverRecents); // mirror is a bonus
         });
       }
     };
@@ -198,17 +193,16 @@ export default function NotesPage({
   };
 
   const list = materials ?? [];
-  const myCodes = myCourses.map((course) => course.code.toUpperCase());
   const otherCourses = useMemo(() => {
+    const mine = new Set(myCourses.map((course) => course.code.toUpperCase()));
     const seen = new Map<string, NotesCourse>();
-    for (const material of list) {
+    for (const material of materials ?? []) {
       const code = material.courseCode.toUpperCase();
-      if (!myCodes.includes(code) && !seen.has(code)) {
+      if (!mine.has(code) && !seen.has(code)) {
         seen.set(code, { code, name: material.courseName });
       }
     }
     return [...seen.values()].sort((a, b) => a.code.localeCompare(b.code));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, myCourses]);
   // All-courses search includes my own courses too (Jim, 25 Dec
   // 2026: typing "oop" showed No matching courses because CSC241
@@ -391,13 +385,9 @@ export default function NotesPage({
 
   return (
     <main>
-      <header className="mb-4 flex items-start justify-between gap-3">
-        <div>
+      <header className="mb-4">
+        <div className="flex items-start justify-between gap-3">
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Notes</h1>
-          <p className="mt-0.5 text-sm text-[#667085]">
-            Slides, notes and resources by course · {list.length} {list.length === 1 ? 'material' : 'materials'}
-          </p>
-        </div>
         <div className="flex shrink-0 items-center gap-2">
           {canManage && (
             <button type="button" onClick={() => setView(view === 'monitor' ? 'courses' : 'monitor')}
@@ -419,6 +409,13 @@ export default function NotesPage({
             </button>
           )}
         </div>
+        </div>
+        {/* Full width under the title row so line 1 never wraps
+            beside the header buttons at 390/360. */}
+        <p className="mt-0.5 text-sm text-[#667085]">
+          <span className="block whitespace-nowrap">Slides, notes and resources by course</span>
+          <span className="block whitespace-nowrap">{list.length} {list.length === 1 ? 'material' : 'materials'}</span>
+        </p>
       </header>
       {loadError && (
         <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{loadError}</p>
@@ -539,7 +536,18 @@ function MaterialRow({
   onDelete?: () => void;
   onRetry?: () => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
+  const menuOpen = menuPos !== null;
+  const toggleMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    if (menuOpen) { setMenuPos(null); return; }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const right = Math.max(8, window.innerWidth - rect.right);
+    // Menu is ~104px tall; flip above the row when it would run
+    // past the viewport bottom (fixed, so the card cannot clip it).
+    setMenuPos(rect.bottom + 112 > window.innerHeight - 96
+      ? { bottom: window.innerHeight - rect.top + 4, right }
+      : { top: rect.bottom + 4, right });
+  };
   const meta = [showCourse ? material.courseCode : null, materialMeta(material) || null]
     .filter(Boolean).join(' · ');
   return (
@@ -592,7 +600,7 @@ function MaterialRow({
             type="button"
             aria-label={`Options for ${material.title}`}
             aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
+            onClick={toggleMenu}
             className="mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#667085]"
             style={{ minHeight: 40, minWidth: 40 }}
           >
@@ -606,20 +614,20 @@ function MaterialRow({
                 tabIndex={-1}
                 className="fixed inset-0 z-30 cursor-default"
                 style={{ minHeight: 0, minWidth: 0 }}
-                onClick={() => setMenuOpen(false)}
+                onClick={() => setMenuPos(null)}
               />
-              <div className="picker-overlay absolute right-2 top-12 z-40 w-44 overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-xl">
+              <div className="picker-overlay fixed z-40 w-44 overflow-hidden rounded-2xl border border-[#e7e8e3] shadow-xl" style={menuPos}>
                 <button
                   type="button"
                   className="picker-option flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm font-semibold"
-                  onClick={() => { setMenuOpen(false); onEdit(); }}
+                  onClick={() => { setMenuPos(null); onEdit(); }}
                 >
                   <Icon name="pencil" className="h-4 w-4" /> Edit
                 </button>
                 <button
                   type="button"
                   className="picker-option flex w-full items-center gap-2.5 px-4 py-3 text-left text-sm font-semibold text-red-600"
-                  onClick={() => { setMenuOpen(false); onDelete(); }}
+                  onClick={() => { setMenuPos(null); onDelete(); }}
                 >
                   <Icon name="trash" className="h-4 w-4" /> Delete
                 </button>
@@ -796,11 +804,7 @@ function CourseMaterials({
           aria-haspopup="menu"
           aria-expanded={sortOpen}
           onClick={() => (sortOpen ? closeSort() : setSortOpen(true))}
-          className={`notes-sort-btn flex w-11 shrink-0 items-center justify-center rounded-full shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)] ${
-            sort === 'recent'
-              ? 'notes-sort-default bg-[#e2eaf6]/85 text-[#16336d]'
-              : 'bg-[#16336d] text-white'
-          }`}
+          className="notes-sort-btn notes-sort-default flex w-11 shrink-0 items-center justify-center rounded-full bg-[#e2eaf6]/85 text-[#16336d] shadow-[inset_0_1px_3px_rgba(22,51,109,0.06)]"
           style={{ minHeight: 0, minWidth: 44 }}
         >
           <Icon name="sort" className="h-5 w-5" />
@@ -956,8 +960,9 @@ function MaterialSheet({
       title,
       label,
       linkUrl: effectiveKind === 'resources' ? linkUrl : '',
-      file: editing ? null : file,
+      file,
       editing: Boolean(editing),
+      hasFile: Boolean(editing?.hasFile),
     });
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -965,13 +970,23 @@ function MaterialSheet({
       setFormError('You are offline. Connect to the internet, then try again — nothing was uploaded.');
       return;
     }
+    // Resource PDF -> link: a new/changed link replaces the PDF
+    // (server deletes it), so confirm before it is gone.
+    if (editing?.hasFile && effectiveKind === 'resources' && !file
+      && linkUrl.trim() && linkUrl.trim() !== (editing.linkUrl ?? '')) {
+      const ok = await confirmDialog(
+        'Replace the attached PDF with this link? The PDF will be deleted.',
+        { title: 'Switch to link', confirmLabel: 'Replace PDF', danger: true },
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     setFormError('');
     try {
       if (editing) {
         const saved = await updateMaterial(editing.id, {
           title, details, label, linkUrl: effectiveKind === 'resources' ? linkUrl : (editing.linkUrl ?? ''),
-        });
+        }, effectiveKind === 'resources' ? file : null);
         onSaved(saved, false);
       } else {
         const saved = await createMaterial({
@@ -1055,10 +1070,10 @@ function MaterialSheet({
           />
         </div>
 
-        {!editing && (
+        {(!editing || effectiveKind === 'resources') && (
           <div>
             <span className="mb-1 block text-xs font-bold text-[#475467]">
-              {effectiveKind === 'resources' ? 'PDF file or link'
+              {editing ? 'PDF file (instead of the link)' : effectiveKind === 'resources' ? 'PDF file or link'
                 : effectiveKind === 'slides' ? 'PDF, PPT or PPTX file' : 'PDF file'}
             </span>
             <input
@@ -1102,14 +1117,14 @@ function MaterialSheet({
           <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">
             {editing.originalFormat
               ? `${editing.originalFormat.toUpperCase()} attached${editing.conversionStatus === 'converting' ? ' · converting to PDF…' : editing.conversionStatus === 'failed' ? ' · conversion failed' : ' · converted to PDF'}. Delete and re-add to replace the file.`
-              : `PDF attached${editing.sizeBytes ? ` · ${formatMaterialSize(editing.sizeBytes)}` : ''}. Delete and re-add to replace the file.`}
+              : `PDF attached${editing.sizeBytes ? ` · ${formatMaterialSize(editing.sizeBytes)}` : ''}.${effectiveKind === 'resources' ? ' Choose a new PDF above to replace it, or paste a link below to switch to a link.' : ' Delete and re-add to replace the file.'}`}
           </p>
         )}
 
         {effectiveKind === 'resources' && (
           <div>
             <label htmlFor="material-link" className="mb-1 block text-xs font-bold text-[#475467]">
-              Link {editing ? '' : <span className="font-semibold text-[#98a2b3]">(instead of a PDF)</span>}
+              Link <span className="font-semibold text-[#98a2b3]">(instead of a PDF)</span>
             </label>
             <input
               id="material-link"

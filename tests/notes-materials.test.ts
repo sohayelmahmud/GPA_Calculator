@@ -126,9 +126,9 @@ test('about star link points at the renamed repo', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
 });
 
-test('shell v88 and materials offline cache', () => {
+test('shell v89 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v88/);
+  assert.match(sw, /studenthub-shell-v89/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -222,4 +222,49 @@ test('material sort: recent first default, oldest, title both ways', () => {
   assert.match(page, /loadMaterialSort\(userId\)/);
   const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
   assert.match(shared, /case 'sort':/);
+});
+
+test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
+  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  const papers = readFileSync(new URL('../src/web/components/papers/PapersPage.tsx', import.meta.url), 'utf8');
+  const store = readFileSync(new URL('../src/web/components/notes/materialStore.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../src/web/index.css', import.meta.url), 'utf8');
+
+  // D: sort button always the default colour, never navy/white,
+  // and the dark override no longer needs the default class.
+  assert.match(page, /notes-sort-btn notes-sort-default[^"]*bg-\[#e2eaf6\]\/85 text-\[#16336d\]/);
+  assert.doesNotMatch(page, /sort === 'recent'\s*\?/);
+  assert.match(css, /html\[data-mode="dark"\] \.notes-sort-btn \{/);
+
+  // F: subtitle first part line 1, rest line 2, both pages.
+  assert.match(page, /<span className="block whitespace-nowrap">Slides, notes and resources by course<\/span>/);
+  assert.match(papers, /<span className="block whitespace-nowrap">Previous quizzes, mids and finals<\/span>/);
+  assert.match(papers, /for your courses<\/span>/);
+
+  // G: row menu is fixed and flips above near the viewport
+  // bottom, so the last row is not clipped by the card.
+  assert.match(page, /picker-overlay fixed z-40/);
+  assert.match(page, /rect\.bottom \+ 112 > window\.innerHeight/);
+  assert.doesNotMatch(page, /picker-overlay absolute right-2 top-12/);
+
+  // Gemini: recents mirror goes through the store helper (one
+  // key definition), otherCourses deps are honest, no disable.
+  assert.doesNotMatch(page, /studenthub_recent_materials_v1/);
+  assert.match(page, /saveRecentMaterials\(userId, serverRecents\)/);
+  assert.match(store, /export function saveRecentMaterials[\s\S]*?ownerScopedKey\(RECENT_KEY, ownerId\)/);
+  assert.doesNotMatch(page, /eslint-disable/);
+  assert.match(page, /\}, \[materials, myCourses\]\);/);
+
+  // Resource edit validation: clearing the only link is caught
+  // in-form; a PDF resource may switch, a chosen PDF may replace.
+  assert.match(validateMaterialInput({
+    kind: 'resources', title: 'R', linkUrl: '', editing: true, hasFile: false,
+  }).file ?? '', /Choose a PDF or paste a link/);
+  assert.deepEqual(validateMaterialInput({
+    kind: 'resources', title: 'R', linkUrl: 'https://example.com', editing: true, hasFile: true,
+  }), {});
+  assert.deepEqual(validateMaterialInput({
+    kind: 'resources', title: 'R', linkUrl: '', editing: true, hasFile: false,
+    file: { name: 'r.pdf', type: 'application/pdf', size: 10 },
+  }), {});
 });

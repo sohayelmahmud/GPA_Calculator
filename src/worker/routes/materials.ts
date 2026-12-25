@@ -387,9 +387,14 @@ materialRoutes.post('/api/materials', async (c) => {
     return c.json({ material: row ? summary(row) : null }, 201);
 });
 
-// PATCH /api/materials/:id JSON {title?, label?, details?, kind?, courseId?,
-// linkUrl?} — owner only. The file itself is replaced by
-// delete + re-upload; metadata edits never touch storage.
+// PATCH /api/materials/:id — owner only. JSON {title?, label?,
+// details?, kind?, courseId?, linkUrl?} for metadata edits, or
+// multipart with a PDF file for a resource switch. Resource
+// PDF <-> link (25 Dec 2026): choosing a PDF replaces the link
+// (link cleared); a new/changed link on a PDF resource replaces
+// the PDF (old object + KV cache deleted). An unchanged link on
+// a resource that has both never deletes the PDF. Slides/Notes
+// files still replace by delete + re-upload.
 materialRoutes.patch('/api/materials/:id', async (c) => {
     if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
     await ensureMaterialsSchema(c.env.gpa_db);
@@ -397,8 +402,24 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
     const existing = await findMaterial(c.env, id);
     if (!existing) return c.json({ error: 'Not found' }, 404);
-    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
-    if (!body) return c.json({ error: 'Send the changes as JSON.' }, 400);
+
+    let body: Record<string, unknown>;
+    let file: File | null = null;
+    if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+        const form = await c.req.formData().catch(() => null);
+        if (!form) return c.json({ error: 'Send the changes as form data.' }, 400);
+        body = Object.fromEntries(
+            ['courseId', 'courseCode', 'kind', 'title', 'label', 'details', 'linkUrl']
+                .filter((key) => form.get(key) !== null)
+                .map((key) => [key, form.get(key)]),
+        );
+        const fileField = form.get('file');
+        file = fileField instanceof File && fileField.size > 0 ? fileField : null;
+    } else {
+        const json = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+        if (!json) return c.json({ error: 'Send the changes as JSON.' }, 400);
+        body = json;
+    }
 
     const courseId = body.courseId === undefined && body.courseCode === undefined
         ? existing.course_id : cleanCourseId(body.courseId ?? body.courseCode);
@@ -409,20 +430,95 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     if (!title) return c.json({ error: 'Give it a title.' }, 400);
     const label = body.label === undefined ? existing.label : cleanLabel(body.label);
     const details = body.details === undefined ? existing.details : cleanDetails(body.details);
-    const linkUrl = body.linkUrl === undefined ? existing.link_url : cleanLinkUrl(body.linkUrl);
+    let linkUrl = body.linkUrl === undefined ? existing.link_url : cleanLinkUrl(body.linkUrl);
     if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
     if (linkUrl && kind !== 'resources') {
         return c.json({ error: 'Only Resources can have a link.' }, 400);
     }
-    if (!existing.storage_key && !existing.original_key && !linkUrl) {
+    if (file && kind !== 'resources') {
+        return c.json({ error: 'Only Resources can switch to a PDF here. Delete and re-add to replace this file.' }, 400);
+    }
+
+    // Validate the replacement PDF before anything is uploaded
+    // or deleted, so a bad file leaves the material untouched.
+    let fileBytes: Uint8Array | null = null;
+    if (file) {
+        if (file.size > MAX_FILE_BYTES) return c.json({ error: 'Over 10 MB limit' }, 413);
+        fileBytes = new Uint8Array(await file.arrayBuffer());
+        if (!isPdfBytes(fileBytes) || !file.name.toLowerCase().endsWith('.pdf')) {
+            return c.json({ error: 'Only PDF files are allowed.' }, 400);
+        }
+        if (!storageConfig(c.env)) return c.json({ error: 'File storage not configured' }, 503);
+    }
+
+    const switchToLink = !file && kind === 'resources' && Boolean(existing.storage_key)
+        && Boolean(linkUrl) && linkUrl !== existing.link_url;
+    if (!file && !switchToLink && !existing.storage_key && !existing.original_key && !linkUrl) {
         return c.json({ error: 'A material needs a PDF file or a link.' }, 400);
     }
 
-    await c.env.gpa_db.prepare(
-        `UPDATE course_materials
-         SET course_id = ?, kind = ?, title = ?, label = ?, details = ?, link_url = ?, updated_at = ?
-         WHERE id = ?`,
-    ).bind(courseId, kind, title, label, details, linkUrl, new Date().toISOString(), id).run();
+    const oldKeys = [...new Set(
+        [existing.storage_key, existing.pdf_key, existing.original_key].filter(Boolean),
+    )] as string[];
+    let storageKey = existing.storage_key;
+    let sizeBytes = existing.size_bytes;
+    let contentType = existing.content_type;
+    let isCached = existing.is_cached;
+    if (file && fileBytes) {
+        const config = storageConfig(c.env)!;
+        storageKey = materialStorageKey(kind);
+        try {
+            await putObject(config, storageKey, fileBytes, 'application/pdf');
+        } catch (e) {
+            console.error('material replacement upload to B2 failed', e);
+            return c.json({ error: 'Upload failed. Please try again.' }, 502);
+        }
+        sizeBytes = fileBytes.length;
+        contentType = 'application/pdf';
+        isCached = 0;
+        linkUrl = null; // PDF replaces the link
+    } else if (switchToLink) {
+        storageKey = null;
+        sizeBytes = null;
+        contentType = null;
+        isCached = 0;
+    }
+
+    try {
+        await c.env.gpa_db.prepare(
+            `UPDATE course_materials
+             SET course_id = ?, kind = ?, title = ?, label = ?, details = ?, link_url = ?,
+                 storage_key = ?, pdf_key = ?, original_key = ?, conversion_status = ?,
+                 size_bytes = ?, content_type = ?, is_cached = ?, updated_at = ?
+             WHERE id = ?`,
+        ).bind(
+            courseId, kind, title, label, details, linkUrl,
+            storageKey,
+            file || switchToLink ? null : existing.pdf_key ?? null,
+            file || switchToLink ? null : existing.original_key ?? null,
+            file || switchToLink ? null : existing.conversion_status ?? null,
+            sizeBytes, contentType, isCached, new Date().toISOString(), id,
+        ).run();
+    } catch (e) {
+        // Row still points at the old copy; remove the new orphan.
+        if (file && storageKey) {
+            const config = storageConfig(c.env);
+            if (config) await deleteObject(config, storageKey).catch(() => undefined);
+        }
+        throw e;
+    }
+
+    // The row no longer points at the old file: clear it and its
+    // KV popularity copy so the old PDF can never be served again.
+    if ((file || switchToLink) && oldKeys.length) {
+        const config = storageConfig(c.env);
+        if (config) {
+            for (const key of oldKeys) {
+                if (key !== storageKey) await deleteObject(config, key).catch(() => undefined);
+            }
+        }
+        if (c.env.PAPERS) await c.env.PAPERS.delete(kvKey(id)).catch(() => undefined);
+    }
     const row = await findMaterial(c.env, id);
     return c.json({ material: row ? summary(row) : null });
 });

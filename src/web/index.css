@@ -679,7 +679,7 @@ html[data-theme="glass"][data-mode="dark"] .app-bottom-nav .nav-slider { backgro
    mock colours have no generic dark override, so they showed as
    a light bar on dark surfaces. Light mode untouched. */
 html[data-mode="dark"] .notes-seg { background-color: rgba(255,255,255,.08) !important; }
-html[data-mode="dark"] .notes-sort-btn.notes-sort-default { background-color: rgba(255,255,255,.08) !important; color: #a9c2f5 !important; }
+html[data-mode="dark"] .notes-sort-btn { background-color: rgba(255,255,255,.08) !important; color: #a9c2f5 !important; }
 html[data-mode="dark"] .notes-seg .notes-seg-on { background-color: #232d40 !important; color: #e6ebf2 !important; }
 html[data-mode="dark"] .notes-search { background-color: rgba(26,33,48,.85) !important; }
 html[data-mode="dark"] .notes-tile { background-color: rgba(147,178,255,.16) !important; color: #a9c2f5 !important; }

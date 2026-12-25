@@ -39,6 +39,10 @@ export function loadRecentMaterials(ownerId: string | null): Material[] {
   return Array.isArray(value) ? value.slice(0, 10) : [];
 }
 
+export function saveRecentMaterials(ownerId: string | null, materials: Material[]) {
+  write(ownerScopedKey(RECENT_KEY, ownerId), materials.slice(0, 10));
+}
+
 export function rememberRecentMaterial(material: Material, ownerId: string | null): Material[] {
   const next = [material, ...loadRecentMaterials(ownerId).filter((m) => m.id !== material.id)].slice(0, 10);
   write(ownerScopedKey(RECENT_KEY, ownerId), next);
@@ -126,18 +130,38 @@ export async function createMaterial(draft: MaterialDraft): Promise<Material> {
   return data.material;
 }
 
-export async function updateMaterial(id: number, patch: { title: string; details: string; label: string; linkUrl: string }): Promise<Material> {
-  const response = await fetch(`/api/materials/${id}`, {
-    method: 'PATCH',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      title: patch.title.trim(),
-      details: patch.details.trim() || null,
-      label: patch.label.trim() || null,
-      linkUrl: patch.linkUrl.trim() || null,
-    }),
-  });
+export async function updateMaterial(
+  id: number,
+  patch: { title: string; details: string; label: string; linkUrl: string },
+  file?: File | null,
+): Promise<Material> {
+  // A chosen PDF (resource link -> PDF switch) goes as multipart;
+  // plain metadata/link edits stay JSON.
+  const response = file
+    ? await fetch(`/api/materials/${id}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      body: (() => {
+        const form = new FormData();
+        form.append('title', patch.title.trim());
+        form.append('details', patch.details.trim());
+        form.append('label', patch.label.trim());
+        form.append('linkUrl', patch.linkUrl.trim());
+        form.append('file', file);
+        return form;
+      })(),
+    })
+    : await fetch(`/api/materials/${id}`, {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: patch.title.trim(),
+        details: patch.details.trim() || null,
+        label: patch.label.trim() || null,
+        linkUrl: patch.linkUrl.trim() || null,
+      }),
+    });
   if (!response.ok) throw new Error(await errorMessage(response, 'Could not save changes.'));
   const data = await response.json() as { material?: Material };
   if (!data.material) throw new Error('Could not save changes.');

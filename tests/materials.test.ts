@@ -820,3 +820,74 @@ test('details round-trip: create, keep, cap, clear; MCP includes details', async
     assert.equal(h.one('SELECT details FROM course_materials WHERE id = ?', material.id).details, null);
   } finally { b2.restore(); }
 });
+
+test('resource edit switches PDF <-> link, old copy cleared', async () => {
+  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const owner = addUser(h, 'owner');
+  const b2 = fakeB2();
+  try {
+    // PDF resource with a KV popularity copy.
+    let res = await upload(env, owner,
+      { courseId: 'CSC241', kind: 'resources', title: 'Cheat sheet' },
+      { name: 'cheat.pdf', bytes: PDF });
+    assert.equal(res.status, 201);
+    const { material } = await res.json();
+    assert.equal(b2.objects.size, 1);
+    await kv.put(`material:${material.id}`, PDF);
+    const patchJson = (body: any) => req(env, owner, `/api/materials/${material.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    // PDF -> link: new link replaces the PDF, B2 + KV cleared.
+    res = await patchJson({ linkUrl: 'https://example.com/cheat' });
+    assert.equal(res.status, 200);
+    let saved = (await res.json()).material;
+    assert.equal(saved.hasFile, false);
+    assert.equal(saved.linkUrl, 'https://example.com/cheat');
+    assert.equal(saved.sizeBytes, null);
+    assert.equal(b2.objects.size, 0, 'old PDF deleted from B2');
+    assert.equal(kv.store.has(`material:${material.id}`), false, 'KV copy cleared');
+    assert.equal((await req(env, null, `/api/materials/${material.id}/file`)).status, 404);
+
+    // A bad replacement PDF leaves the link untouched.
+    res = await req(env, owner, `/api/materials/${material.id}`, {
+      method: 'PATCH',
+      body: uploadForm({ title: 'Cheat sheet' },
+        { name: 'x.pdf', bytes: new TextEncoder().encode('not a pdf') }),
+    });
+    assert.equal(res.status, 400);
+    assert.equal(h.one('SELECT link_url FROM course_materials WHERE id = ?', material.id).link_url,
+      'https://example.com/cheat');
+
+    // Link -> PDF: multipart PDF replaces the link.
+    res = await req(env, owner, `/api/materials/${material.id}`, {
+      method: 'PATCH',
+      body: uploadForm({ title: 'Cheat sheet', linkUrl: 'https://example.com/cheat' },
+        { name: 'cheat2.pdf', bytes: PDF }),
+    });
+    assert.equal(res.status, 200);
+    saved = (await res.json()).material;
+    assert.equal(saved.hasFile, true);
+    assert.equal(saved.linkUrl, null, 'link cleared on switch to PDF');
+    assert.equal(b2.objects.size, 1);
+    assert.equal((await req(env, null, `/api/materials/${material.id}/file`)).status, 200);
+
+    // Metadata-only edit keeps the PDF; clearing an absent link too.
+    res = await patchJson({ title: 'Cheat sheet v2', linkUrl: null });
+    assert.equal(res.status, 200);
+    saved = (await res.json()).material;
+    assert.equal(saved.hasFile, true);
+    assert.equal(b2.objects.size, 1, 'PDF kept on metadata edit');
+
+    // Slides cannot switch to a PDF through PATCH.
+    res = await upload(env, owner,
+      { courseId: 'CSC241', kind: 'slides', title: 'L1' }, { name: 'l1.pdf', bytes: PDF });
+    const slide = (await res.json()).material;
+    res = await req(env, owner, `/api/materials/${slide.id}`, {
+      method: 'PATCH',
+      body: uploadForm({ title: 'L1' }, { name: 'l1b.pdf', bytes: PDF }),
+    });
+    assert.equal(res.status, 400);
+  } finally { b2.restore(); }
+});
