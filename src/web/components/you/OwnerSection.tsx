@@ -85,6 +85,12 @@ function SectionTitle({ title, action }: { title: string; action?: React.ReactNo
 }
 
 const pillBtn = 'rounded-full bg-[#e8edf7] px-2.5 py-1 text-[11px] font-semibold text-[#16336d] transition hover:bg-[#dce4f2] disabled:opacity-50';
+// Reorder up/down must read at a glance (Jim, 26 Dec 2026): active is
+// a solid navy pill with a white chevron, disabled (first row up,
+// last row down) is truly faded — near-white pill, muted chevron.
+const reorderBtn = (off: boolean) => off
+  ? 'cursor-not-allowed rounded-full bg-[#eef2fa] px-2.5 py-1 text-[#aab4c4] opacity-60 transition'
+  : 'rounded-full bg-[#16336d] px-2.5 py-1 text-white transition hover:bg-[#102958]';
 const numInput = 'w-full rounded-xl border border-[#dce4f2] bg-white px-3 py-2 text-sm text-[#172235] outline-none focus:border-[#16336d]';
 
 export default function OwnerSection({ page = null, onOpen, onBack }: {
@@ -238,9 +244,9 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <button type="button" aria-label={`Move ${provider.label} up`} disabled={busy || index === 0}
-                          onClick={() => move(index, -1)} className={pillBtn}><Icon name="chevron" className="h-3.5 w-3.5 -rotate-90" /></button>
+                          onClick={() => move(index, -1)} className={reorderBtn(busy || index === 0)}><Icon name="chevron" className="h-3.5 w-3.5 -rotate-90" /></button>
                         <button type="button" aria-label={`Move ${provider.label} down`} disabled={busy || index === data.conversion.providers.length - 1}
-                          onClick={() => move(index, 1)} className={pillBtn}><Icon name="chevron" className="h-3.5 w-3.5 rotate-90" /></button>
+                          onClick={() => move(index, 1)} className={reorderBtn(busy || index === data.conversion.providers.length - 1)}><Icon name="chevron" className="h-3.5 w-3.5 rotate-90" /></button>
                       </div>
                     </div>
                     {!provider.configured ? (

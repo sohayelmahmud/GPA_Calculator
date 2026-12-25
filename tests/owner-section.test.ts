@@ -124,3 +124,16 @@ test('cache fields open only where relevant to the mode', () => {
   // Max upload is never mode-disabled.
   assert.doesNotMatch(owner, /maxUploadMb' && draft\.cacheMode/);
 });
+
+test('converter reorder buttons: active solid navy, disabled truly faded', () => {
+  const owner = readFileSync(new URL('../src/web/components/you/OwnerSection.tsx', import.meta.url), 'utf8');
+  // Active: solid navy pill, white chevron. Disabled: near-white
+  // pill, muted chevron, faded — the two must not look alike.
+  assert.match(owner, /bg-\[#16336d\] px-2\.5 py-1 text-white/);
+  assert.match(owner, /cursor-not-allowed rounded-full bg-\[#eef2fa\] px-2\.5 py-1 text-\[#aab4c4\] opacity-60/);
+  // First row up / last row down disabled, middle rows both active.
+  assert.match(owner, /disabled=\{busy \|\| index === 0\}/);
+  assert.match(owner, /disabled=\{busy \|\| index === data\.conversion\.providers\.length - 1\}/);
+  assert.match(owner, /className=\{reorderBtn\(busy \|\| index === 0\)\}/);
+  assert.match(owner, /className=\{reorderBtn\(busy \|\| index === data\.conversion\.providers\.length - 1\)\}/);
+});
