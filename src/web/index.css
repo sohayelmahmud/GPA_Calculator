@@ -640,3 +640,47 @@ html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [clas
 html[data-theme="glass"] .app-bottom-nav .nav-slider { background: rgba(255, 255, 255, 0.55); }
 html[data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.16); }
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.22); }
+
+/* Desktop layout (Jim, 25 Dec 2026): GPA / Target / Attendance /
+   Notes were squeezed into the 448px phone shell while their
+   md/lg grids still triggered, so cards crushed side by side.
+   Large screens only — phone design is untouched. The shell
+   widens and stays centred; reading pages keep a sane measure;
+   card lists go side by side instead of stretching full width.
+   The navbar pill keeps its own centred 448px cap. */
+@media (min-width: 1024px) {
+  .studenthub-shell.desktop-wide { max-width: 1120px; }
+  .target-page, .target-page-head, .notes-course-page, .notes-recents {
+    max-width: 760px;
+    margin-inline: auto;
+  }
+  .attendance-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .attendance-grid > * { margin-top: 0 !important; }
+  .notes-course-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .notes-course-grid > * { margin-top: 0 !important; }
+  /* Target tradeoff table: readable measure, never stretched. */
+  .target-page table { max-width: 640px; margin-inline: auto; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .notes-course-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Notes segmented/search/tiles in dark (25 Dec 2026): the pale
+   mock colours have no generic dark override, so they showed as
+   a light bar on dark surfaces. Light mode untouched. */
+html[data-mode="dark"] .notes-seg { background-color: rgba(255,255,255,.08) !important; }
+html[data-mode="dark"] .notes-seg .notes-seg-on { background-color: #232d40 !important; color: #e6ebf2 !important; }
+html[data-mode="dark"] .notes-search { background-color: rgba(26,33,48,.85) !important; }
+html[data-mode="dark"] .notes-tile { background-color: rgba(147,178,255,.16) !important; color: #a9c2f5 !important; }
+html[data-mode="dark"] .notes-add { background-color: rgba(255,255,255,.04) !important; border-color: rgba(147,178,255,.35) !important; }
+html[data-mode="dark"] [class*="border-[#eef2f8]"] { border-color: #2a3345 !important; }

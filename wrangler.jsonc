@@ -3,6 +3,11 @@
 	"name": "studenthub",
 	"main": "src/worker/index.ts",
 	"compatibility_date": "2026-11-20",
+	"vars": {
+		"B2_BUCKET": "studenthub-cuisb-files",
+		"B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+		"B2_REGION": "us-east-005"
+	},
 	"triggers": {
 		"crons": ["17 3 * * *"]
 	},
@@ -33,6 +38,11 @@
 	"env": {
 		"test": {
 			"name": "gpa-calculator",
+		"vars": {
+			"B2_BUCKET": "studenthub-cuisb-files",
+			"B2_ENDPOINT": "https://s3.us-east-005.backblazeb2.com",
+			"B2_REGION": "us-east-005"
+		},
 			"d1_databases": [
 				{
 					"binding": "gpa_db",

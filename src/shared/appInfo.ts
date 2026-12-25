@@ -1,6 +1,6 @@
 export const APP_VERSION = '1.1.0';
 export const APP_UPDATED = 'December 2026';
-export const GITHUB_REPO_URL = 'https://github.com/sohayelmahmud/GPA_Calculator';
+export const GITHUB_REPO_URL = 'https://github.com/sohayelmahmud/StudentHub_CUISB';
 
 export type ReleaseNotes = { version: string; date: string; bullets: string[] };
 

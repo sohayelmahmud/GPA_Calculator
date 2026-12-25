@@ -925,6 +925,10 @@ authRoutes.delete('/api/account', async (c) => {
     //   null, never cascade-deleted): section deadlines, section
     //   tags, makeup classes, class exceptions. The next CR or the
     //   owner can still edit them by section rights.
+    // - Course materials stay: they are not bound to an account
+    //   (uploader_id is nulled below, the material and its B2 file
+    //   remain for every student). Only the student's own
+    //   recently-opened rows are personal and deleted.
     // - Shared catalogue/timetable/exam/paper tables have no
     //   per-user rows and are untouched. otp_send_limits keeps the
     //   email's daily cap so delete-and-recreate cannot spam codes.
@@ -990,6 +994,8 @@ authRoutes.delete('/api/account', async (c) => {
     add('tasks', "DELETE FROM tasks WHERE scope = 'personal' AND created_by = ?", user.id);
     add('task_tags', "DELETE FROM task_tags WHERE scope = 'personal' AND created_by = ?", user.id);
     add('user_saved_papers', 'DELETE FROM user_saved_papers WHERE user_id = ?', user.id);
+    add('user_recent_files', 'DELETE FROM user_recent_files WHERE user_id = ?', user.id);
+    add('course_materials', 'UPDATE course_materials SET uploader_id = NULL WHERE uploader_id = ?', user.id);
     add('user_hidden_courses', 'DELETE FROM user_hidden_courses WHERE user_id = ?', user.id);
     add('user_removed_courses', 'DELETE FROM user_removed_courses WHERE user_id = ?', user.id);
     add('user_routine_overrides', 'DELETE FROM user_routine_overrides WHERE user_id = ?', user.id);

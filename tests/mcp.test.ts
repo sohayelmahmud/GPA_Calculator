@@ -630,7 +630,7 @@ test('unknown tool and bad expiry are rejected', async () => {
 
 // ─── Full tool coverage: every tool, every area ───
 
-const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:read', 'exams:read', 'gpa:read', 'papers:read', 'plans:read'];
+const READ_SCOPES = ['profile:read', 'schedule:read', 'deadlines:read', 'tasks:read', 'exams:read', 'gpa:read', 'papers:read', 'notes:read', 'plans:read'];
 const ALL_TOOLS = [
   'get_profile', 'get_schedule', 'list_deadlines', 'list_tasks',
   'create_task', 'update_task', 'delete_task', 'mark_task_done',
@@ -643,7 +643,7 @@ const ALL_TOOLS = [
   'get_target_gpa', 'set_target_gpa',
   'list_study_plans', 'get_study_plan', 'create_study_plan', 'update_study_plan',
   'tick_study_plan_topic', 'rebalance_study_plan', 'archive_study_plan', 'delete_study_plan',
-  'list_papers',
+  'list_papers', 'list_materials', 'get_material',
   'cr_list_deadlines', 'cr_create_deadline', 'cr_update_deadline', 'cr_delete_deadline',
   'cr_list_makeup', 'cr_create_makeup', 'cr_update_makeup', 'cr_delete_makeup',
   'cr_list_timetable', 'cr_create_timetable_slot', 'cr_update_timetable_slot', 'cr_delete_timetable_slot',

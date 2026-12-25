@@ -1,0 +1,114 @@
+// Course materials (Notes tab, Jim 25 Dec 2026): Slides / Notes /
+// Resources per course. Notes and Slides are PDFs only; Resources
+// may be a PDF or a link. Viewing is for everyone, guests included;
+// only the owner uploads, edits or deletes (server enforces, the
+// UI simply never shows those controls to anyone else).
+export type MaterialKind = 'slides' | 'notes' | 'resources';
+
+export interface Material {
+  id: number;
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  kind: MaterialKind;
+  title: string;
+  label: string | null;
+  linkUrl: string | null;
+  sizeBytes: number | null;
+  hasFile: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const MATERIAL_KINDS: { kind: MaterialKind; label: string; addLabel: string; emptyLabel: string }[] = [
+  { kind: 'slides', label: 'Slides', addLabel: 'Add slides', emptyLabel: 'No slides yet for this course.' },
+  { kind: 'notes', label: 'Notes', addLabel: 'Add note', emptyLabel: 'No notes yet for this course.' },
+  { kind: 'resources', label: 'Resources', addLabel: 'Add resource', emptyLabel: 'No resources yet for this course.' },
+];
+
+export const MATERIAL_MAX_BYTES = 10 * 1024 * 1024;
+
+/** Owner-only add/edit/delete UI. Guests and students never see it. */
+export function canManageMaterials(isOwner: boolean): boolean {
+  return isOwner === true;
+}
+
+export function materialCounts(materials: Material[]): Record<MaterialKind, number> {
+  const counts: Record<MaterialKind, number> = { slides: 0, notes: 0, resources: 0 };
+  for (const material of materials) {
+    if (material.kind in counts) counts[material.kind] += 1;
+  }
+  return counts;
+}
+
+export function searchMaterials(materials: Material[], query: string): Material[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return materials;
+  return materials.filter((material) =>
+    material.title.toLowerCase().includes(q)
+    || (material.label ?? '').toLowerCase().includes(q));
+}
+
+export function formatMaterialSize(bytes: number | null | undefined): string {
+  if (!bytes) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Row meta line: label · PDF · size, or label · Link. */
+export function materialMeta(material: Material): string {
+  const parts = [material.label?.trim() || null];
+  if (material.hasFile) {
+    parts.push('PDF', formatMaterialSize(material.sizeBytes) || null);
+  } else if (material.linkUrl) {
+    parts.push('Link');
+  }
+  return parts.filter(Boolean).join(' · ');
+}
+
+export interface MaterialInput {
+  kind: MaterialKind;
+  title: string;
+  label?: string;
+  linkUrl?: string;
+  file?: { name: string; type: string; size: number } | null;
+  /** Editing keeps the existing file/link unless replaced. */
+  editing?: boolean;
+}
+
+export interface MaterialInputErrors {
+  title?: string;
+  file?: string;
+  linkUrl?: string;
+}
+
+/** In-form validation, shared by add and edit so the rules cannot
+ *  drift between them. Returns {} when the input is acceptable. */
+export function validateMaterialInput(input: MaterialInput): MaterialInputErrors {
+  const errors: MaterialInputErrors = {};
+  if (!input.title.trim()) errors.title = 'Give it a title.';
+  const link = (input.linkUrl ?? '').trim();
+  if (input.file) {
+    const isPdf = input.file.type === 'application/pdf'
+      || input.file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) errors.file = 'Only PDF files are allowed.';
+    else if (input.file.size > MATERIAL_MAX_BYTES) errors.file = 'File is larger than 10 MB.';
+    else if (input.file.size === 0) errors.file = 'That file is empty.';
+  }
+  if (link) {
+    let ok = false;
+    try {
+      const url = new URL(link);
+      ok = url.protocol === 'http:' || url.protocol === 'https:';
+    } catch { ok = false; }
+    if (!ok) errors.linkUrl = 'Enter a valid link starting with http:// or https://.';
+  }
+  if (!input.editing && !input.file && !link) {
+    if (input.kind === 'resources') errors.file = 'Choose a PDF or paste a link.';
+    else errors.file = 'Choose a PDF file.';
+  }
+  if (input.kind !== 'resources' && link && !input.file && !input.editing) {
+    errors.file = 'Slides and notes are PDF only.';
+  }
+  return errors;
+}

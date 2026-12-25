@@ -26,7 +26,7 @@ const META: Record<NavDestination, { icon: string; label: string; action: Second
   tasks: { icon: 'check', label: 'Tasks', action: { kind: 'tab', tab: 'Tasks' } },
   plans: { icon: 'plan', label: 'Plans', action: { kind: 'tab', tab: 'Plans' } },
   papers: { icon: 'book', label: 'Papers', action: { kind: 'tab', tab: 'Papers' } },
-  notes: { icon: 'note', label: 'Notes', action: { kind: 'coming-soon', message: 'Notes — coming soon' } },
+  notes: { icon: 'note', label: 'Notes', action: { kind: 'tab', tab: 'Notes' } },
   gpa: { icon: 'exam', label: 'GPA', action: { kind: 'tab', tab: 'Gpa' } },
   target: { icon: 'target', label: 'Target GPA', action: { kind: 'tab', tab: 'Target' } },
   attendance: { icon: 'attendance', label: 'Attendance', action: { kind: 'tab', tab: 'Attendance' } },
@@ -42,6 +42,7 @@ const SLOT_PAIRS: Record<string, [NavDestination, NavDestination]> = {
   Today: ['home', 'timer'],
   Tasks: ['tasks', 'plans'],
   Papers: ['papers', 'notes'],
+  Notes: ['papers', 'notes'],
   Gpa: ['gpa', 'target'],
 };
 
@@ -62,6 +63,7 @@ export function slotDestination(
     case 'Today': return 'home';
     case 'Tasks': return 'tasks';
     case 'Papers': return 'papers';
+    case 'Notes': return 'notes';
     case 'Timetable': return 'calendar';
     case 'Gpa': return 'gpa';
     default: return 'you';
@@ -111,9 +113,11 @@ export function pairToggleMode(
   currentPairLevel?: unknown,
 ): PairToggleMode {
   if ((current === 'gpa' && destination === 'target')
-    || (current === 'tasks' && destination === 'plans')) return 'push';
+    || (current === 'tasks' && destination === 'plans')
+    || (current === 'papers' && destination === 'notes')) return 'push';
   if ((current === 'target' && destination === 'gpa')
-    || (current === 'plans' && destination === 'tasks')) {
+    || (current === 'plans' && destination === 'tasks')
+    || (current === 'notes' && destination === 'papers')) {
     return currentPairLevel === 1 ? 'pop' : 'replace';
   }
   return 'normal';
@@ -121,8 +125,8 @@ export function pairToggleMode(
 
 /** History-state level for a pair destination entry. */
 export function pairLevelFor(destination: NavDestination): 0 | 1 | null {
-  if (destination === 'target' || destination === 'plans') return 1;
-  if (destination === 'gpa' || destination === 'tasks') return 0;
+  if (destination === 'target' || destination === 'plans' || destination === 'notes') return 1;
+  if (destination === 'gpa' || destination === 'tasks' || destination === 'papers') return 0;
   return null;
 }
 
@@ -132,6 +136,7 @@ export function destinationForTab(tab: string | null): NavDestination {
     case 'Tasks': return 'tasks';
     case 'Plans': return 'plans';
     case 'Papers': return 'papers';
+    case 'Notes': return 'notes';
     case 'Gpa': return 'gpa';
     case 'Target': return 'target';
     case 'Attendance': return 'attendance';

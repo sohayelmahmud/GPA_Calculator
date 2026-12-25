@@ -1,0 +1,508 @@
+import { Hono } from 'hono';
+import type { AppContext, Env } from '../types';
+import { isOwner } from '../cr.ts';
+import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
+import {
+    deleteObject, getObject, materialStorageKey, putObject, storageConfig,
+} from '../storage.ts';
+
+// Course materials: Slides / Notes / Resources per course.
+// Viewing is public (guests included, "All" filtering is
+// client-side); upload/edit/delete is owner-only, enforced here
+// via ADMIN_EMAILS (isOwner, same recognition as papers/whoami).
+// Files are PDFs in Backblaze B2, served through this route;
+// popular files are silently copied into the PAPERS KV namespace
+// (key material:<id>) — B2 stays the only durable copy.
+
+export const materialRoutes = new Hono<AppContext>();
+
+export const MATERIAL_KINDS = ['slides', 'notes', 'resources'] as const;
+export type MaterialKind = (typeof MATERIAL_KINDS)[number];
+
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// KV values cap at 25 MB; our 10 MB upload cap always fits, the
+// check stays so a future cap raise cannot break promotion.
+const KV_MAX_BYTES = 25 * 1024 * 1024;
+const KV_TTL_SECONDS = 2592000; // 30 days
+const POPULARITY_THRESHOLD = 3; // distinct signed-in openers
+const RECENTS_LIMIT = 10;
+const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
+
+const kvKey = (id: number) => `material:${id}`;
+
+// Runtime ensure, same pattern as study plans/tasks: migration
+// 0027 creates these properly; ensuring here means deploy order
+// never breaks the page. Keyed on the DB binding object so a
+// second database (tests, another env) still gets ensured.
+const ensuredDbs = new WeakSet<object>();
+export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
+    if (ensuredDbs.has(db)) return;
+    try {
+        for (const sql of [
+            `CREATE TABLE IF NOT EXISTS course_materials (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_id TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('slides', 'notes', 'resources')),
+                title TEXT NOT NULL, label TEXT, link_url TEXT,
+                storage_provider TEXT NOT NULL DEFAULT 'b2',
+                storage_key TEXT, original_key TEXT, pdf_key TEXT,
+                conversion_status TEXT, size_bytes INTEGER, content_type TEXT,
+                is_cached INTEGER NOT NULL DEFAULT 0, last_accessed_at TEXT,
+                uploader_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+            `CREATE INDEX IF NOT EXISTS idx_course_materials_course
+                ON course_materials (course_id, kind, created_at)`,
+            `CREATE TABLE IF NOT EXISTS user_recent_files (
+                user_id TEXT NOT NULL, material_id INTEGER NOT NULL,
+                opened_at TEXT NOT NULL, PRIMARY KEY (user_id, material_id))`,
+            `CREATE INDEX IF NOT EXISTS idx_user_recent_files_material
+                ON user_recent_files (material_id)`,
+        ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
+        ensuredDbs.add(db);
+    } catch (e) { console.error('materials ensure failed', e); }
+}
+
+type MaterialRow = {
+    id: number; course_id: string; kind: MaterialKind; title: string;
+    label: string | null; link_url: string | null;
+    storage_provider: string; storage_key: string | null;
+    size_bytes: number | null; content_type: string | null;
+    is_cached: number; created_at: string; updated_at: string;
+    course_name?: string | null; opened_at?: string;
+};
+
+const catalogueNames = new Map(CUI_BCS_COURSES.map((c) => [c.code.toUpperCase(), c.name]));
+
+function summary(row: MaterialRow) {
+    return {
+        id: row.id,
+        courseId: row.course_id,
+        courseCode: row.course_id,
+        courseName: row.course_name ?? catalogueNames.get(row.course_id) ?? row.course_id,
+        kind: row.kind,
+        title: row.title,
+        label: row.label,
+        linkUrl: row.link_url,
+        sizeBytes: row.size_bytes,
+        hasFile: Boolean(row.storage_key),
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        ...(row.opened_at ? { openedAt: row.opened_at } : {}),
+    };
+}
+
+const SELECT_WITH_COURSE = `
+    SELECT m.*, p.name AS course_name
+    FROM course_materials m
+    LEFT JOIN preset_courses p ON p.code = m.course_id`;
+
+async function findMaterial(env: Env, id: number): Promise<MaterialRow | null> {
+    return env.gpa_db.prepare(`${SELECT_WITH_COURSE} WHERE m.id = ?`)
+        .bind(id).first<MaterialRow>();
+}
+
+// ─── Validation ──────────────────────────────────────────────────
+
+function cleanCourseId(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const code = raw.trim().toUpperCase();
+    return codePattern.test(code) ? code : null;
+}
+function cleanKind(raw: unknown): MaterialKind | null {
+    return typeof raw === 'string' && (MATERIAL_KINDS as readonly string[]).includes(raw)
+        ? raw as MaterialKind : null;
+}
+function cleanTitle(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    const title = raw.trim().slice(0, 200);
+    return title ? title : null;
+}
+function cleanLabel(raw: unknown): string | null {
+    if (typeof raw !== 'string') return null;
+    return raw.trim().slice(0, 100) || null;
+}
+/** https links only, resources only (checked by callers). */
+export function cleanLinkUrl(raw: unknown): string | null | undefined {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (typeof raw !== 'string') return undefined;
+    try {
+        const url = new URL(raw.trim());
+        return url.protocol === 'https:' ? url.toString() : undefined;
+    } catch { return undefined; }
+}
+export function isPdfBytes(bytes: Uint8Array): boolean {
+    return bytes.length >= 5
+        && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44
+        && bytes[3] === 0x46 && bytes[4] === 0x2d; // %PDF-
+}
+
+// ─── List / recents (guests may list; recents need an account) ──
+
+// GET /api/materials -> every material, all courses. The client
+// filters by course/kind and offers the "All" option itself.
+materialRoutes.get('/api/materials', async (c) => {
+    await ensureMaterialsSchema(c.env.gpa_db);
+    try {
+        const rows = await c.env.gpa_db.prepare(
+            `${SELECT_WITH_COURSE} ORDER BY m.course_id, m.kind, m.created_at DESC, m.id DESC`,
+        ).all<MaterialRow>();
+        c.header('Cache-Control', 'public, max-age=60, s-maxage=60');
+        return c.json({ materials: (rows.results ?? []).map(summary) });
+    } catch {
+        // Table missing on a fresh database: empty catalogue,
+        // same contract as the papers list.
+        return c.json({ materials: [] });
+    }
+});
+
+// GET /api/materials/recents -> latest 10 opened, signed-in only.
+// Guests keep recents in localStorage; 401 like saved papers.
+// Registered before /:id/file so "recents" is never read as an id.
+materialRoutes.get('/api/materials/recents', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT m.*, p.name AS course_name, r.opened_at
+         FROM user_recent_files r
+         JOIN course_materials m ON m.id = r.material_id
+         LEFT JOIN preset_courses p ON p.code = m.course_id
+         WHERE r.user_id = ?
+         ORDER BY r.opened_at DESC, r.material_id DESC LIMIT ?`,
+    ).bind(user.id, RECENTS_LIMIT).all<MaterialRow>();
+    return c.json({ materials: (rows.results ?? []).map(summary) });
+});
+
+// ─── Create / edit / delete (owner only) ─────────────────────────
+
+// POST /api/materials (multipart: courseId, kind, title, label?,
+// linkUrl?, file?) — owner only. Slides/Notes need a PDF file;
+// Resources need a PDF file and/or an https link.
+materialRoutes.post('/api/materials', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const form = await c.req.formData().catch(() => null);
+    if (!form) return c.json({ error: 'Send the material as form data.' }, 400);
+
+    const courseId = cleanCourseId(form.get('courseId') ?? form.get('courseCode'));
+    if (!courseId) return c.json({ error: 'Choose a valid course.' }, 400);
+    const kind = cleanKind(form.get('kind'));
+    if (!kind) return c.json({ error: 'Choose Slides, Notes or Resources.' }, 400);
+    const title = cleanTitle(form.get('title'));
+    if (!title) return c.json({ error: 'Give it a title.' }, 400);
+    const label = cleanLabel(form.get('label'));
+    const linkUrl = cleanLinkUrl(form.get('linkUrl'));
+    if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
+    if (linkUrl && kind !== 'resources') {
+        return c.json({ error: 'Only Resources can have a link.' }, 400);
+    }
+
+    const fileField = form.get('file');
+    const file = fileField instanceof File && fileField.size > 0 ? fileField : null;
+    if (!file && !linkUrl) {
+        return c.json({
+            error: kind === 'resources'
+                ? 'Add a PDF file or a link.'
+                : 'Add a PDF file.',
+        }, 400);
+    }
+
+    let storageKey: string | null = null;
+    let sizeBytes: number | null = null;
+    if (file) {
+        if (file.size > MAX_FILE_BYTES) {
+            return c.json({ error: 'Over 10 MB limit' }, 413);
+        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!isPdfBytes(bytes)) {
+            return c.json({ error: 'Only PDF files are allowed.' }, 400);
+        }
+        const config = storageConfig(c.env);
+        if (!config) return c.json({ error: 'File storage not configured' }, 503);
+        storageKey = materialStorageKey(kind);
+        sizeBytes = bytes.length;
+        try {
+            // B2 first, then the DB row: a row must never point at
+            // an object that was never uploaded.
+            await putObject(config, storageKey, bytes, 'application/pdf');
+        } catch (e) {
+            console.error('material upload to B2 failed', e);
+            return c.json({ error: 'Upload failed. Please try again.' }, 502);
+        }
+    }
+
+    const now = new Date().toISOString();
+    try {
+        const result = await c.env.gpa_db.prepare(
+            `INSERT INTO course_materials
+                (course_id, kind, title, label, link_url, storage_provider,
+                 storage_key, size_bytes, content_type, uploader_id,
+                 created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+            courseId, kind, title, label, linkUrl, storageKey, sizeBytes,
+            file ? 'application/pdf' : null, c.get('user')?.id ?? null, now, now,
+        ).run();
+        const row = await findMaterial(c.env, Number(result.meta.last_row_id));
+        return c.json({ material: row ? summary(row) : null }, 201);
+    } catch (e) {
+        // DB failed after the object landed: remove the orphan so
+        // B2 never accumulates files nothing references.
+        if (storageKey) {
+            const config = storageConfig(c.env);
+            if (config) await deleteObject(config, storageKey).catch(() => undefined);
+        }
+        throw e;
+    }
+});
+
+// PATCH /api/materials/:id JSON {title?, label?, kind?, courseId?,
+// linkUrl?} — owner only. The file itself is replaced by
+// delete + re-upload; metadata edits never touch storage.
+materialRoutes.patch('/api/materials/:id', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const existing = await findMaterial(c.env, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return c.json({ error: 'Send the changes as JSON.' }, 400);
+
+    const courseId = body.courseId === undefined && body.courseCode === undefined
+        ? existing.course_id : cleanCourseId(body.courseId ?? body.courseCode);
+    if (!courseId) return c.json({ error: 'Choose a valid course.' }, 400);
+    const kind = body.kind === undefined ? existing.kind : cleanKind(body.kind);
+    if (!kind) return c.json({ error: 'Choose Slides, Notes or Resources.' }, 400);
+    const title = body.title === undefined ? existing.title : cleanTitle(body.title);
+    if (!title) return c.json({ error: 'Give it a title.' }, 400);
+    const label = body.label === undefined ? existing.label : cleanLabel(body.label);
+    const linkUrl = body.linkUrl === undefined ? existing.link_url : cleanLinkUrl(body.linkUrl);
+    if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
+    if (linkUrl && kind !== 'resources') {
+        return c.json({ error: 'Only Resources can have a link.' }, 400);
+    }
+    if (!existing.storage_key && !linkUrl) {
+        return c.json({ error: 'A material needs a PDF file or a link.' }, 400);
+    }
+
+    await c.env.gpa_db.prepare(
+        `UPDATE course_materials
+         SET course_id = ?, kind = ?, title = ?, label = ?, link_url = ?, updated_at = ?
+         WHERE id = ?`,
+    ).bind(courseId, kind, title, label, linkUrl, new Date().toISOString(), id).run();
+    const row = await findMaterial(c.env, id);
+    return c.json({ material: row ? summary(row) : null });
+});
+
+// DELETE /api/materials/:id — owner only. B2 object first (a
+// failure keeps the row so the owner can retry, same rule as CR
+// screenshots), then KV cache, recents and the row.
+materialRoutes.delete('/api/materials/:id', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const existing = await findMaterial(c.env, id);
+    if (!existing) return c.json({ error: 'Not found' }, 404);
+
+    if (existing.storage_key) {
+        const config = storageConfig(c.env);
+        if (!config) return c.json({ error: 'File storage not configured' }, 503);
+        try {
+            await deleteObject(config, existing.storage_key);
+        } catch (e) {
+            console.error('material delete from B2 failed', e);
+            return c.json({ error: 'Could not delete the file. Please retry.' }, 502);
+        }
+    }
+    if (c.env.PAPERS) await c.env.PAPERS.delete(kvKey(id)).catch(() => undefined);
+    await c.env.gpa_db.batch([
+        c.env.gpa_db.prepare('DELETE FROM user_recent_files WHERE material_id = ?').bind(id),
+        c.env.gpa_db.prepare('DELETE FROM course_materials WHERE id = ?').bind(id),
+    ]);
+    return c.json({ ok: true });
+});
+
+// ─── File serving + silent popularity cache ──────────────────────
+
+/** Record an open: recents upsert + trim (signed-in only),
+ *  last_accessed_at, and KV promotion once >= 3 distinct
+ *  students have opened it. `bytes` is the full file when the
+ *  caller already has it; otherwise promotion fetches it from B2
+ *  (range requests never hold the whole file). Runs in waitUntil;
+ *  failures only lose the cache/recents update, never the read. */
+export async function recordMaterialOpen(
+    env: Env, userId: string | null, row: MaterialRow, bytes: Uint8Array | null,
+): Promise<void> {
+    try {
+        const now = new Date().toISOString();
+        if (userId) {
+            await env.gpa_db.prepare(
+                `INSERT INTO user_recent_files (user_id, material_id, opened_at)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT(user_id, material_id) DO UPDATE SET opened_at = excluded.opened_at`,
+            ).bind(userId, row.id, now).run();
+            // Trim to the latest 10 for this student.
+            await env.gpa_db.prepare(
+                `DELETE FROM user_recent_files
+                 WHERE user_id = ? AND material_id NOT IN (
+                     SELECT material_id FROM user_recent_files
+                     WHERE user_id = ?
+                     ORDER BY opened_at DESC, material_id DESC LIMIT ?)`,
+            ).bind(userId, userId, RECENTS_LIMIT).run();
+        }
+        await env.gpa_db.prepare(
+            'UPDATE course_materials SET last_accessed_at = ? WHERE id = ?',
+        ).bind(now, row.id).run();
+
+        if (!env.PAPERS || !row.storage_key) return;
+        if (row.size_bytes !== null && row.size_bytes > KV_MAX_BYTES) return;
+        const popular = await env.gpa_db.prepare(
+            `SELECT COUNT(DISTINCT user_id) AS n FROM user_recent_files
+             WHERE material_id = ?`,
+        ).bind(row.id).first<{ n: number }>();
+        if ((popular?.n ?? 0) < POPULARITY_THRESHOLD) return;
+        // Already cached and still present: nothing to do. A set
+        // is_cached with a missing KV value (30-day TTL expired)
+        // re-promotes — the flag alone is never trusted.
+        if (row.is_cached && await env.PAPERS.get(kvKey(row.id), 'arrayBuffer')) return;
+
+        let full = bytes;
+        if (!full) {
+            const config = storageConfig(env);
+            if (!config) return;
+            const res = await getObject(config, row.storage_key);
+            if (!res.ok) return;
+            full = new Uint8Array(await res.arrayBuffer());
+        }
+        if (full.length > KV_MAX_BYTES) return;
+        await env.PAPERS.put(kvKey(row.id), full, { expirationTtl: KV_TTL_SECONDS });
+        await env.gpa_db.prepare(
+            'UPDATE course_materials SET is_cached = 1 WHERE id = ?',
+        ).bind(row.id).run();
+    } catch (e) {
+        console.error('material open bookkeeping failed', e);
+    }
+}
+
+function parseRange(header: string | undefined, size: number): { start: number; end: number } | null {
+    const match = header?.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match || (!match[1] && !match[2])) return null;
+    let start: number;
+    let end: number;
+    if (!match[1]) { // suffix range: last N bytes
+        const suffix = Number(match[2]);
+        if (suffix <= 0) return null;
+        start = Math.max(0, size - suffix);
+        end = size - 1;
+    } else {
+        start = Number(match[1]);
+        end = match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+    }
+    return start <= end && start < size ? { start, end } : null;
+}
+
+function pdfResponse(
+    bytes: Uint8Array, row: MaterialRow, rangeHeader: string | undefined,
+): Response {
+    const filename = `${row.course_id}-${row.kind}-${row.id}.pdf`;
+    const headers: Record<string, string> = {
+        'Content-Type': 'application/pdf',
+        'Content-Disposition': `inline; filename="${filename}"`,
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'public, max-age=86400',
+    };
+    const range = rangeHeader ? parseRange(rangeHeader, bytes.length) : null;
+    if (rangeHeader && !range) {
+        return new Response(null, {
+            status: 416,
+            headers: { ...headers, 'Content-Range': `bytes */${bytes.length}` },
+        });
+    }
+    if (range) {
+        const slice = bytes.subarray(range.start, range.end + 1);
+        return new Response(slice as BodyInit, {
+            status: 206,
+            headers: {
+                ...headers,
+                'Content-Range': `bytes ${range.start}-${range.end}/${bytes.length}`,
+                'Content-Length': String(slice.length),
+            },
+        });
+    }
+    return new Response(bytes as BodyInit, {
+        headers: { ...headers, 'Content-Length': String(bytes.length) },
+    });
+}
+
+// GET /api/materials/:id/file — guest allowed. KV first, else B2
+// with the viewer's Range passed through. Link-only resources
+// have no file: 404 (the client opens linkUrl instead).
+materialRoutes.get('/api/materials/:id/file', async (c) => {
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
+    const row = await findMaterial(c.env, id);
+    if (!row || !row.storage_key) return c.json({ error: 'Not found' }, 404);
+
+    const userId = c.get('user')?.id ?? null;
+    const rangeHeader = c.req.header('Range');
+    const bookkeeping = (bytes: Uint8Array | null) => {
+        const work = recordMaterialOpen(c.env, userId, row, bytes);
+        try {
+            c.executionCtx.waitUntil(work);
+            return null;
+        } catch {
+            return work; // no execution context (tests): run inline
+        }
+    };
+
+    // KV popularity cache first.
+    if (c.env.PAPERS) {
+        const cached = await c.env.PAPERS.get(kvKey(id), 'arrayBuffer').catch(() => null);
+        if (cached) {
+            const bytes = new Uint8Array(cached);
+            const inline = bookkeeping(bytes);
+            if (inline) await inline;
+            return pdfResponse(bytes, row, rangeHeader);
+        }
+    }
+
+    const config = storageConfig(c.env);
+    if (!config) return c.json({ error: 'File storage not configured' }, 503);
+    let upstream: Response;
+    try {
+        upstream = await getObject(config, row.storage_key, rangeHeader);
+    } catch (e) {
+        console.error('material fetch from B2 failed', e);
+        return c.json({ error: 'Could not load the file. Please retry.' }, 502);
+    }
+    if (upstream.status === 404) return c.json({ error: 'File missing' }, 404);
+    if (!upstream.ok && upstream.status !== 206) {
+        return c.json({ error: 'Could not load the file. Please retry.' }, 502);
+    }
+
+    if (upstream.status === 206) {
+        // Range passthrough: stream B2's slice as-is; promotion
+        // (if this open crosses the threshold) fetches the full
+        // file inside bookkeeping.
+        const inline = bookkeeping(null);
+        if (inline) await inline;
+        const headers: Record<string, string> = {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': `inline; filename="${row.course_id}-${row.kind}-${row.id}.pdf"`,
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': 'public, max-age=86400',
+        };
+        for (const name of ['Content-Range', 'Content-Length']) {
+            const value = upstream.headers.get(name);
+            if (value) headers[name] = value;
+        }
+        return new Response(upstream.body, { status: 206, headers });
+    }
+
+    const bytes = new Uint8Array(await upstream.arrayBuffer());
+    const inline = bookkeeping(bytes);
+    if (inline) await inline;
+    return pdfResponse(bytes, row, rangeHeader);
+});

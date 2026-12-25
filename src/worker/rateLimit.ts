@@ -68,9 +68,11 @@ const PUBLIC_READS = new Set([
     '/api/studenthub/availability',
     '/api/studenthub/exams',
     '/api/studenthub/papers',
+    '/api/materials',
 ]);
 const isPublicRead = (path: string) =>
-    PUBLIC_READS.has(path) || /^\/api\/studenthub\/papers\/\d+\/file$/.test(path);
+    PUBLIC_READS.has(path) || /^\/api\/studenthub\/papers\/\d+\/file$/.test(path)
+    || /^\/api\/materials\/\d+\/file$/.test(path);
 
 function clientIp(c: any): string {
     return c.req.header('CF-Connecting-IP') || 'unknown';
@@ -93,6 +95,11 @@ export const apiRateLimit = async (c: any, next: any) => {
         // also dedupes identical reports, so rows stay bounded even
         // across isolates.
         rule = { key: `report:${clientIp(c)}`, limit: 10, windowMs: HOUR };
+    } else if (method === 'POST' && path === '/api/materials') {
+        // Owner upload (up to 10 MB a try), same brake shape as
+        // CR apply: bounds rejected-and-retry loops without
+        // getting in the way of a batch of slides.
+        rule = { key: `material-upload:${userId ?? clientIp(c)}`, limit: 60, windowMs: HOUR };
     } else if (method === 'POST' && path === '/api/contact') {
         rule = { key: `contact:${clientIp(c)}`, limit: 10, windowMs: HOUR };
     } else if (method === 'POST' && path === '/api/studenthub/cr/apply') {

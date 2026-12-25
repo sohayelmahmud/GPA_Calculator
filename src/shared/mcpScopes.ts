@@ -10,6 +10,7 @@ export const MCP_SCOPES = [
     { id: 'exams:read', label: 'Exams', detail: 'Exam datesheet for your section', group: 'read' },
     { id: 'gpa:read', label: 'GPA & courses', detail: 'Semesters, courses, marks, grade scale, attendance, target GPA', group: 'read' },
     { id: 'papers:read', label: 'Past papers', detail: 'Paper list and your saved papers', group: 'read' },
+    { id: 'notes:read', label: 'Notes & materials', detail: 'Slides, notes and resources list (read-only)', group: 'read' },
     { id: 'plans:read', label: 'Study plans', detail: 'Plans, topics, today and progress', group: 'read' },
     { id: 'tasks:write', label: 'Manage my tasks', detail: 'Create, edit, delete and mark tasks done', group: 'write' },
     { id: 'gpa:write', label: 'Manage GPA & courses', detail: 'Create, edit and delete semesters, courses and marks; attendance and target GPA', group: 'write' },

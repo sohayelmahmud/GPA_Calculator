@@ -129,18 +129,28 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
               {card.name}{card.part === 'lab' ? ' Lab' : ''}
             </h2>
             <p className="mt-0.5 text-xs text-[#667085]">
-              {card.code} · {card.part === 'lab' ? 'Lab' : 'Theory'} · target {pref.targetPercent}%
+              {card.code} · {card.part === 'lab' ? 'Lab' : 'Theory'}
             </p>
           </div>
-          {card.off ? (
-            <span className="shrink-0 rounded-full bg-[#eef2f7] px-2.5 py-1 text-xs font-extrabold text-[#475467]">
-              {card.off.kind === 'permanent' ? 'Class off' : card.off.kind === 'future-permanent' ? 'Off soon' : 'Paused'}
-            </span>
-          ) : result.percent !== null && (
-            <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-extrabold ${below ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
-              {result.percent % 1 ? result.percent.toFixed(1) : result.percent}%
-            </span>
-          )}
+          {/* Current percentage on every card, off courses included
+              (Jim, 25 Dec 2026) — replaces the old target text. No
+              classes counted yet says so, never a fake 0/100. */}
+          <span className="flex shrink-0 items-center gap-1.5">
+            {card.off && (
+              <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-xs font-extrabold text-[#475467]">
+                {card.off.kind === 'permanent' ? 'Class off' : card.off.kind === 'future-permanent' ? 'Off soon' : 'Paused'}
+              </span>
+            )}
+            {result.percent !== null ? (
+              <span className={`rounded-full px-2.5 py-1 text-xs font-extrabold ${below ? 'bg-red-100 text-red-700' : 'bg-emerald-100 text-emerald-700'}`}>
+                {result.percent % 1 ? result.percent.toFixed(1) : result.percent}%
+              </span>
+            ) : (
+              <span className="rounded-full bg-[#eef2f7] px-2.5 py-1 text-xs font-extrabold text-[#475467]">
+                not counted yet
+              </span>
+            )}
+          </span>
         </div>
         {/* Concise card (Jim, 19 Dec 2026): Attended/Missed side by
             side in one row, labels above each half, result as a plain
@@ -188,7 +198,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
           <p className="mt-1 text-sm text-[#667085]">Your timetable courses will appear here.</p>
         </Card>
       )}
-      {activeCards.map(renderCard)}
+      <div className="attendance-grid space-y-3">{activeCards.map(renderCard)}</div>
       {offCards.length > 0 && (
         <section>
           <button type="button" aria-expanded={showOff} onClick={() => setShowOff((v) => !v)}
@@ -196,7 +206,7 @@ export default function AttendancePage({ user }: { user: AuthUser | null }) {
             <span className="text-sm font-extrabold text-[#475467]">Classes off ({offCards.length})</span>
             <Icon name="chevron" className={`h-4 w-4 text-[#667085] transition-transform ${showOff ? 'rotate-90' : ''}`} />
           </button>
-          {showOff && <div className="mt-3 space-y-3">{offCards.map(renderCard)}</div>}
+          {showOff && <div className="attendance-grid mt-3 space-y-3">{offCards.map(renderCard)}</div>}
         </section>
       )}
     </div>
