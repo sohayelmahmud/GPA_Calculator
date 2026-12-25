@@ -270,7 +270,7 @@ function CourseCard({
         <span className="min-w-0 flex-1">
           <span className={`block break-words text-sm font-semibold leading-snug ${expanded ? 'text-white' : 'text-[#172235]'}`}>
             {code}
-            {name ? <span className={`font-normal ${expanded ? 'text-white/85' : 'text-[#667085]'}`}> · {name}</span> : null}
+            {name ? <span> · {name}</span> : null}
           </span>
           <span className={`mt-0.5 block text-xs ${expanded ? 'text-white/85' : 'text-[#667085]'}`}>
             {mine ? 'Your course · ' : ''}{count === undefined ? 'Tap to view papers' : `${count} ${count === 1 ? 'paper' : 'papers'}${typeCounts.length ? ` · ${typeCounts.map((x) => `${x.type} ${x.n}`).join(' · ')}` : ''}`}
@@ -572,7 +572,7 @@ export default function PapersPage({
               right under the search box (same as Notes). */}
           {!courseQuery.trim() && myWithPapers.length > 0 && (
             <div className="space-y-2">
-              {myWithPapers.map((course) => courseCard(course.code.toUpperCase(), course.name, false))}
+              {myWithPapers.map((course) => courseCard(course.code.toUpperCase(), course.name, true))}
             </div>
           )}
           {showAll && !courseQuery.trim() && (

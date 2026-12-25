@@ -126,9 +126,9 @@ test('about star link points at the renamed repo', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
 });
 
-test('shell v91 and materials offline cache', () => {
+test('shell v92 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v91/);
+  assert.match(sw, /studenthub-shell-v92/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
