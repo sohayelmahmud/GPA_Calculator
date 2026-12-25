@@ -8,7 +8,12 @@ import {
 } from '../conversion.ts';
 import {
     cleanStorageSettings, loadStorageSettings, saveStorageSettings,
+    shouldCache, writeCacheCopy,
 } from '../storageSettings.ts';
+import {
+    deleteObject, getObject, listObjects, materialStorageKey,
+    putObject, sha256Hex, storageConfig,
+} from '../storage.ts';
 
 // Owner section (Jim, 26 Dec 2026): storage, converter credits,
 // routing controls, cache settings and email limit, inside his
@@ -68,6 +73,15 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
         brevoCredits(c.env),
     ]);
 
+    // Actual B2 count/size from the bucket listing itself; DB
+    // size_bytes only tracks served PDFs (originals excluded).
+    // Listing failure falls back to DB numbers, labelled as such.
+    let b2Actual: Awaited<ReturnType<typeof listObjects>> | null = null;
+    const b2Config = storageConfig(c.env);
+    if (b2Config) {
+        try { b2Actual = await listObjects(b2Config); } catch { b2Actual = null; }
+    }
+
     const providers = await Promise.all(config.order.map(async (id: ProviderId) => {
         const info = PROVIDERS.find((p) => p.id === id)!;
         const configured = info.configured(c.env);
@@ -105,8 +119,12 @@ ownerRoutes.get('/api/owner/overview', async (c) => {
         fetchedAt: new Date().toISOString(),
         storage: {
             b2: {
-                files: Number(materials?.files ?? 0) + Number(papers?.b2n ?? 0),
-                bytes: Number(materials?.bytes ?? 0) + Number(papers?.b2bytes ?? 0),
+                actual: Boolean(b2Actual),
+                files: b2Actual ? b2Actual.files
+                    : Number(materials?.files ?? 0) + Number(papers?.b2n ?? 0),
+                bytes: b2Actual ? b2Actual.bytes
+                    : Number(materials?.bytes ?? 0) + Number(papers?.b2bytes ?? 0),
+                folders: b2Actual?.folders ?? [],
                 materials: { count: Number(materials?.n ?? 0), bytes: Number(materials?.bytes ?? 0) },
                 papers: { count: Number(papers?.b2n ?? 0), bytes: Number(papers?.b2bytes ?? 0) },
             },
@@ -164,4 +182,79 @@ ownerRoutes.post('/api/owner/conversions/:id/retry', async (c) => {
     const work = runConversion(c.env, id);
     try { c.executionCtx.waitUntil(work); } catch { void work; }
     return c.json({ ok: true });
+});
+
+// POST /api/owner/migrate-old-papers — copy old KV papers to B2,
+// a small batch per call so the page can show progress and the
+// owner can stop/resume any time. Per paper: read KV original,
+// PUT to B2 papers/, read it back and verify size + SHA-256,
+// only then switch the record to B2. The KV original is deleted
+// last, after the switch; the KV cache copy then follows the
+// normal cache rules. Any failure leaves that paper untouched in
+// KV (orphan B2 object removed), so re-running is idempotent:
+// already-migrated papers are simply no longer selected.
+ownerRoutes.post('/api/owner/migrate-old-papers', async (c) => {
+    if (!isOwner(c)) return forbidden(c);
+    const config = storageConfig(c.env);
+    if (!config) return c.json({ error: 'B2 storage not configured' }, 503);
+    if (!c.env.PAPERS) return c.json({ error: 'KV storage not configured' }, 503);
+    const db = c.env.gpa_db;
+    const settings = await loadStorageSettings(db);
+    const rows = await db.prepare(
+        `SELECT id, file_key, size_bytes FROM papers
+         WHERE storage_provider = 'kv' OR storage_provider IS NULL
+         ORDER BY id LIMIT 5`,
+    ).all<any>().catch(() => ({ results: [] as any[] }));
+
+    let migrated = 0;
+    const failures: Array<{ id: number; error: string }> = [];
+    for (const row of rows.results ?? []) {
+        const storageKey = materialStorageKey('papers');
+        try {
+            const kvBytes = await c.env.PAPERS.get(row.file_key, 'arrayBuffer');
+            if (!kvBytes) throw new Error('KV original missing');
+            const bytes = new Uint8Array(kvBytes);
+            if (row.size_bytes != null && Number(row.size_bytes) !== bytes.length) {
+                throw new Error('KV size does not match record');
+            }
+            const hash = await sha256Hex(bytes);
+            await putObject(config, storageKey, bytes, 'application/pdf');
+            // Verify what B2 actually holds before switching.
+            const back = await getObject(config, storageKey);
+            if (!back.ok) throw new Error(`B2 read-back failed (${back.status})`);
+            const backBytes = new Uint8Array(await back.arrayBuffer());
+            if (backBytes.length !== bytes.length || await sha256Hex(backBytes) !== hash) {
+                throw new Error('B2 copy does not match KV original');
+            }
+            // Switch only after verification, guarded on still-KV
+            // so a concurrent replace/migrate cannot be clobbered.
+            const updated = await db.prepare(
+                `UPDATE papers SET storage_provider = 'b2', storage_key = ?,
+                        content_type = 'application/pdf', size_bytes = ?,
+                        is_cached = 0
+                 WHERE id = ? AND (storage_provider = 'kv' OR storage_provider IS NULL)`,
+            ).bind(storageKey, bytes.length, row.id).run();
+            if (!updated.meta?.changes) {
+                await deleteObject(config, storageKey).catch(() => undefined);
+                continue;
+            }
+            // Record now points at verified B2: KV original goes,
+            // cache copy follows the owner's cache rules.
+            await c.env.PAPERS.delete(row.file_key).catch(() => undefined);
+            await c.env.PAPERS.delete(`paper:${row.id}`).catch(() => undefined);
+            if (shouldCache(settings, 0, true)) {
+                await writeCacheCopy(c.env, 'paper', row.id, bytes, settings)
+                    .catch(() => undefined);
+            }
+            migrated += 1;
+        } catch (e: any) {
+            await deleteObject(config, storageKey).catch(() => undefined);
+            failures.push({ id: row.id, error: e?.message ?? 'Migration failed' });
+        }
+    }
+    const left = await db.prepare(
+        `SELECT COUNT(*) AS n FROM papers
+         WHERE storage_provider = 'kv' OR storage_provider IS NULL`,
+    ).first<any>().catch(() => null);
+    return c.json({ migrated, failures, remaining: Number(left?.n ?? 0) });
 });

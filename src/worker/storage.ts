@@ -154,17 +154,17 @@ export function materialStorageKey(kind: string, ext = 'pdf'): string {
 }
 
 function objectUrl(config: StorageConfig, key: string): string {
-    const path = key.split('/').map((seg) => encodeURIComponent(seg)).join('/');
-    return `${config.endpoint}/${encodeURIComponent(config.bucket)}/${path}`;
+    const path = key ? key.split('/').map((seg) => encodeURIComponent(seg)).join('/') : '';
+    return `${config.endpoint}/${encodeURIComponent(config.bucket)}${path ? `/${path}` : ''}`;
 }
 
 async function signedFetch(
     config: StorageConfig,
     method: string,
     key: string,
-    options: { body?: Uint8Array; contentType?: string; range?: string } = {},
+    options: { body?: Uint8Array; contentType?: string; range?: string; query?: string } = {},
 ): Promise<Response> {
-    const url = objectUrl(config, key);
+    const url = objectUrl(config, key) + (options.query ? `?${options.query}` : '');
     const payloadHash = options.body ? await sha256Hex(options.body) : await sha256Hex('');
     const date = new Date();
     const amzDate = date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
@@ -223,4 +223,41 @@ export async function deleteObject(config: StorageConfig, key: string): Promise<
     if (!res.ok && res.status !== 404) {
         throw new StorageError(`Storage delete failed (${res.status})`, res.status);
     }
+}
+
+export type StorageFolder = { name: string; count: number; bytes: number };
+export type StorageListing = { files: number; bytes: number; folders: StorageFolder[] };
+
+/** Actual bucket listing (S3 ListObjectsV2, paginated), grouped
+ *  by top-level folder/prefix — slides/, notes/, resources/,
+ *  papers/. This is the real file count and size in B2, unlike
+ *  DB size_bytes which only tracks the served PDF. */
+export async function listObjects(config: StorageConfig): Promise<StorageListing> {
+    const byFolder = new Map<string, StorageFolder>();
+    let files = 0; let bytes = 0; let token = '';
+    for (let page = 0; page < 100; page += 1) {
+        const params = new URLSearchParams({ 'list-type': '2', 'max-keys': '1000' });
+        if (token) params.set('continuation-token', token);
+        const res = await signedFetch(config, 'GET', '', { query: params.toString() });
+        if (!res.ok) throw new StorageError(`Storage list failed (${res.status})`, res.status);
+        const xml = await res.text();
+        for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+            const key = m[1].match(/<Key>([^<]*)<\/Key>/)?.[1] ?? '';
+            const size = Number(m[1].match(/<Size>(\d+)<\/Size>/)?.[1] ?? 0);
+            if (!key || key.endsWith('/')) continue;
+            const name = key.includes('/') ? key.split('/')[0] : '(root)';
+            const folder = byFolder.get(name) ?? { name, count: 0, bytes: 0 };
+            folder.count += 1; folder.bytes += size; byFolder.set(name, folder);
+            files += 1; bytes += size;
+        }
+        if (!/<IsTruncated>true<\/IsTruncated>/.test(xml)) break;
+        token = xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/)?.[1] ?? '';
+        if (!token) break;
+    }
+    const order = ['slides', 'notes', 'resources', 'papers'];
+    const folders = [...byFolder.values()].sort((a, b) =>
+        (order.indexOf(a.name) + 99 * (order.indexOf(a.name) < 0 ? 1 : 0))
+        - (order.indexOf(b.name) + 99 * (order.indexOf(b.name) < 0 ? 1 : 0))
+        || a.name.localeCompare(b.name));
+    return { files, bytes, folders };
 }

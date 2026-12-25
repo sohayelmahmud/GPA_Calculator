@@ -27,7 +27,7 @@ type Provider = {
 type Overview = {
   fetchedAt: string;
   storage: {
-    b2: { files: number; bytes: number; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
+    b2: { actual: boolean; files: number; bytes: number; folders: Array<{ name: string; count: number; bytes: number }>; materials: { count: number; bytes: number }; papers: { count: number; bytes: number } };
     kv: { cachedFiles: number; cachedBytes: number; budgetMb: number; legacyPapers: { count: number; bytes: number } };
     db: { bytes: number | null };
   };
@@ -52,15 +52,22 @@ const fmtWhen = (iso: string | null) => iso
   ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
   : 'Never';
 
-function Bar({ label, bytes, limitBytes, detail }: {
+function Bar({ label, bytes, limitBytes, detail, onToggle, expanded, children }: {
   label: string; bytes: number | null; limitBytes: number; detail: string;
+  onToggle?: () => void; expanded?: boolean; children?: React.ReactNode;
 }) {
   const pct = bytes == null ? 0 : Math.min(100, (bytes / limitBytes) * 100);
   const hot = pct >= 85;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-sm font-semibold text-[#172235]">{label}</span>
+        {onToggle ? (
+          <button type="button" onClick={onToggle} aria-expanded={expanded}
+            className="flex items-center gap-1 text-sm font-semibold text-[#172235]">
+            {label}
+            <Icon name="chevron" className={`h-3.5 w-3.5 text-[#667085] transition ${expanded ? 'rotate-90' : ''}`} />
+          </button>
+        ) : <span className="text-sm font-semibold text-[#172235]">{label}</span>}
         <span className={`text-xs font-semibold ${hot ? 'text-red-600' : 'text-[#667085]'}`}>
           {fmtBytes(bytes)} of {fmtBytes(limitBytes)}
         </span>
@@ -71,6 +78,7 @@ function Bar({ label, bytes, limitBytes, detail }: {
           style={{ width: `${Math.max(pct, bytes ? 1.5 : 0)}%` }} />
       </div>
       <p className="mt-1 text-xs text-[#667085]">{detail}</p>
+      {expanded && children}
     </div>
   );
 }
@@ -102,6 +110,30 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Overview['settings'] | null>(null);
+  const [b2Open, setB2Open] = useState(false);
+  const [migrating, setMigrating] = useState('');
+  const migrateOldPapers = async () => {
+    setMigrating('Starting…');
+    try {
+      for (;;) {
+        const res = await fetch('/api/owner/migrate-old-papers', {
+          method: 'POST', credentials: 'include',
+        });
+        if (!res.ok) throw new Error('Migration failed. Try again.');
+        const body = await res.json() as { migrated: number; remaining: number; failures: unknown[] };
+        setMigrating(body.remaining > 0
+          ? `Migrating… ${body.remaining} old papers left`
+          : 'All old papers are in B2 now.');
+        if (body.remaining === 0 || (body.migrated === 0 && body.failures.length > 0)) {
+          if (body.failures.length > 0 && body.remaining > 0) {
+            setMigrating(`${body.remaining} could not be copied — they stay safe in KV. Tap again to retry.`);
+          }
+          break;
+        }
+      }
+      await load();
+    } catch (e: any) { setMigrating(e?.message ?? 'Migration failed.'); }
+  };
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -213,10 +245,40 @@ export default function OwnerSection({ page = null, onOpen, onBack }: {
             <SectionTitle title="Storage" />
             <div className="mt-3 grid gap-3.5">
               <Bar label="Backblaze B2" bytes={data.storage.b2.bytes} limitBytes={10 * 1024 ** 3}
-                detail={`${data.storage.b2.files} files · Notes/slides ${data.storage.b2.materials.count} (${fmtBytes(data.storage.b2.materials.bytes)}) · Papers ${data.storage.b2.papers.count} (${fmtBytes(data.storage.b2.papers.bytes)}) · 10 GB free`} />
+                onToggle={() => setB2Open(!b2Open)} expanded={b2Open}
+                detail={`${data.storage.b2.files} actual files · ${fmtBytes(data.storage.b2.bytes)} used · 10 GB free${data.storage.b2.actual ? '' : ' · counted from records, B2 listing unavailable'} · tap for folders`}>
+                <div className="mt-2 grid gap-1 rounded-xl border border-[#eef0ec] p-2.5">
+                  {data.storage.b2.folders.length === 0 && (
+                    <p className="text-xs text-[#667085]">No folder breakdown available.</p>
+                  )}
+                  {data.storage.b2.folders.map((folder) => (
+                    <div key={folder.name} className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#172235]">{folder.name}/</span>
+                      <span className="text-[#667085]">{folder.count} files · {fmtBytes(folder.bytes)}</span>
+                    </div>
+                  ))}
+                </div>
+              </Bar>
               <Bar label="KV cache" bytes={data.storage.kv.cachedBytes}
                 limitBytes={data.storage.kv.budgetMb * 1024 ** 2}
-                detail={`${data.storage.kv.cachedFiles} cached copies · budget ${data.storage.kv.budgetMb} MB · old papers in KV ${data.storage.kv.legacyPapers.count} (${fmtBytes(data.storage.kv.legacyPapers.bytes)})`} />
+                detail={`${data.storage.kv.cachedFiles} cached copies · ${fmtBytes(data.storage.kv.cachedBytes)} · budget ${data.storage.kv.budgetMb} MB`} />
+              {data.storage.kv.legacyPapers.count > 0 && (
+                <div className="rounded-xl border border-[#eef0ec] p-3">
+                  <p className="text-sm font-semibold text-[#172235]">Old papers in KV</p>
+                  <p className="mt-0.5 text-xs text-[#667085]">
+                    {data.storage.kv.legacyPapers.count} papers · {fmtBytes(data.storage.kv.legacyPapers.bytes)} · not in B2 yet, not counted above
+                  </p>
+                  <button type="button" disabled={busy || migrating.startsWith('Migrating')}
+                    onClick={() => void migrateOldPapers()}
+                    className="mt-2 rounded-full bg-[#16336d] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#102958] disabled:opacity-50">
+                    Migrate old papers to B2
+                  </button>
+                  {migrating && <p className="mt-2 text-xs font-semibold text-[#16336d]">{migrating}</p>}
+                </div>
+              )}
+              {data.storage.kv.legacyPapers.count === 0 && migrating && (
+                <p className="text-xs font-semibold text-[#16336d]">{migrating}</p>
+              )}
               <Bar label="Database" bytes={data.storage.db.bytes} limitBytes={5 * 1024 ** 3}
                 detail="D1 · 5 GB free" />
             </div>
