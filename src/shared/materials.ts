@@ -1,3 +1,5 @@
+import { searchCourses, type SearchableCourse } from './courseSearch.ts';
+
 // Course materials (Notes tab, Jim 25 Dec 2026): Slides / Notes /
 // Resources per course. Notes and Slides are PDFs only; Resources
 // may be a PDF or a link. Viewing is for everyone, guests included;
@@ -119,4 +121,46 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
     errors.file = 'Slides and notes are PDF only.';
   }
   return errors;
+}
+
+/** Row icon: every PDF material (slides, notes, PDF resource)
+ *  shows the PDF icon; only a link resource shows the link icon. */
+export function materialIconName(material: Pick<Material, 'hasFile'>): 'pdf' | 'link' {
+  return material.hasFile ? 'pdf' : 'link';
+}
+
+export interface NotesCourseChoice extends SearchableCourse {
+  mine: boolean;
+}
+
+/** All-courses search pool (Jim, 25 Dec 2026): the student's own
+ *  courses are searchable too — typing "oop" must find their
+ *  CSC241, not "No matching courses". Pool = my courses +
+ *  catalogue + courses that only exist in materials, deduped by
+ *  code (my name wins, catalogue aliases kept), mine marked. */
+export function searchNotesCourses(
+  myCourses: SearchableCourse[],
+  catalogue: SearchableCourse[],
+  materialCourses: SearchableCourse[],
+  query: string,
+): NotesCourseChoice[] {
+  const byCode = new Map<string, NotesCourseChoice>();
+  for (const course of catalogue) {
+    byCode.set(course.code.toUpperCase(), { ...course, code: course.code.toUpperCase(), mine: false });
+  }
+  for (const course of materialCourses) {
+    const code = course.code.toUpperCase();
+    if (!byCode.has(code)) byCode.set(code, { ...course, code, mine: false });
+  }
+  for (const course of myCourses) {
+    const code = course.code.toUpperCase();
+    const existing = byCode.get(code);
+    byCode.set(code, {
+      code,
+      name: course.name,
+      aliases: course.aliases ?? existing?.aliases,
+      mine: true,
+    });
+  }
+  return searchCourses([...byCode.values()], query);
 }

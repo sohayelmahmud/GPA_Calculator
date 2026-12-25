@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
-  MATERIAL_MAX_BYTES, canManageMaterials, materialCounts, materialMeta,
-  searchMaterials, validateMaterialInput, type Material,
+  MATERIAL_MAX_BYTES, canManageMaterials, materialCounts, materialIconName,
+  materialMeta, searchMaterials, searchNotesCourses, validateMaterialInput,
+  type Material,
 } from '../src/shared/materials.ts';
 import {
   destinationForTab, destinationMeta, pairLevelFor, pairToggleMode,
@@ -124,10 +125,64 @@ test('about star link points at the renamed repo', () => {
   assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
 });
 
-test('shell v83 and materials offline cache', () => {
+test('shell v85 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v84/);
+  assert.match(sw, /studenthub-shell-v85/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
+});
+
+test('all-courses search includes my own courses, deduped and marked', () => {
+  const mine = [
+    { code: 'CSC241', name: 'Object Oriented Programming' },
+    { code: 'CSC102', name: 'Discrete Structures' },
+  ];
+  const catalogue = [
+    { code: 'CSC241', name: 'Object Oriented Programming', aliases: ['oop'] },
+    { code: 'BIO310', name: 'Introduction to Bioinformatics', aliases: ['bio'] },
+    { code: 'CSC102', name: 'Discrete Structures', aliases: ['ds'] },
+  ];
+  const materialCourses = [
+    { code: 'CSC241', name: 'Object Oriented Programming' },
+    { code: 'XYZ100', name: 'Extra Course' },
+  ];
+  // Jim's screenshot: "Oop" with All on must find his CSC241.
+  const oop = searchNotesCourses(mine, catalogue, materialCourses, 'Oop');
+  assert.deepEqual(oop.map((c) => c.code), ['CSC241']);
+  assert.equal(oop[0].mine, true);
+  // Other courses still found, not marked mine.
+  const bio = searchNotesCourses(mine, catalogue, materialCourses, 'bio');
+  assert.deepEqual(bio.map((c) => [c.code, c.mine]), [['BIO310', false]]);
+  // Material-only course found; alias of my course works.
+  assert.deepEqual(
+    searchNotesCourses(mine, catalogue, materialCourses, 'extra').map((c) => c.code),
+    ['XYZ100'],
+  );
+  assert.deepEqual(
+    searchNotesCourses(mine, catalogue, materialCourses, 'ds').map((c) => [c.code, c.mine]),
+    [['CSC102', true]],
+  );
+  // No duplicates anywhere in a broad search.
+  const broad = searchNotesCourses(mine, catalogue, materialCourses, 'c');
+  assert.equal(new Set(broad.map((c) => c.code)).size, broad.length);
+  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /searchNotesCourses\(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery\)/);
+  assert.match(page, /Your course/);
+});
+
+test('material row icon: PDF for files, link only for link resources', () => {
+  assert.equal(materialIconName(material({ kind: 'slides', hasFile: true })), 'pdf');
+  assert.equal(materialIconName(material({ kind: 'notes', hasFile: true })), 'pdf');
+  assert.equal(materialIconName(material({ kind: 'resources', hasFile: true })), 'pdf');
+  assert.equal(
+    materialIconName(material({ kind: 'resources', hasFile: false, linkUrl: 'https://example.com' })),
+    'link',
+  );
+  // One MaterialRow renders course, saved and recent rows.
+  const page = readFileSync(new URL('../src/web/components/notes/NotesPage.tsx', import.meta.url), 'utf8');
+  assert.match(page, /materialIconName\(material\)/);
+  assert.doesNotMatch(page, /KIND_ICON/);
+  const shared = readFileSync(new URL('../src/web/components/shared.tsx', import.meta.url), 'utf8');
+  assert.match(shared, /case 'pdf':/);
 });

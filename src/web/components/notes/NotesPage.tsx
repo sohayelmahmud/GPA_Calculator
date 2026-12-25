@@ -2,14 +2,14 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   MATERIAL_KINDS, canManageMaterials, formatMaterialSize, materialCounts,
-  materialMeta, searchMaterials, validateMaterialInput,
+  materialIconName, materialMeta, searchMaterials, searchNotesCourses,
+  validateMaterialInput,
   type Material, type MaterialInputErrors, type MaterialKind,
 } from '@shared/materials';
-import { searchCourses } from '@shared/courseSearch';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
 import { mergeSavedPapers } from '@shared/savedPapers';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
-import { Card, Icon, Skeleton, type IconName } from '../shared';
+import { Card, Icon, Skeleton } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
@@ -26,12 +26,6 @@ import {
 const PaperViewer = lazy(() => import('../papers/PaperViewer'));
 
 export interface NotesCourse { code: string; name: string }
-
-const KIND_ICON: Record<MaterialKind, IconName> = {
-  slides: 'presentation',
-  notes: 'note',
-  resources: 'link',
-};
 
 function kindLabel(kind: MaterialKind): string {
   return MATERIAL_KINDS.find((entry) => entry.kind === kind)?.label ?? kind;
@@ -198,22 +192,13 @@ export default function NotesPage({
     return [...seen.values()].sort((a, b) => a.code.localeCompare(b.code));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, myCourses]);
-  // All-courses search pool: catalogue + material courses missing
-  // from it, my courses excluded (they are already listed above).
-  const searchableCourses = useMemo(() => {
-    const catalogue = CUI_BCS_COURSES.filter(
-      (course) => !myCodes.includes(course.code.toUpperCase()),
-    );
-    const catalogueCodes = new Set(catalogue.map((course) => course.code.toUpperCase()));
-    return [
-      ...catalogue,
-      ...otherCourses.filter((course) => !catalogueCodes.has(course.code.toUpperCase())),
-    ];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [otherCourses, myCourses]);
+  // All-courses search includes my own courses too (Jim, 25 Dec
+  // 2026: typing "oop" showed No matching courses because CSC241
+  // was excluded). No query keeps the old list: other courses
+  // with materials under my courses.
   const courseResults = courseQuery.trim()
-    ? searchCourses(searchableCourses, courseQuery)
-    : otherCourses;
+    ? searchNotesCourses(myCourses, CUI_BCS_COURSES, otherCourses, courseQuery)
+    : otherCourses.map((course) => ({ ...course, mine: false }));
   // Saved shows every bookmark: union list, recents, server rows.
   const savedMaterials = [...list, ...recents, ...savedRows]
     .filter((material, index, all) => bookmarks.includes(material.id)
@@ -328,7 +313,7 @@ export default function NotesPage({
     );
   }
 
-  const courseCard = (course: NotesCourse) => {
+  const courseCard = (course: NotesCourse & { mine?: boolean }) => {
     const courseMaterials = list.filter(
       (material) => material.courseCode.toUpperCase() === course.code.toUpperCase(),
     );
@@ -352,6 +337,7 @@ export default function NotesPage({
               <span className="font-normal text-[#667085]"> · {course.name}</span>
             </span>
             <span className="mt-0.5 block text-xs text-[#667085]">
+              {course.mine ? 'Your course · ' : ''}
               {courseMaterials.length === 0
                 ? 'No materials yet'
                 : `${courseMaterials.length} ${courseMaterials.length === 1 ? 'material' : 'materials'}${parts.length ? ` · ${parts.join(' · ')}` : ''}`}
@@ -508,7 +494,7 @@ function MaterialRow({
         className="flex min-w-0 flex-1 items-center gap-3 px-4 py-[13px] text-left"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[13px] notes-tile bg-[#e3ecfb] text-[#16336d]">
-          <Icon name={material.hasFile ? KIND_ICON[material.kind] : 'link'} className="h-5 w-5" />
+          <Icon name={materialIconName(material)} className="h-[22px] w-[22px]" />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block break-words text-[15px] font-semibold leading-snug text-[#172235]">
