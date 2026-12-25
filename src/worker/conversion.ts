@@ -17,6 +17,7 @@
 // the owner's Retry) resumes it from the retained original.
 import type { Env } from './types';
 import { getObject, materialStorageKey, putObject, storageConfig } from './storage.ts';
+import { loadStorageSettings, shouldCache, writeCacheCopy, writeUsageSnapshot } from './storageSettings.ts';
 
 export type ProviderId = 'cloudconvert' | 'convertapi' | 'ilovepdf';
 export type SlidesFormat = 'pdf' | 'ppt' | 'pptx';
@@ -554,6 +555,7 @@ export async function runConversion(
                 try {
                     const credits = await providerCredits[providerId](env, fetchFn);
                     creditsRemaining = credits.remaining;
+                    await writeUsageSnapshot(env.gpa_db, `conversion:${providerId}`, credits);
                     if (creditsRemaining !== null && creditsRemaining < info.cost) {
                         lastError = `${info.label} has ${creditsRemaining} credits left.`;
                         await logAttempt(env.gpa_db, materialId, providerId,
@@ -586,8 +588,18 @@ export async function runConversion(
                 if (env.PAPERS) {
                     await env.PAPERS.delete(`material:${materialId}`).catch(() => undefined);
                 }
+                // Cache-always: the converted PDF gets its fast
+                // KV copy immediately, like a direct PDF upload.
+                const settings = await loadStorageSettings(env.gpa_db);
+                if (shouldCache(settings, 0, true)) {
+                    await writeCacheCopy(env, 'material', materialId, result.pdf, settings);
+                }
                 await logAttempt(env.gpa_db, materialId, providerId, 'success', null,
                     result.creditsRemaining ?? creditsRemaining);
+                if (result.creditsRemaining !== null) {
+                    await writeUsageSnapshot(env.gpa_db, `conversion:${providerId}`,
+                        { remaining: result.creditsRemaining, total: null, used: null });
+                }
                 return 'ready';
             } catch (e) {
                 lastError = e instanceof Error ? e.message : `${info.label} failed.`;

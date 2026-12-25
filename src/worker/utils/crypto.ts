@@ -130,7 +130,33 @@ export async function sendBrevoOtpEmail(
         }),
     });
 
+    if (res.ok) {
+        // Record the email account snapshot for owner tooling;
+        // fire-and-forget so OTP latency never grows.
+        void snapshotBrevoAccount(env).catch(() => undefined);
+    }
     return res.ok;
+}
+
+/** GET Brevo account (plan + credits) and store a snapshot in
+ *  the shared DB. The API key stays on this worker. */
+export async function snapshotBrevoAccount(env: Env): Promise<void> {
+    if (!env.BREVO_API_KEY) return;
+    const res = await fetch('https://api.brevo.com/v3/account', {
+        headers: { accept: 'application/json', 'api-key': env.BREVO_API_KEY },
+    });
+    if (!res.ok) return;
+    const body = await res.json().catch(() => null) as any;
+    if (!body) return;
+    const plans = Array.isArray(body.plan) ? body.plan : [];
+    const { writeUsageSnapshot } = await import('../storageSettings.ts');
+    await writeUsageSnapshot(env.gpa_db, 'brevo', {
+        plan: plans.map((plan: any) => ({
+            type: plan?.type ?? null,
+            creditsType: plan?.creditsType ?? null,
+            credits: typeof plan?.credits === 'number' ? plan.credits : null,
+        })),
+    });
 }
 
 export async function verifyTurnstile(secret: string | undefined, token: string | undefined, ip?: string): Promise<boolean> {

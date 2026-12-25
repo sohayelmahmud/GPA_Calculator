@@ -3,6 +3,9 @@ import type { AppContext, Env } from '../types';
 import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
+import {
+    loadStorageSettings, shouldCache, writeCacheCopy,
+} from '../storageSettings.ts';
 
 export const paperRoutes = new Hono<AppContext>();
 
@@ -16,9 +19,8 @@ export const paperRoutes = new Hono<AppContext>();
 // upload/delete is owner-only. Saved papers are per account;
 // Recent stays client-side (localStorage), unchanged.
 
-const KV_MAX_BYTES = 25 * 1024 * 1024;
-const KV_TTL_SECONDS = 2592000; // 30 days
-const POPULARITY_THRESHOLD = 3; // distinct signed-in openers
+// Cache mode/threshold/budget/TTL + upload cap are owner
+// settings (storageSettings.ts); originals always go to B2.
 const kvCacheKey = (id: number) => `paper:${id}`;
 
 // Runtime ensure, same pattern as materials: migration 0030
@@ -129,12 +131,13 @@ export async function recordPaperOpen(
         ).bind(now, row.id).run();
 
         if (!env.PAPERS || !row.storage_key) return;
-        if (row.size_bytes !== null && row.size_bytes > KV_MAX_BYTES) return;
+        const settings = await loadStorageSettings(env.gpa_db);
+        if (settings.cacheMode === 'off') return;
         const popular = await env.gpa_db.prepare(
             `SELECT COUNT(DISTINCT user_id) AS n FROM user_paper_opens
              WHERE paper_id = ?`,
         ).bind(row.id).first<{ n: number }>();
-        if ((popular?.n ?? 0) < POPULARITY_THRESHOLD) return;
+        if (!shouldCache(settings, popular?.n ?? 0)) return;
         // Already cached and still present: nothing to do. A set
         // is_cached with a missing KV value (30-day TTL expired)
         // re-promotes — the flag alone is never trusted.
@@ -148,11 +151,7 @@ export async function recordPaperOpen(
             if (!res.ok) return;
             full = new Uint8Array(await res.arrayBuffer());
         }
-        if (full.length > KV_MAX_BYTES) return;
-        await env.PAPERS.put(kvCacheKey(row.id), full, { expirationTtl: KV_TTL_SECONDS });
-        await env.gpa_db.prepare(
-            'UPDATE papers SET is_cached = 1 WHERE id = ?',
-        ).bind(row.id).run();
+        await writeCacheCopy(env, 'paper', row.id, full, settings);
     } catch (e) {
         console.error('paper open bookkeeping failed', e);
     }
@@ -330,6 +329,7 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
     const form = await c.req.formData();
     const files = form.getAll('files').filter((f): f is File => f instanceof File);
     if (files.length === 0) return c.json({ error: 'No files' }, 400);
+    const settings = await loadStorageSettings(c.env.gpa_db);
     const results: { file: string; ok: boolean; message: string }[] = [];
     for (const file of files) {
         const m = file.name.match(uploadPattern);
@@ -337,8 +337,8 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             results.push({ file: file.name, ok: false, message: 'Name must be CODE-TERM-TYPE.pdf' });
             continue;
         }
-        if (file.size > 10 * 1024 * 1024) {
-            results.push({ file: file.name, ok: false, message: 'Over 10 MB limit' });
+        if (file.size > settings.maxUploadMb * 1024 * 1024) {
+            results.push({ file: file.name, ok: false, message: `Over ${settings.maxUploadMb} MB limit` });
             continue;
         }
         const code = m[1].toUpperCase();
@@ -354,10 +354,12 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
             .first<{ id: number; storage_provider: string | null; storage_key: string | null }>()
             .catch(() => null);
         const storageKey = materialStorageKey('papers');
+        let fileBytes: Uint8Array | null = null;
         try {
             // B2 first, then the DB row: a row must never point at
             // an object that was never uploaded.
-            await putObject(config, storageKey, new Uint8Array(await file.arrayBuffer()), 'application/pdf');
+            fileBytes = new Uint8Array(await file.arrayBuffer());
+            await putObject(config, storageKey, fileBytes, 'application/pdf');
         } catch (e) {
             console.error('paper upload to B2 failed', e);
             results.push({ file: file.name, ok: false, message: 'Upload failed. Please try again.' });
@@ -400,6 +402,14 @@ paperRoutes.post('/api/admin/papers/upload', async (c) => {
                     await c.env.PAPERS.delete(key).catch(() => undefined);
                 }
                 await c.env.PAPERS.delete(kvCacheKey(existing.id)).catch(() => undefined);
+            }
+        }
+        if (fileBytes && shouldCache(settings, 0, true)) {
+            const row = await c.env.gpa_db.prepare('SELECT id FROM papers WHERE file_key = ?')
+                .bind(key).first<{ id: number }>().catch(() => null);
+            if (row) {
+                const work = writeCacheCopy(c.env, 'paper', row.id, fileBytes, settings);
+                try { c.executionCtx.waitUntil(work); } catch { void work; }
             }
         }
         results.push({ file: file.name, ok: true, message: key });

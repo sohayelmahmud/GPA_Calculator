@@ -11,7 +11,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import {
-  cleanConversionConfig, detectSlidesFormat, routingProviders,
+  cleanConversionConfig, detectSlidesFormat, routingProviders, saveConversionConfig,
 } from '../src/worker/conversion.ts';
 import {
   materialIsOpenable, materialMeta, validateMaterialInput, type Material,
@@ -334,15 +334,12 @@ test('all fail: failed state, file 409, guest sees it, owner retry recovers', as
     assert.equal(file.status, 409);
     const list = await (await req(env, null, '/api/materials')).json();
     assert.equal(list.materials[0].conversionStatus, 'failed');
-    // Student cannot retry; owner can, and it recovers.
-    const denied = await req(env, student, `/api/materials/${material.id}/retry-conversion`, { method: 'POST' });
-    assert.equal(denied.status, 403);
+    // No retry endpoint in the app: owner tooling marks the row
+    // converting + stale, list-open resume reruns it.
     world.state.ccFail = false;
+    h.raw("UPDATE course_materials SET conversion_status = 'converting', updated_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", material.id);
     const second = makeCtx();
-    const retry = await req(env, owner, `/api/materials/${material.id}/retry-conversion`,
-      { method: 'POST' }, second.ctx);
-    assert.equal(retry.status, 200);
-    assert.equal((await retry.json()).material.conversionStatus, 'converting');
+    await req(env, null, '/api/materials', {}, second.ctx);
     await second.settle();
     row = h.one('SELECT * FROM course_materials WHERE id = ?', material.id);
     assert.equal(row.conversion_status, 'ready');
@@ -366,48 +363,23 @@ test('upload guards: deck for notes, fake deck, extension mismatch, guest', asyn
   } finally { world.restore(); }
 });
 
-test('monitoring + config: owner only, credits/order/low, persist + force routing', async () => {
+test('config in DB: force routing applies; credits snapshotted', async () => {
   const h = makeDb(); const world = fakeWorld();
   try {
-    world.state.ccCredits = 3; // low (<=4)
-    world.state.caConsumed = 240; // 10 left, low
     const env = envFor(h);
     const owner = addUser(h, 'owner', 'owner@x.test');
-    const student = addUser(h, 'student');
-    assert.equal((await req(env, null, '/api/materials/conversion-monitor')).status, 403);
-    assert.equal((await req(env, student, '/api/materials/conversion-monitor')).status, 403);
-    const monitor = await (await req(env, owner, '/api/materials/conversion-monitor')).json();
-    assert.deepEqual(monitor.providers.map((p: any) => p.id),
-      ['cloudconvert', 'convertapi', 'ilovepdf']);
-    assert.equal(monitor.providers[0].remaining, 3);
-    assert.equal(monitor.providers[0].low, true);
-    assert.equal(monitor.providers[1].remaining, 10);
-    assert.equal(monitor.providers[1].used, 240);
-    assert.equal(monitor.providers[2].remaining, 2500);
-    assert.deepEqual(monitor.config,
-      { order: ['cloudconvert', 'convertapi', 'ilovepdf'], disabled: [], force: null });
-
-    const put = (user: any, body: any) => req(env, user, '/api/materials/conversion-config', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
-    assert.equal((await put(student, monitor.config)).status, 403);
-    assert.equal((await put(owner, { order: ['cloudconvert'], disabled: [], force: null })).status, 400);
-    // Force iLovePDF: persisted, and the next conversion uses only it.
-    const forced = await put(owner, {
+    assert.equal(cleanConversionConfig({ order: ['cloudconvert'], disabled: [], force: null }), null);
+    await saveConversionConfig(env.gpa_db, {
       order: ['convertapi', 'cloudconvert', 'ilovepdf'], disabled: ['cloudconvert'], force: 'ilovepdf',
     });
-    assert.equal(forced.status, 200);
-    const again = await (await req(env, owner, '/api/materials/conversion-monitor')).json();
-    assert.deepEqual(again.config,
-      { order: ['convertapi', 'cloudconvert', 'ilovepdf'], disabled: ['cloudconvert'], force: 'ilovepdf' });
-    assert.deepEqual(again.providers.map((p: any) => p.id),
-      ['convertapi', 'cloudconvert', 'ilovepdf']);
     world.calls.length = 0;
     const { ctx, settle } = makeCtx();
     await upload(env, owner, ctx, 'slides', 'deck.pptx', PPTX);
     await settle();
     assert.deepEqual(world.calls, ['ilove-start', 'ilove-upload', 'ilove-process']);
     assert.equal(h.one('SELECT conversion_provider FROM course_materials').conversion_provider, 'ilovepdf');
+    const snap = h.one("SELECT payload FROM usage_snapshots WHERE key = 'conversion:ilovepdf'");
+    assert.ok(snap, 'credit snapshot written for owner tooling');
   } finally { world.restore(); }
 });
 
@@ -417,9 +389,8 @@ test('iLovePDF low credits stops before upload (no credit spent)', async () => {
     world.state.iloveCredits = 5; // office needs 10
     const env = envFor(h);
     const owner = addUser(h, 'owner', 'owner@x.test');
-    await req(env, owner, '/api/materials/conversion-config', {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order: ['cloudconvert', 'convertapi', 'ilovepdf'], disabled: [], force: 'ilovepdf' }),
+    await saveConversionConfig(env.gpa_db, {
+      order: ['cloudconvert', 'convertapi', 'ilovepdf'], disabled: [], force: 'ilovepdf',
     });
     const { ctx, settle } = makeCtx();
     await upload(env, owner, ctx, 'slides', 'deck.pptx', PPTX);
@@ -429,7 +400,7 @@ test('iLovePDF low credits stops before upload (no credit spent)', async () => {
   } finally { world.restore(); }
 });
 
-test('stuck converting resumes on list open; fresh converting retry is 409', async () => {
+test('stuck converting resumes on list open; fresh converting left alone', async () => {
   const h = makeDb(); const world = fakeWorld();
   try {
     const env = envFor(h);
@@ -448,12 +419,12 @@ test('stuck converting resumes on list open; fresh converting retry is 409', asy
     await settle();
     assert.equal(h.one('SELECT conversion_status FROM course_materials').conversion_status, 'ready');
 
-    // Fresh converting: owner retry refused, no double spend.
+    // Fresh converting: list open leaves it alone, no double spend.
     h.raw("UPDATE course_materials SET conversion_status = 'converting', updated_at = ?",
       new Date().toISOString());
-    const id = h.one('SELECT id FROM course_materials').id;
-    const retry = await req(env, owner, `/api/materials/${id}/retry-conversion`, { method: 'POST' });
-    assert.equal(retry.status, 409);
+    world.calls.length = 0;
+    await req(env, null, '/api/materials');
+    assert.deepEqual(world.calls, []);
   } finally { world.restore(); }
 });
 

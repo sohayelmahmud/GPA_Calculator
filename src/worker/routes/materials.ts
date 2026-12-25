@@ -6,10 +6,12 @@ import {
     deleteObject, getObject, materialStorageKey, putObject, storageConfig,
 } from '../storage.ts';
 import {
-    CONVERSION_STUCK_MS, PROVIDERS, SLIDES_CONTENT_TYPES, cleanConversionConfig,
-    detectSlidesFormat, ensureConversionSchema, isPdfBytes, loadConversionConfig,
-    providerCredits, runConversion, saveConversionConfig,
+    CONVERSION_STUCK_MS, SLIDES_CONTENT_TYPES,
+    detectSlidesFormat, ensureConversionSchema, isPdfBytes, runConversion,
 } from '../conversion.ts';
+import {
+    loadStorageSettings, shouldCache, writeCacheCopy,
+} from '../storageSettings.ts';
 
 // Course materials: Slides / Notes / Resources per course.
 // Viewing is public (guests included, "All" filtering is
@@ -27,12 +29,8 @@ export const materialRoutes = new Hono<AppContext>();
 export const MATERIAL_KINDS = ['slides', 'notes', 'resources'] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-// KV values cap at 25 MB; our 10 MB upload cap always fits, the
-// check stays so a future cap raise cannot break promotion.
-const KV_MAX_BYTES = 25 * 1024 * 1024;
-const KV_TTL_SECONDS = 2592000; // 30 days
-const POPULARITY_THRESHOLD = 3; // distinct signed-in openers
+// Upload cap, cache mode/threshold/budget/TTL are owner settings
+// (storageSettings.ts); originals always go to B2.
 const RECENTS_LIMIT = 10;
 const codePattern = /^[A-Z]{2,4}\d{3}[A-Z]?$/;
 
@@ -310,9 +308,11 @@ materialRoutes.post('/api/materials', async (c) => {
     let conversionStatus: string | null = null;
     let contentType: string | null = null;
     let sizeBytes: number | null = null;
+    let pdfBytes: Uint8Array | null = null;
+    const settings = await loadStorageSettings(c.env.gpa_db);
     if (file) {
-        if (file.size > MAX_FILE_BYTES) {
-            return c.json({ error: 'Over 10 MB limit' }, 413);
+        if (file.size > settings.maxUploadMb * 1024 * 1024) {
+            return c.json({ error: `Over ${settings.maxUploadMb} MB limit` }, 413);
         }
         const bytes = new Uint8Array(await file.arrayBuffer());
         // Magic bytes decide, and the extension must agree, so a
@@ -335,6 +335,7 @@ materialRoutes.post('/api/materials', async (c) => {
         sizeBytes = bytes.length;
         if (format === 'pdf') {
             storageKey = materialStorageKey(kind);
+            pdfBytes = bytes;
         } else {
             // Original to B2 first and retained; storage_key
             // stays null until the converted PDF exists, so the
@@ -375,6 +376,10 @@ materialRoutes.post('/api/materials', async (c) => {
             if (config) await deleteObject(config, orphan).catch(() => undefined);
         }
         throw e;
+    }
+    if (pdfBytes && shouldCache(settings, 0, true)) {
+        const work = writeCacheCopy(c.env, 'material', insertedId, pdfBytes, settings);
+        try { c.executionCtx.waitUntil(work); } catch { void work; }
     }
     if (conversionStatus === 'converting') {
         // Answer now; conversion runs after the response, so
@@ -443,7 +448,8 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
     // or deleted, so a bad file leaves the material untouched.
     let fileBytes: Uint8Array | null = null;
     if (file) {
-        if (file.size > MAX_FILE_BYTES) return c.json({ error: 'Over 10 MB limit' }, 413);
+        const settings = await loadStorageSettings(c.env.gpa_db);
+        if (file.size > settings.maxUploadMb * 1024 * 1024) return c.json({ error: `Over ${settings.maxUploadMb} MB limit` }, 413);
         fileBytes = new Uint8Array(await file.arrayBuffer());
         if (!isPdfBytes(fileBytes) || !file.name.toLowerCase().endsWith('.pdf')) {
             return c.json({ error: 'Only PDF files are allowed.' }, 400);
@@ -519,6 +525,13 @@ materialRoutes.patch('/api/materials/:id', async (c) => {
         }
         if (c.env.PAPERS) await c.env.PAPERS.delete(kvKey(id)).catch(() => undefined);
     }
+    if (file && fileBytes) {
+        const settings = await loadStorageSettings(c.env.gpa_db);
+        if (shouldCache(settings, 0, true)) {
+            const work = writeCacheCopy(c.env, 'material', id, fileBytes, settings);
+            try { c.executionCtx.waitUntil(work); } catch { void work; }
+        }
+    }
     const row = await findMaterial(c.env, id);
     return c.json({ material: row ? summary(row) : null });
 });
@@ -559,127 +572,11 @@ materialRoutes.delete('/api/materials/:id', async (c) => {
 });
 
 
-// ─── Conversion retry + owner monitoring ────────────────────────
-// Owner only (ADMIN_EMAILS via isOwner, same as uploads). Guests
-// and students get 403 and the client never renders the section.
-
-// POST /api/materials/:id/retry-conversion — owner only. A fresh
-// 'converting' row is left alone (409); failed/stuck/ready rows
-// re-run from the retained original.
-materialRoutes.post('/api/materials/:id/retry-conversion', async (c) => {
-    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
-    await ensureMaterialsSchema(c.env.gpa_db);
-    const id = Number(c.req.param('id'));
-    if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Not found' }, 404);
-    const existing = await findMaterial(c.env, id);
-    if (!existing) return c.json({ error: 'Not found' }, 404);
-    if (!existing.original_key) {
-        return c.json({ error: 'This material was not a PPT/PPTX upload.' }, 400);
-    }
-    const stuck = Date.now() - Date.parse(existing.updated_at) > CONVERSION_STUCK_MS;
-    if (existing.conversion_status === 'converting' && !stuck) {
-        return c.json({ error: 'Already converting.' }, 409);
-    }
-    await c.env.gpa_db.prepare(
-        `UPDATE course_materials
-         SET conversion_status = 'converting', conversion_error = NULL, updated_at = ?
-         WHERE id = ?`,
-    ).bind(new Date().toISOString(), id).run();
-    const work = runConversion(c.env, id);
-    try { c.executionCtx.waitUntil(work); } catch { void work; }
-    const row = await findMaterial(c.env, id);
-    return c.json({ material: row ? summary(row) : null });
-});
-
-// GET /api/materials/conversion-monitor — owner only. Live
-// remaining credits per provider (server-side calls), last
-// success/failure from the attempts log, converting/stuck/failed
-// counts, the failed list, and the routing config.
-materialRoutes.get('/api/materials/conversion-monitor', async (c) => {
-    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
-    await ensureMaterialsSchema(c.env.gpa_db);
-    const config = await loadConversionConfig(c.env.gpa_db);
-    const stuckBefore = new Date(Date.now() - CONVERSION_STUCK_MS).toISOString();
-    const counts = await c.env.gpa_db.prepare(
-        `SELECT
-            SUM(CASE WHEN conversion_status = 'converting' THEN 1 ELSE 0 END) AS converting,
-            SUM(CASE WHEN conversion_status = 'converting' AND updated_at < ? THEN 1 ELSE 0 END) AS stuck,
-            SUM(CASE WHEN conversion_status = 'failed' THEN 1 ELSE 0 END) AS failed
-         FROM course_materials WHERE original_key IS NOT NULL`,
-    ).bind(stuckBefore).first<any>();
-    const failedRows = await c.env.gpa_db.prepare(
-        `${SELECT_WITH_COURSE}
-         WHERE m.conversion_status = 'failed'
-         ORDER BY m.updated_at DESC LIMIT 20`,
-    ).all<MaterialRow>();
-    const providers = await Promise.all(PROVIDERS.map(async (info) => {
-        const lastSuccess = await c.env.gpa_db.prepare(
-            `SELECT created_at FROM conversion_attempts
-             WHERE provider = ? AND status = 'success'
-             ORDER BY created_at DESC, id DESC LIMIT 1`,
-        ).bind(info.id).first<any>().catch(() => null);
-        const lastFailure = await c.env.gpa_db.prepare(
-            `SELECT created_at, error FROM conversion_attempts
-             WHERE provider = ? AND status IN ('failed', 'skipped')
-             ORDER BY created_at DESC, id DESC LIMIT 1`,
-        ).bind(info.id).first<any>().catch(() => null);
-        let credits: { remaining: number | null; total: number | null; used: number | null }
-            = { remaining: null, total: null, used: null };
-        let creditError: string | null = null;
-        if (info.configured(c.env)) {
-            try {
-                credits = await providerCredits[info.id](
-                    c.env, (url, init) => fetch(url, init));
-            } catch (e) {
-                creditError = e instanceof Error ? e.message : 'Credit check failed.';
-            }
-        }
-        return {
-            id: info.id, label: info.label, note: info.note, cost: info.cost,
-            configured: info.configured(c.env),
-            enabled: !config.disabled.includes(info.id),
-            position: config.order.indexOf(info.id) + 1,
-            remaining: credits.remaining, total: credits.total, used: credits.used,
-            low: credits.remaining !== null && credits.remaining <= info.lowAt,
-            creditError,
-            lastSuccessAt: lastSuccess?.created_at ?? null,
-            lastFailureAt: lastFailure?.created_at ?? null,
-            lastFailureError: lastFailure?.error ?? null,
-        };
-    }));
-    // Show providers in the owner's routing order.
-    providers.sort((a, b) => a.position - b.position);
-    return c.json({
-        config,
-        providers,
-        converting: Number(counts?.converting ?? 0),
-        stuck: Number(counts?.stuck ?? 0),
-        failed: Number(counts?.failed ?? 0),
-        failedMaterials: (failedRows.results ?? []).map(summary),
-    });
-});
-
-// PUT /api/materials/conversion-config — owner only. Reorder /
-// enable-disable / force a provider; applies to the next
-// conversion with no deploy.
-materialRoutes.put('/api/materials/conversion-config', async (c) => {
-    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
-    await ensureMaterialsSchema(c.env.gpa_db);
-    const body = await c.req.json().catch(() => null);
-    const config = cleanConversionConfig(body);
-    if (!config) {
-        return c.json({
-            error: 'Order must list every provider once; disabled/force must name real providers.',
-        }, 400);
-    }
-    return c.json({ config: await saveConversionConfig(c.env.gpa_db, config) });
-});
-
 // ─── File serving + silent popularity cache ──────────────────────
 
 /** Record an open: recents upsert + trim (signed-in only),
- *  last_accessed_at, and KV promotion once >= 3 distinct
- *  students have opened it. `bytes` is the full file when the
+ *  last_accessed_at, and the KV cache copy per the owner's
+ *  cache settings (always / popularity threshold / off). `bytes` is the full file when the
  *  caller already has it; otherwise promotion fetches it from B2
  *  (range requests never hold the whole file). Runs in waitUntil;
  *  failures only lose the cache/recents update, never the read. */
@@ -708,12 +605,13 @@ export async function recordMaterialOpen(
         ).bind(now, row.id).run();
 
         if (!env.PAPERS || !row.storage_key) return;
-        if (row.size_bytes !== null && row.size_bytes > KV_MAX_BYTES) return;
+        const settings = await loadStorageSettings(env.gpa_db);
+        if (settings.cacheMode === 'off') return;
         const popular = await env.gpa_db.prepare(
             `SELECT COUNT(DISTINCT user_id) AS n FROM user_recent_files
              WHERE material_id = ?`,
         ).bind(row.id).first<{ n: number }>();
-        if ((popular?.n ?? 0) < POPULARITY_THRESHOLD) return;
+        if (!shouldCache(settings, popular?.n ?? 0)) return;
         // Already cached and still present: nothing to do. A set
         // is_cached with a missing KV value (30-day TTL expired)
         // re-promotes — the flag alone is never trusted.
@@ -727,11 +625,7 @@ export async function recordMaterialOpen(
             if (!res.ok) return;
             full = new Uint8Array(await res.arrayBuffer());
         }
-        if (full.length > KV_MAX_BYTES) return;
-        await env.PAPERS.put(kvKey(row.id), full, { expirationTtl: KV_TTL_SECONDS });
-        await env.gpa_db.prepare(
-            'UPDATE course_materials SET is_cached = 1 WHERE id = ?',
-        ).bind(row.id).run();
+        await writeCacheCopy(env, 'material', row.id, full, settings);
     } catch (e) {
         console.error('material open bookkeeping failed', e);
     }

@@ -198,8 +198,16 @@ function insertOldKvPaper(h: any, kv: any) {
 
 // ─── New upload goes to B2, not KV; serves + Range ───────────────
 
+
+// Cache default is now 'always'; popularity tests opt into
+// Popular mode explicitly through the settings row.
+function setPopular(h: any) {
+  h.raw(`INSERT INTO storage_settings (id, cache_mode, updated_at)
+         VALUES (1, 'popular', '') ON CONFLICT(id) DO UPDATE SET cache_mode = 'popular'`);
+}
+
 test('new upload lands in B2 only and serves guest + Range', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -266,7 +274,7 @@ test('already-uploaded KV paper still serves, with Range', async () => {
 // ─── Popularity promotion ────────────────────────────────────────
 
 test('promotion at 3 distinct signed-in openers; guest/repeat never count', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -375,7 +383,7 @@ test('B2 upload failure leaves no DB row; guards unchanged', async () => {
 // ─── Replace invalidation ────────────────────────────────────────
 
 test('re-upload replaces B2 object + KV cache, keeps saved/openers', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {

@@ -190,6 +190,14 @@ const upload = (env: any, user: any, fields: Record<string, string>, file?: any)
 
 // ─── SigV4 ───────────────────────────────────────────────────────
 
+
+// Cache default is now 'always'; popularity tests opt into
+// Popular mode explicitly through the settings row.
+function setPopular(h: any) {
+  h.raw(`INSERT INTO storage_settings (id, cache_mode, updated_at)
+         VALUES (1, 'popular', '') ON CONFLICT(id) DO UPDATE SET cache_mode = 'popular'`);
+}
+
 test('SigV4 matches the AWS documentation known-answer example', async () => {
   const signed = await signSigV4({
     method: 'GET',
@@ -369,7 +377,7 @@ test('DB failure after B2 upload cleans up the orphan object', async () => {
 // ─── Recents, trim, KV promotion ─────────────────────────────────
 
 test('recents trim to 10 and KV promotion at 3 distinct openers', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -568,7 +576,7 @@ const saveReq = (env: any, user: any, id: number, body?: any) =>
   });
 
 test('B2 put failure -> 502, no DB row, no KV write; success writes no KV', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -593,7 +601,7 @@ test('B2 put failure -> 502, no DB row, no KV write; success writes no KV', asyn
 });
 
 test('promotion counts distinct signed-in openers only, exactly at the 3rd', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -631,7 +639,7 @@ test('promotion counts distinct signed-in openers only, exactly at the 3rd', asy
 });
 
 test('KV-first serving skips B2; ranges slice from KV and pass through B2', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
@@ -667,7 +675,7 @@ test('KV-first serving skips B2; ranges slice from KV and pass through B2', asyn
 });
 
 test('B2 get failure -> clean 502 JSON, B2 404 -> 404, bad range -> 416', async () => {
-  const h = makeDb(); const kv = makeKv(); const env = envFor(h, kv);
+  const h = makeDb(); setPopular(h); const kv = makeKv(); const env = envFor(h, kv);
   const owner = addUser(h, 'owner');
   const b2 = fakeB2();
   try {
