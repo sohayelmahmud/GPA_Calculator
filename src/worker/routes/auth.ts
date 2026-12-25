@@ -994,6 +994,7 @@ authRoutes.delete('/api/account', async (c) => {
     add('tasks', "DELETE FROM tasks WHERE scope = 'personal' AND created_by = ?", user.id);
     add('task_tags', "DELETE FROM task_tags WHERE scope = 'personal' AND created_by = ?", user.id);
     add('user_saved_papers', 'DELETE FROM user_saved_papers WHERE user_id = ?', user.id);
+    add('user_paper_opens', 'DELETE FROM user_paper_opens WHERE user_id = ?', user.id);
     add('user_saved_materials', 'DELETE FROM user_saved_materials WHERE user_id = ?', user.id);
     add('user_recent_files', 'DELETE FROM user_recent_files WHERE user_id = ?', user.id);
     add('course_materials', 'UPDATE course_materials SET uploader_id = NULL WHERE uploader_id = ?', user.id);

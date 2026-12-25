@@ -10,7 +10,7 @@ export type Env = {
     FORMSPREE_URL?: string;
     TURNSTILE_SECRET_KEY?: string;
     MAINTENANCE_MODE?: string;
-    // Backblaze B2 (course materials): key id + application key
+    // Backblaze B2 (course materials + new past papers): key id + application key
     // are Worker secrets; bucket/endpoint/region are vars. All
     // optional so a Worker without them still serves link-only
     // materials and KV-cached files (uploads answer 503).
