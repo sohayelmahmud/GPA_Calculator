@@ -25,6 +25,8 @@ import {
   deleteCrSlot,
   fetchCrMakeup,
   fetchCrSlots,
+  fetchCrTeachers,
+  type CrTeacher,
   fetchStudentHubExams,
   formatStudentHubTime,
   isAppointed,
@@ -223,6 +225,7 @@ interface SlotDraft {
   end: string;
   room: string;
   teacher: string;
+  teacherId?: number | null;
   type: string;
 }
 
@@ -287,6 +290,7 @@ export function CrTimetablePage(props: PageProps) {
   const [bulk, setBulk] = useState<BulkChangeDraft | null>(null);
   const [bulkResult, setBulkResult] = useState('');
   const [saving, setSaving] = useState(false);
+  const [teacherOptions, setTeacherOptions] = useState<CrTeacher[]>([]);
   const targetKey = target ? crSectionLabel(target) : '';
   // Stale-load guard: switching section quickly must not let the
   // previous section's late response overwrite this section's list.
@@ -341,6 +345,7 @@ export function CrTimetablePage(props: PageProps) {
       end: draft.end,
       room: draft.room.trim(),
       teacher: draft.teacher.trim(),
+      teacherId: draft.teacherId ?? null,
       type: draft.type,
     };
     try {
@@ -569,8 +574,22 @@ export function CrTimetablePage(props: PageProps) {
             )}
             <label className={labelClass}>
               Teacher
-              <input value={draft.teacher} onChange={(event) => setDraft({ ...draft, teacher: event.target.value })} placeholder="Teacher name" className={`${inputClass} mt-1.5`} />
+              <input value={draft.teacher} placeholder="Teacher name" className={`${inputClass} mt-1.5`}
+                onFocus={() => { void fetchCrTeachers(draft.courseCode, draft.teacher).then(setTeacherOptions).catch(() => setTeacherOptions([])); }}
+                onChange={(event) => { const v = event.target.value; setDraft({ ...draft, teacher: v, teacherId: null }); void fetchCrTeachers(draft.courseCode, v).then(setTeacherOptions).catch(() => setTeacherOptions([])); }} />
             </label>
+            {teacherOptions.length > 0 && (
+              <div className="overflow-hidden rounded-xl border border-[#e6e8e3] bg-white">
+                {teacherOptions.slice(0, 6).map((t) => (
+                  <button key={t.id} type="button" style={{ minHeight: 0 }}
+                    className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-[#172235]"
+                    onClick={() => { setDraft({ ...draft, teacher: t.name, teacherId: t.id }); setTeacherOptions([]); }}>
+                    <span>{t.name}{t.designation ? <span className="text-xs text-[#667085]"> · {t.designation}</span> : null}</span>
+                    {t.linked && <span className="text-[11px] font-semibold text-[#16336d]">This course</span>}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-4">
               <button type="button" disabled={saving} onClick={() => void save()} className="text-sm font-bold text-[#16336d]" style={{ minHeight: 0 }}>
                 {saving ? 'Saving…' : 'Save'}

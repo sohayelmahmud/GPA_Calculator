@@ -4,6 +4,7 @@ import { canonSection, ensureCrTables, getCrSections, isAppointed, isOwner } fro
 import { CUI_BCS_COURSES } from '../../shared/cuiCourses.ts';
 import { searchCourses, type SearchableCourse } from '../../shared/courseSearch.ts';
 import { isValidDateString, parseClassExceptionFields, selectBulkSlots } from '../../shared/classExceptions.ts';
+import { ensureTeacherTables, resolveTeacher } from '../utils/teachers.ts';
 
 export const crRoutes = new Hono<AppContext>();
 
@@ -126,6 +127,7 @@ function parseSlotBody(body: any) {
         type,
         room: norm(body?.room)?.slice(0, 60) ?? '',
         teacher: norm(body?.teacher ?? body?.teacher_name)?.slice(0, 120) ?? '',
+        teacherId: Number.isInteger(Number(body?.teacherId)) && Number(body?.teacherId) > 0 ? Number(body.teacherId) : null,
     };
 }
 
@@ -556,6 +558,59 @@ async function loadSectionSlots(c: any, target: Target) {
     );
 }
 
+
+// Teacher picker for CR timetable form: course-linked teachers
+// first (search ranking), then the rest by name.
+crRoutes.get('/api/studenthub/cr/teachers', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureTeacherTables(c.env.gpa_db);
+    const course = (c.req.query('course') ?? '').toUpperCase();
+    const q = (c.req.query('q') ?? '').trim();
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT t.id, t.name, t.designation,
+                EXISTS (SELECT 1 FROM teacher_courses tc
+                        WHERE tc.teacher_id = t.id AND UPPER(tc.course_code) = ?) AS linked
+         FROM teachers t
+         WHERE (? = '' OR LOWER(t.name) LIKE '%' || LOWER(?) || '%')
+         ORDER BY linked DESC, t.name LIMIT 50`,
+    ).bind(course, q, q).all();
+    return c.json({ teachers: (rows.results ?? []).map((r: any) => ({
+        id: r.id, name: r.name, designation: r.designation ?? null, linked: Boolean(r.linked),
+    })) });
+});
+
+// Teacher info: all courses from the link table plus this
+// semester's schedule from timetable slots.
+crRoutes.get('/api/teachers/:id', async (c) => {
+    const user = c.get('user');
+    if (!user) return c.json({ error: 'Unauthorized' }, 401);
+    await ensureTeacherTables(c.env.gpa_db);
+    const id = Number(c.req.param('id'));
+    const teacher = await c.env.gpa_db.prepare(
+        'SELECT id, name, designation, email, office_room, department_id FROM teachers WHERE id = ?',
+    ).bind(id).first<any>();
+    if (!teacher) return c.json({ error: 'Not found' }, 404);
+    const courses = await c.env.gpa_db.prepare(
+        `SELECT tc.course_code AS code, p.name AS name FROM teacher_courses tc
+         LEFT JOIN preset_courses p ON UPPER(p.code) = UPPER(tc.course_code)
+         WHERE tc.teacher_id = ? ORDER BY tc.course_code`,
+    ).bind(id).all().catch(() => ({ results: [] as any[] }));
+    const schedule = await c.env.gpa_db.prepare(
+        `SELECT program, semester, section, course_code, day_of_week, start_time, end_time, room, slot_type
+         FROM routine_slots WHERE teacher_id = ? OR LOWER(teacher_name) = LOWER(?)
+         ORDER BY day_of_week, start_time`,
+    ).bind(id, teacher.name).all().catch(() => ({ results: [] as any[] }));
+    return c.json({
+        teacher: { id: teacher.id, name: teacher.name, designation: teacher.designation ?? null, email: teacher.email ?? null, officeRoom: teacher.office_room ?? null },
+        courses: (courses.results ?? []).map((r: any) => ({ code: r.code, name: r.name ?? r.code })),
+        schedule: (schedule.results ?? []).map((r: any) => ({
+            program: r.program, semester: r.semester, section: r.section, courseCode: r.course_code,
+            day: r.day_of_week, start: r.start_time, end: r.end_time, room: r.room, type: r.slot_type,
+        })),
+    });
+});
+
 crRoutes.get('/api/studenthub/cr/slots', async (c) => {
     const user = c.get('user');
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
@@ -584,6 +639,8 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             .catch(() => null);
         if (!known) return c.json({ error: 'Unknown course code.' }, 400);
     }
+    const resolved = await resolveTeacher(c.env.gpa_db, slot.teacher, slot.courseCode, slot.teacherId);
+    if (!resolved.ok) return c.json({ error: 'Which teacher is this? Pick one.', code: 'teacher_ambiguous', candidates: resolved.candidates }, 409);
     // Idempotent create: a retry after mirror_failed (or a lost
     // response) must not duplicate the class. The client may send
     // a stable `id` (reused on retry); without one, an exact-tuple
@@ -626,8 +683,8 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
         const inserted = await c.env.gpa_db
             .prepare(
                 `INSERT INTO routine_slots
-                 (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type)
-                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                 (id, program, semester, section, course_code, day_of_week, start_time, end_time, room, teacher_name, slot_type, teacher_id)
+                 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
                  WHERE (SELECT COUNT(*) FROM routine_slots
                         WHERE UPPER(program) = ? AND semester = ?
                           AND (${variants.length ? `UPPER(section) IN (${variantMarks}) OR ` : ''}section IS NULL)) < ${MAX_SECTION_SLOTS}
@@ -635,7 +692,7 @@ crRoutes.post('/api/studenthub/cr/slots', async (c) => {
             )
             .bind(
                 id, slot.target.program, slot.target.semester, storedSection(slot.target),
-                slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type,
+                slot.courseCode, slot.day, slot.start, slot.end, slot.room, slot.teacher, slot.type, resolved.teacherId,
                 slot.target.program, slot.target.semester,
                 ...variants.map((v) => v.toUpperCase()),
             )
@@ -713,18 +770,20 @@ crRoutes.put('/api/studenthub/cr/slots/:id', async (c) => {
     if (!slot) return c.json({ error: 'Course, day and valid start/end times are required.' }, 400);
     // Moving a slot needs rights on the destination section too.
     if (!(await authorize(c, slot.target))) return c.json({ error: 'Forbidden' }, 403);
+    const resolved = await resolveTeacher(c.env.gpa_db, slot.teacher, slot.courseCode, slot.teacherId);
+    if (!resolved.ok) return c.json({ error: 'Which teacher is this? Pick one.', code: 'teacher_ambiguous', candidates: resolved.candidates }, 409);
     if (existing.legacy) {
         await c.env.gpa_db
             .prepare(
                 `UPDATE routine_slots SET program = ?, semester = ?, section = ?,
                    course_code = ?, day_of_week = ?, start_time = ?, end_time = ?,
-                   room = ?, teacher_name = ?, slot_type = ?
+                   room = ?, teacher_name = ?, slot_type = ?, teacher_id = ?
                  WHERE id = ?`,
             )
             .bind(
                 slot.target.program, slot.target.semester, storedSection(slot.target),
                 slot.courseCode, slot.day, slot.start, slot.end, slot.room,
-                slot.teacher, slot.type, id,
+                slot.teacher, slot.type, resolved.teacherId, id,
             )
             .run();
     }

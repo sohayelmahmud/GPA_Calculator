@@ -1267,7 +1267,15 @@ export interface CrSlot {
 export interface CrSlotInput {
   program: string; semester: number; section: string | null;
   courseCode: string; day: string; start: string; end: string;
-  room: string; teacher: string; type: string;
+  room: string; teacher: string; teacherId?: number | null; type: string;
+}
+
+export interface CrTeacher { id: number; name: string; designation: string | null; linked: boolean }
+export async function fetchCrTeachers(course: string, q: string): Promise<CrTeacher[]> {
+  const data = await crRequest<{ teachers?: CrTeacher[] }>(
+    `/api/studenthub/cr/teachers?course=${encodeURIComponent(course)}&q=${encodeURIComponent(q)}`, {}, 'Unable to load teachers',
+  );
+  return Array.isArray(data.teachers) ? data.teachers : [];
 }
 
 export async function fetchCrSlots(target: { program: string; semester: number; section: string | null }): Promise<CrSlot[]> {
