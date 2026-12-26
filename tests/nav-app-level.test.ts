@@ -41,5 +41,5 @@ test('navbar design/timing untouched by the route cut', () => {
   assert.match(nav, /const \[sliderIndex, setSliderIndex\] = useState\(selectedIndex < 0 \? 0 : selectedIndex\);/);
   assert.match(nav, /useEffect\(\(\) => \{\n    if \(selectedIndex >= 0\) setSliderIndex\(selectedIndex\);\n  \}, \[selectedIndex\]\);/);
   const sw = read('public/sw.js');
-  assert.match(sw, /studenthub-shell-v106/);
+  assert.match(sw, /studenthub-shell-v107/);
 });

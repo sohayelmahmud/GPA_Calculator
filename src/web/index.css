@@ -77,6 +77,22 @@ html[data-mode="dark"] :where(input, select, textarea)[class*="border"]:not([cla
 .notes-search:focus-within {
   box-shadow: 0 0 0 2px #16336d;
 }
+/* Expandable search: smooth width both ways (Jim, 27 Dec 2026). */
+.expandable-search {
+  transition: width 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.expandable-search-input,
+.expandable-search-close {
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.expandable-search.is-open .notes-search { background-color: #fff; }
+html[data-mode="dark"] .expandable-search { --expandable-search-bg: rgba(26,33,48,.96); }
+.expandable-search.is-open .expandable-search-input,
+.expandable-search.is-open .expandable-search-close {
+  opacity: 1;
+  transition-delay: 90ms;
+}
 html[data-mode="dark"] .notes-search:focus-within {
   box-shadow: 0 0 0 2px #a9c2f5;
 }

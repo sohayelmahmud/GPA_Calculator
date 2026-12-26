@@ -15,7 +15,7 @@ test('papers has the Notes All-courses switch and search', () => {
   assert.match(page, /role="switch"[\s\S]*?aria-label="All courses"/);
   assert.match(page, /notes-all-toggle relative h-7 w-12/);
   assert.match(page, /notes-all-toggle-knob/);
-  assert.match(page, /placeholder="Search code, name or alias \(oop, tnw…\)"/);
+  assert.match(page, /placeholder="Search courses…"/);
   assert.doesNotMatch(page, /Show all/);
   // Toggling clears the query, like Notes.
   assert.match(page, /setShowAll\(\(prev\) => !prev\);\s*setCourseQuery\(''\);/);

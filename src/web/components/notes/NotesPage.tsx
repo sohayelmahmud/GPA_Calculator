@@ -13,6 +13,7 @@ import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { Card, Icon, Skeleton } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
 import PostForm from './PostForm';
+import ExpandableSearch from '../shared/ExpandableSearch';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
@@ -393,15 +394,15 @@ export default function NotesPage({
           <div className="flex shrink-0 items-center gap-1">
             {canBookmark && (
               <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'feed' : 'saved')}
-                className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
-                <Icon name="bookmark" className="h-[21px] w-[21px]" />
+                className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+                <Icon name="bookmark" className="h-[21px] w-[21px]" strokeWidth={2.2} />
                 {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
               </button>
             )}
             {recents.length > 0 && (
               <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'feed' : 'recent')}
-                className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
-                <Icon name="clock" className="h-[21px] w-[21px]" />
+                className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+                <Icon name="clock" className="h-[21px] w-[21px]" strokeWidth={2.2} />
               </button>
             )}
             {canManage && (
@@ -424,14 +425,15 @@ export default function NotesPage({
       {materials === null && <Skeleton rows={4} card />}
 
       {view === 'feed' && materials !== null && (
-        <section className="mb-4">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">NEW IN YOUR COURSES</h2>
-            <button type="button" onClick={() => setView('courses')}
-              className="flex items-center gap-0.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
-              Courses <Icon name="chevron" className="h-3.5 w-3.5" />
-            </button>
-          </div>
+        <section className="mb-4 pb-16">
+          <h2 className="mb-2 text-xs font-semibold tracking-wide text-[#667085]">NEW IN YOUR COURSES</h2>
+          {/* Thumb-reachable Courses pill above the navbar (Jim,
+              27 Dec 2026: top button was too far). */}
+          <button type="button" onClick={() => setView('courses')}
+            className="fixed bottom-24 right-4 z-40 flex items-center gap-1 rounded-full bg-[#16336d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_20px_rgba(22,51,109,0.35)]"
+            style={{ minHeight: 0 }}>
+            Courses <Icon name="chevron" className="h-4 w-4" />
+          </button>
           {feedPosts(list, myCourses.map((course) => course.code)).length === 0 ? (
             <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
               Nothing new in your courses yet.
@@ -500,7 +502,7 @@ export default function NotesPage({
 
       {view === 'courses' && (
         <section className="mb-4">
-          <div className="mb-1.5 flex items-center justify-between gap-3">
+          <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <span className="flex items-center gap-2">
               <button type="button" aria-label="Back to feed" onClick={() => setView('feed')}
                 className="flex h-7 w-7 items-center justify-center text-[#16336d]" style={{ minHeight: 28, minWidth: 28 }}>
@@ -511,6 +513,13 @@ export default function NotesPage({
               </h2>
             </span>
             <span className="flex items-center gap-2">
+              {showAll && (
+                <ExpandableSearch open={courseSearchOpen} value={courseQuery}
+                  onOpenChange={setCourseSearchOpen} onChange={setCourseQuery}
+                  placeholder="Search courses…" label="Search courses"
+                  expandedWidth="min(190px, calc(100vw - 235px))"
+                  className="absolute right-[132px] top-1/2 z-10 -translate-y-1/2" />
+              )}
               <span className="text-xs font-bold text-[#16336d]">All courses</span>
               <button
                 type="button"
@@ -528,28 +537,6 @@ export default function NotesPage({
               </button>
             </span>
           </div>
-          {showAll && (
-            courseSearchOpen ? (
-              <label className="notes-search mb-2 flex items-center gap-2 rounded-full bg-white px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
-                <Icon name="search" className="h-4 w-4 shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
-                <input autoFocus type="search" value={courseQuery}
-                  onChange={(event) => setCourseQuery(event.target.value)}
-                  onBlur={() => { if (!courseQuery.trim()) setCourseSearchOpen(false); }}
-                  placeholder="Search code, name or alias (oop, tnw…)" aria-label="Search courses"
-                  className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none" style={{ minHeight: 40 }} />
-                <button type="button" aria-label="Close search"
-                  onClick={() => { setCourseQuery(''); setCourseSearchOpen(false); }}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
-                  <Icon name="x" className="h-4 w-4" />
-                </button>
-              </label>
-            ) : (
-              <button type="button" aria-label="Search courses" onClick={() => setCourseSearchOpen(true)}
-                className="mb-2 flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
-                <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
-              </button>
-            )
-          )}
           {/* While searching other courses, my courses step aside so
               results sit right under the search box. */}
           {!courseQuery.trim() && (
@@ -657,7 +644,7 @@ function MaterialRow({
           className={`flex h-10 w-10 shrink-0 items-center justify-center bg-transparent ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
           style={{ minHeight: 40, minWidth: 40 }}
         >
-          <Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} />
+          <Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} />
         </button>
       )}
       {canManage && onEdit && onDelete && (
@@ -818,13 +805,13 @@ function CourseMaterials({
           <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
         </button>
         <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#5b6b84]">Notes</p>
-        <span className="ml-auto flex items-center gap-1">
-          {!searchOpen && (
-            <button type="button" aria-label="Search in this course" onClick={() => setSearchOpen(true)}
-              className="flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
-              <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
-            </button>
-          )}
+        <span className="relative ml-auto flex items-center gap-1">
+          <ExpandableSearch open={searchOpen} value={query}
+            onOpenChange={setSearchOpen} onChange={setQuery}
+            placeholder={grouped ? 'Search all courses' : 'Search in this course'}
+            label={grouped ? 'Search all courses' : 'Search in this course'}
+            expandedWidth="min(240px, calc(100vw - 170px))"
+            className={canAdd ? 'absolute right-[118px] top-1/2 z-10 -translate-y-1/2' : ''} />
         {canAdd && (
           <button
             type="button"
@@ -837,21 +824,6 @@ function CourseMaterials({
         )}
         </span>
       </div>
-      {searchOpen && (
-        <label className="notes-search mt-2 flex items-center gap-2 rounded-full bg-white/80 px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
-          <Icon name="search" className="h-[17px] w-[17px] shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
-          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)}
-            onBlur={() => { if (!query.trim()) setSearchOpen(false); }}
-            placeholder={grouped ? 'Search all courses' : 'Search in this course'}
-            aria-label={grouped ? 'Search all courses' : 'Search in this course'}
-            className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none placeholder:text-[#8a97ab]" style={{ minHeight: 40 }} />
-          <button type="button" aria-label="Close search"
-            onClick={() => { setQuery(''); setSearchOpen(false); }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
-            <Icon name="x" className="h-4 w-4" />
-          </button>
-        </label>
-      )}
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
       {subtitle && <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>}
 

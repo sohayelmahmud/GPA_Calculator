@@ -5,6 +5,7 @@ import {
   type StudentHubPaperCourse,
 } from '@/lib/studentHubApi';
 import { Card, Icon, Skeleton } from '../shared';
+import ExpandableSearch from '../shared/ExpandableSearch';
 import { applyBookmarkToggle, fetchSavedPaperRows, fetchSavedPapers, hasSyncedBookmarks, loadBookmarks, loadPageCounts, loadPendingSaved, markBookmarksSynced, setLocalBookmarks, setPendingSaved, setSavedPaper } from './paperStore';
 import { ACCOUNT_CHANGE_EVENT, GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { mergeSavedPapers } from '../../../shared/savedPapers';
@@ -181,7 +182,7 @@ function PaperSquare({ paper, onOpen, showCourse, bookmarked, onBookmark, pages 
       <span className={`absolute left-1 top-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${TYPE_BADGE[type] ?? 'bg-gray-100 text-gray-700'}`}>{type}</span>
       {onBookmark && <button type="button" aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark paper'} onClick={() => onBookmark(paper)}
         className={`absolute right-0 top-0 flex h-10 w-10 items-center justify-center bg-transparent text-sm drop-shadow ${bookmarked ? 'text-amber-500' : 'text-[#344054]'}`}
-        style={{ minHeight: 40, minWidth: 40 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} /></button>}
+        style={{ minHeight: 40, minWidth: 40 }}><Icon name="bookmark" className={`h-5 w-5 ${bookmarked ? 'fill-current' : ''}`} strokeWidth={2.2} /></button>}
     </div>
   );
 }
@@ -491,15 +492,15 @@ export default function PapersPage({
         <div className="flex shrink-0 items-center gap-2">
           {canBookmark && (
             <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
-              className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
-              <Icon name="bookmark" className="h-[20px] w-[20px]" />
+              className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+              <Icon name="bookmark" className="h-[21px] w-[21px]" strokeWidth={2.2} />
               {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
           )}
           {recent.length > 0 && (
             <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
-              className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
-              <Icon name="clock" className="h-[20px] w-[20px]" />
+              className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#344054]'}`} style={{ minHeight: 0 }}>
+              <Icon name="clock" className="h-[21px] w-[21px]" strokeWidth={2.2} />
             </button>
           )}
           {isAdmin && (
@@ -537,11 +538,18 @@ export default function PapersPage({
 
       {view === 'courses' && (
         <section className="mb-4">
-          <div className="mb-1.5 flex items-center justify-between gap-3">
+          <div className="relative mb-1.5 flex items-center justify-between gap-3">
             <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
               YOUR COURSES · {myWithPapers.length}
             </h2>
             <span className="flex items-center gap-2">
+              {showAll && (
+                <ExpandableSearch open={courseSearchOpen} value={courseQuery}
+                  onOpenChange={setCourseSearchOpen} onChange={setCourseQuery}
+                  placeholder="Search courses…" label="Search courses"
+                  expandedWidth="min(190px, calc(100vw - 235px))"
+                  className="absolute right-[132px] top-1/2 z-10 -translate-y-1/2" />
+              )}
               <span className="text-xs font-bold text-[#16336d]">All courses</span>
               <button
                 type="button"
@@ -559,28 +567,6 @@ export default function PapersPage({
               </button>
             </span>
           </div>
-          {showAll && (
-            courseSearchOpen ? (
-              <label className="notes-search mb-2 flex items-center gap-2 rounded-full bg-white px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
-                <Icon name="search" className="h-4 w-4 shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
-                <input autoFocus type="search" value={courseQuery}
-                  onChange={(event) => setCourseQuery(event.target.value)}
-                  onBlur={() => { if (!courseQuery.trim()) setCourseSearchOpen(false); }}
-                  placeholder="Search code, name or alias (oop, tnw…)" aria-label="Search courses"
-                  className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none" style={{ minHeight: 40 }} />
-                <button type="button" aria-label="Close search"
-                  onClick={() => { setCourseQuery(''); setCourseSearchOpen(false); }}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
-                  <Icon name="x" className="h-4 w-4" />
-                </button>
-              </label>
-            ) : (
-              <button type="button" aria-label="Search courses" onClick={() => setCourseSearchOpen(true)}
-                className="mb-2 flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
-                <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
-              </button>
-            )
-          )}
           {/* While searching, my courses step aside so results sit
               right under the search box (same as Notes). */}
           {!courseQuery.trim() && myWithPapers.length > 0 && (
