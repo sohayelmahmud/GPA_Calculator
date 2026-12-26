@@ -4,7 +4,7 @@ import { APP_VERSION, GITHUB_REPO_URL, WHATS_NEW } from '../src/shared/appInfo.t
 
 test('about info: version, repo, whats new releases', () => {
   assert.match(APP_VERSION, /^\d+\.\d+\.\d+$/);
-  assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/GPA_Calculator');
+  assert.equal(GITHUB_REPO_URL, 'https://github.com/sohayelmahmud/StudentHub_CUISB');
   assert.ok(WHATS_NEW.length >= 3);
   assert.equal(WHATS_NEW[0].version, APP_VERSION);
   assert.equal(APP_VERSION, '1.1.0');

@@ -851,6 +851,34 @@ const TOOLS: Tool[] = [
             return { ...papers, savedPaperIds: saved.saved ?? [] };
         },
     },
+    {
+        name: 'list_materials', scope: 'notes:read',
+        description: 'Course materials (Slides, Notes, Resources) for all courses, optionally filtered by courseCode and/or kind. Metadata only, including details; open files in the app. Read-only: materials cannot be uploaded, edited or deleted through MCP.',
+        inputSchema: obj({
+            courseCode: str('Course code, e.g. CSC241 (optional)'),
+            kind: { type: 'string', enum: ['slides', 'notes', 'resources'], description: 'Material kind (optional)' },
+        }),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'GET', '/api/materials');
+            const code = typeof args?.courseCode === 'string' ? args.courseCode.trim().toUpperCase() : '';
+            const kind = typeof args?.kind === 'string' ? args.kind : '';
+            return {
+                materials: (data.materials ?? []).filter((m: any) =>
+                    (!code || m.courseCode === code) && (!kind || m.kind === kind)),
+            };
+        },
+    },
+    {
+        name: 'get_material', scope: 'notes:read',
+        description: 'One course material by id: course, kind, title, label, details, link and size. Metadata only, no file bytes.',
+        inputSchema: obj({ id: num('Material id') }, ['id']),
+        run: async (ctx, args) => {
+            const data = await must(ctx, 'GET', '/api/materials');
+            const material = (data.materials ?? []).find((m: any) => m.id === Number(args.id));
+            if (!material) throw new ToolError('Material not found', 404);
+            return { material };
+        },
+    },
     // ─── CR tools (scope + appointment both required) ───
     {
         name: 'cr_list_deadlines', scope: 'cr:deadlines:write',

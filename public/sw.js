@@ -1,5 +1,6 @@
-const CACHE_NAME = 'studenthub-shell-v82';
+const CACHE_NAME = 'studenthub-shell-v104';
 const PAPERS_CACHE = 'studenthub-papers-v1';
+const MATERIALS_CACHE = 'studenthub-materials-v1';
 // Opened papers stay available offline, but the cache is bounded:
 // at most this many papers, oldest evicted first. The whole cache
 // is kept across guest -> login (public catalogue PDFs) and deleted
@@ -29,7 +30,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key.startsWith('studenthub-') && key !== CACHE_NAME && key !== PAPERS_CACHE).map((key) => caches.delete(key))),
+      Promise.all(keys.filter((key) => key.startsWith('studenthub-') && key !== CACHE_NAME && key !== PAPERS_CACHE && key !== MATERIALS_CACHE).map((key) => caches.delete(key))),
     ),
   );
   self.clients.claim();
@@ -53,9 +54,11 @@ self.addEventListener('fetch', (event) => {
   // Opened papers stay available offline (exam hall, no net).
   // Thumbnail fetches are no-store: scrolling past a paper must not
   // permanently cache its full PDF.
-  if (/^\/api\/studenthub\/papers\/\d+\/file$/.test(url.pathname) && request.cache !== 'no-store') {
+  const isPaperFile = /^\/api\/studenthub\/papers\/\d+\/file$/.test(url.pathname);
+  const isMaterialFile = /^\/api\/materials\/\d+\/file$/.test(url.pathname);
+  if ((isPaperFile || isMaterialFile) && request.cache !== 'no-store') {
     event.respondWith(
-      caches.open(PAPERS_CACHE).then(async (cache) => {
+      caches.open(isMaterialFile ? MATERIALS_CACHE : PAPERS_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const response = await fetch(request);

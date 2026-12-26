@@ -12,6 +12,10 @@ export default function PaperViewer({
   userId,
   onNavigate,
   onBack,
+  fileUrl: fileUrlOverride,
+  title: titleOverride,
+  downloadName,
+  backLabel = 'Back to past papers',
 }: {
   paper: StudentHubPaper;
   set: StudentHubPaper[];
@@ -19,14 +23,20 @@ export default function PaperViewer({
   userId?: string | null;
   onNavigate: (p: StudentHubPaper) => void;
   onBack: () => void;
+  // Notes materials reuse this viewer with their own file route
+  // and title; Papers passes none of these and is unchanged.
+  fileUrl?: string;
+  title?: string;
+  downloadName?: string;
+  backLabel?: string;
 }) {
   const index = set.findIndex((p) => p.id === paper.id);
   const [bookmarked, setBookmarked] = useState(() => loadBookmarks(userId ?? null).includes(paper.id));
   useEffect(() => { setBookmarked(loadBookmarks(userId ?? null).includes(paper.id)); }, [paper.id, userId]);
   const [toast, setToast] = useState('');
   const showToast = (msg: string) => { setToast(msg); window.setTimeout(() => setToast(''), 1800); };
-  const fileUrl = `/api/studenthub/papers/${paper.id}/file`;
-  const title = [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
+  const fileUrl = fileUrlOverride ?? `/api/studenthub/papers/${paper.id}/file`;
+  const title = titleOverride ?? [paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join(' ');
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -63,7 +73,7 @@ export default function PaperViewer({
         loadingTask = task;
         const doc = await task.promise;
         if (cancelled) return;
-        rememberPageCount(paper.id, doc.numPages, userId ?? null);
+        if (!fileUrlOverride) rememberPageCount(paper.id, doc.numPages, userId ?? null);
         const container = containerRef.current;
         if (!container) return;
         container.innerHTML = '';
@@ -168,7 +178,7 @@ export default function PaperViewer({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to past papers"
+          aria-label={backLabel}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="back" className="h-5 w-5" />
@@ -198,8 +208,8 @@ export default function PaperViewer({
         </button>
         <a
           href={fileUrl}
-          download={`${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
-          aria-label="Download paper"
+          download={downloadName ?? `${[paper.courseCode, paper.term, paper.type, paper.title].filter(Boolean).join('-')}.pdf`}
+          aria-label={downloadName ? "Download PDF" : "Download paper"}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[#e4e6e1] bg-white text-[#344054] shadow-sm transition hover:bg-[#f7f8f5]"
         >
           <Icon name="download" className="h-5 w-5" />

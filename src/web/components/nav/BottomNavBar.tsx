@@ -75,7 +75,9 @@ export default function BottomNavBar({
     if (pairMode === 'pop') {
       // From inside a plan, Tasks is two entries down
       // (plan -> All plans -> Tasks).
-      navigate(typeof routeState.planDetail === 'string' ? -2 : -1);
+      const notesCourseOpen = current === 'notes'
+        && new URLSearchParams(location.search).has('course');
+      navigate(typeof routeState.planDetail === 'string' || notesCourseOpen ? -2 : -1);
       return;
     }
     onTabSelect(action.tab as StudentHubTab, pairMode === 'normal' ? undefined : pairMode);

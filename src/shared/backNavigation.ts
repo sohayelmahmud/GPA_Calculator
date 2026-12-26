@@ -60,7 +60,7 @@ export function historyStateWith(
 // the back stack shape below it.
 const TAB_SEARCH: Record<string, string> = {
   Timetable: 'calendar', Tasks: 'tasks', Plans: 'plans', Papers: 'papers',
-  Gpa: 'gpa', Target: 'target', Attendance: 'attendance', You: 'you',
+  Gpa: 'gpa', Target: 'target', Attendance: 'attendance', You: 'you', Notes: 'notes',
 };
 const SEARCH_TAB: Record<string, string> = Object.fromEntries(
   Object.entries(TAB_SEARCH).map(([tab, name]) => [name, tab]),

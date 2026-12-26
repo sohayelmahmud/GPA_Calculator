@@ -19,6 +19,9 @@ const PUBLIC_API_PREFIXES = [
     '/api/studenthub/availability',
     '/api/studenthub/exams',
     '/api/studenthub/papers',
+    // Materials list/file are public (guests view); writes check
+    // owner inside the handler, recents answer 401 for guests.
+    '/api/materials',
 ];
 
 type SessionUser = UserRow & { hasPassword: boolean };
@@ -102,6 +105,9 @@ async function mcpRouteAllowed(c: Context<AppContext>, scopes: McpScope[]): Prom
             : (method === 'PUT' || method === 'DELETE') && path.split('/').length === 4 && has('gpa:write');
     }
     if (method === 'GET' && (path === '/api/studenthub/papers' || path === '/api/studenthub/papers/saved')) return has('papers:read');
+    // Notes materials are read-only over MCP: list/metadata only,
+    // no write scope exists and file bytes never leave via a token.
+    if (method === 'GET' && path === '/api/materials') return has('notes:read');
     if (path === '/api/studenthub/cr/slots' || path.startsWith('/api/studenthub/cr/slots/')) return has('cr:timetable:write');
     if (path === '/api/studenthub/cr/exams') return has('cr:exams:write');
     if (path === '/api/studenthub/cr/makeup' || path.startsWith('/api/studenthub/cr/makeup/')) return has('cr:makeup:write');

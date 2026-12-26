@@ -6,6 +6,12 @@ import { ensureProgramSchedule } from '../utils/programSchedule.ts';
 import { CUI_BCS_COURSES, repairCatalogueCourse } from '../../shared/cuiCourses.ts';
 import { canonSection } from '../../shared/crSections.ts';
 import { ensureCrTables } from '../cr.ts';
+import {
+    parseProgramSectionsCache,
+    sectionCacheKey,
+    SECTION_CACHE_TTL_SECONDS,
+    type ProgramSectionsCache,
+} from '../../shared/sectionCache.ts';
 
 export const routineRoutes = new Hono<AppContext>();
 
@@ -550,6 +556,47 @@ function makeCourse(option: RoutineOption) {
     };
 }
 
+// Section choices per program, cached in KV: the profile picker
+// felt slow because every program/semester tap re-ran the UNION
+// queries below. Cache miss falls back to D1 and refills the cache;
+// the key is deleted whenever sections change, TTL is only a
+// safety net, and a term change invalidates by payload check.
+async function getProgramSections(
+    c: Context<AppContext>,
+    term: string,
+    program: string,
+): Promise<ProgramSectionsCache> {
+    const kv = c.env.PAPERS;
+    if (kv) {
+        try {
+            const cached = parseProgramSectionsCache(
+                await kv.get(sectionCacheKey(program), 'json'),
+                term,
+            );
+            if (cached) return cached;
+        } catch {
+            // Cache unreadable; D1 below is the truth.
+        }
+    }
+    const semesters = await getAvailableSemesters(c.env.gpa_db, term, program);
+    const sections: ProgramSectionsCache['sections'] = {};
+    for (const semester of semesters) {
+        sections[String(semester)] = await getSectionChoices(c.env.gpa_db, term, program, semester);
+    }
+    const fresh: ProgramSectionsCache = { term, semesters, sections };
+    if (kv) {
+        const put = kv.put(sectionCacheKey(program), JSON.stringify(fresh), {
+            expirationTtl: SECTION_CACHE_TTL_SECONDS,
+        }).catch(() => undefined);
+        try {
+            c.executionCtx.waitUntil(put);
+        } catch {
+            void put;
+        }
+    }
+    return fresh;
+}
+
 routineRoutes.get('/api/studenthub/availability', async (c) => {
     await ensureProgramSchedule(c.env.gpa_db);
     const rawProgram = c.req.query('program');
@@ -567,11 +614,12 @@ routineRoutes.get('/api/studenthub/availability', async (c) => {
 
     const term = await resolveEffectiveTerm(c.env.gpa_db);
     const availablePrograms = await getAvailablePrograms(c.env.gpa_db, term);
-    const semesters = requestedProgram
-        ? await getAvailableSemesters(c.env.gpa_db, term, requestedProgram)
-        : [];
-    const sectionChoices = requestedProgram && Number.isInteger(requestedSemester) && requestedSemester > 0
-        ? await getSectionChoices(c.env.gpa_db, term, requestedProgram, requestedSemester)
+    const programSections = requestedProgram
+        ? await getProgramSections(c, term, requestedProgram)
+        : null;
+    const semesters = programSections?.semesters ?? [];
+    const sectionChoices = programSections && Number.isInteger(requestedSemester) && requestedSemester > 0
+        ? programSections.sections[String(requestedSemester)] ?? []
         : [];
 
     // Public catalogue data, identical for every student (unlike

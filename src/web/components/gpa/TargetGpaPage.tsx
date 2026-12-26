@@ -208,7 +208,7 @@ export default function TargetGpaPage({ data, userId }: { data: AppData; userId:
   }
 
   return (
-    <div className="space-y-3">
+    <div className="target-page space-y-3">
       {!userId && <p className="rounded-xl bg-[#eef2fa] px-3 py-2 text-xs font-semibold text-[#16336d]">Guest targets stay on this device. Sign in to sync targets.</p>}
       {projection && projection.projectedSgpa !== null && (
         <div aria-hidden={!heroOut}

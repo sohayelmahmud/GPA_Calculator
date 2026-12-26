@@ -14,6 +14,7 @@ import TeacherInfoPage from './TeacherInfoPage';
 import { CrDeadlinesPage, CrExamsPage, CrMakeupPage, CrTimetablePage, type CrProfileTarget } from './CrEditPages';
 import { crSectionLabel, type CrApplication, type CrSection } from '@/lib/studentHubApi';
 import VisibleCoursesPage from './VisibleCoursesPage';
+import OwnerSection, { type OwnerPage } from './OwnerSection';
 import OverlayPicker from '../shared/OverlayPicker';
 import ErrorBoundary from '../shared/ErrorBoundary';
 import { CharCounter } from '../shared/FieldError';
@@ -164,6 +165,17 @@ export default function YouTab({
       state: { ...routeState, activeTab: 'You', studentHubCrPage: page },
     });
   };
+  // Owner pages are history subpages like CR pages: back to profile.
+  const requestedOwnerPage = routeState.studentHubOwnerPage;
+  const ownerPage: OwnerPage | null =
+    requestedOwnerPage === 'storage' || requestedOwnerPage === 'converters'
+    || requestedOwnerPage === 'cache' || requestedOwnerPage === 'email'
+      ? requestedOwnerPage : null;
+  const openOwnerPage = (page: OwnerPage) => {
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      state: { ...routeState, activeTab: 'You', studentHubOwnerPage: page },
+    });
+  };
   const closeCrPage = () => {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
     if (idx > 0) navigate(-1);
@@ -312,6 +324,10 @@ export default function YouTab({
       />
       </ErrorBoundary>
     );
+  }
+
+  if (ownerPage && user && isOwner) {
+    return <OwnerSection page={ownerPage} onBack={closeCrPage} />;
   }
 
   const canManageCr = Boolean(user) && (isOwner || crSections.length > 0);
@@ -611,7 +627,7 @@ export default function YouTab({
               key={row.page}
               type="button"
               onClick={() => openCrPage(row.page)}
-              className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#f7f8f5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+              className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#f7f8f5] focus-visible:ring-2 focus-visible:ring-[#16336d]"
             >
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] ${row.tone}`}>
                 <Icon name={row.icon} className="h-[18px] w-[18px]" />
@@ -665,7 +681,7 @@ export default function YouTab({
         <button
           type="button"
           onClick={() => openSubpage('teachers')}
-          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:ring-2 focus-visible:ring-[#16336d]"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="users" />
@@ -681,7 +697,7 @@ export default function YouTab({
         <button
           type="button"
           onClick={() => openSubpage('courses')}
-          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#16336d]"
+          className="rounded-xl border border-[#e7e8e3] bg-white p-3 text-left shadow-[0_2px_10px_rgba(27,39,58,0.03)] transition hover:border-[#dce4f2] hover:shadow-[0_4px_14px_rgba(27,39,58,0.06)] focus-visible:ring-2 focus-visible:ring-[#16336d]"
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#eef2fa] text-[#16336d]">
             <Icon name="book" />
@@ -698,6 +714,8 @@ export default function YouTab({
           </span>
         </button>
       </div>
+
+      {user && isOwner && <OwnerSection onOpen={openOwnerPage} />}
 
       {shouldShowPhoneInstallCard && (
         <div className="mt-2.5 rounded-xl border border-[#dce4f2] bg-white px-3 py-2 shadow-[0_2px_10px_rgba(27,39,58,0.03)]">

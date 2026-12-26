@@ -40,9 +40,45 @@ input[type="radio"] {
   min-width: 20px;
 }
 
-:where(button, a[href], input, select, textarea, [tabindex]):focus-visible {
-  outline: 2px solid #16336d;
-  outline-offset: 2px;
+/* Focus indication (Jim, 26 Dec 2026): no square blue outline around
+   rounded search boxes/forms. A box-shadow ring follows the element's
+   own border-radius and never pushes layout. Fields keep their navy
+   border on focus; the search pill rings as one rounded piece. */
+:where(button, a[href], [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] :where(button, a[href], [tabindex]):focus-visible {
+  box-shadow: 0 0 0 2px #a9c2f5;
+}
+:where(input, select, textarea):focus {
+  outline: none;
+  border-color: #16336d;
+}
+html[data-mode="dark"] input:not(.field-invalid):not([class*="focus:border-red"]):focus,
+html[data-mode="dark"] select:focus,
+html[data-mode="dark"] textarea:not(.field-invalid):focus {
+  border-color: #a9c2f5;
+}
+:where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] :where(input[type="checkbox"], input[type="radio"]):focus-visible {
+  box-shadow: 0 0 0 2px #a9c2f5;
+}
+/* Bordered fields: 1px ring following the radius (glass border-colour
+   overrides would otherwise hide the navy focus border). */
+:where(input, select, textarea)[class*="border"]:not([class*="border-0"]):focus {
+  box-shadow: 0 0 0 1px #16336d;
+}
+html[data-mode="dark"] :where(input, select, textarea)[class*="border"]:not([class*="border-0"]):not(.field-invalid):focus {
+  box-shadow: 0 0 0 1px #a9c2f5;
+}
+.notes-search:focus-within {
+  box-shadow: 0 0 0 2px #16336d;
+}
+html[data-mode="dark"] .notes-search:focus-within {
+  box-shadow: 0 0 0 2px #a9c2f5;
 }
 
 :where(button, a[href], input, select, textarea) {
@@ -640,3 +676,53 @@ html[data-mode="dark"] [class*="border-[#cbd5e1]"], html[data-mode="dark"] [clas
 html[data-theme="glass"] .app-bottom-nav .nav-slider { background: rgba(255, 255, 255, 0.55); }
 html[data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.16); }
 html[data-theme="glass"][data-mode="dark"] .app-bottom-nav .nav-slider { background: rgba(147, 178, 255, 0.22); }
+
+/* Desktop layout (Jim, 25 Dec 2026): GPA / Target / Attendance /
+   Notes were squeezed into the 448px phone shell while their
+   md/lg grids still triggered, so cards crushed side by side.
+   Large screens only — phone design is untouched. The shell
+   widens and stays centred; reading pages keep a sane measure;
+   card lists go side by side instead of stretching full width.
+   The navbar pill keeps its own centred 448px cap. */
+@media (min-width: 1024px) {
+  .studenthub-shell.desktop-wide { max-width: 1120px; }
+  .target-page, .target-page-head, .notes-course-page, .notes-list-view {
+    max-width: 760px;
+    margin-inline: auto;
+  }
+  .attendance-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .attendance-grid > * { margin-top: 0 !important; }
+  .notes-course-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .notes-course-grid > * { margin-top: 0 !important; }
+  /* Target tradeoff table: readable measure, never stretched. */
+  .target-page table { max-width: 640px; margin-inline: auto; }
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .notes-course-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Notes segmented/search/tiles in dark (25 Dec 2026): the pale
+   mock colours have no generic dark override, so they showed as
+   a light bar on dark surfaces. Light mode untouched. */
+html[data-mode="dark"] .notes-seg { background-color: rgba(255,255,255,.08) !important; }
+html[data-mode="dark"] .notes-sort-btn { background-color: rgba(255,255,255,.08) !important; color: #a9c2f5 !important; }
+html[data-mode="dark"] .notes-seg .notes-seg-on { color: #e6ebf2 !important; }
+html[data-mode="dark"] .notes-seg .notes-seg-thumb { background-color: #232d40 !important; }
+html[data-mode="dark"] .notes-search { background-color: rgba(26,33,48,.85) !important; }
+html[data-mode="dark"] .notes-tile { background-color: rgba(147,178,255,.16) !important; color: #a9c2f5 !important; }
+html[data-mode="dark"] .notes-all-toggle { background-color: rgba(255,255,255,.18) !important; }
+html[data-mode="dark"] .notes-all-toggle[aria-checked="true"] { background-color: #2f5fd0 !important; }
+html[data-theme="glass"] button.notes-all-toggle span.notes-all-toggle-knob, html[data-mode="dark"] button.notes-all-toggle span.notes-all-toggle-knob, html[data-theme="glass"][data-mode="dark"] button.notes-all-toggle span.notes-all-toggle-knob {
+  background-color: #ffffff !important; backdrop-filter: none !important;
+}
+html[data-mode="dark"] [class*="border-[#eef2f8]"] { border-color: #2a3345 !important; }

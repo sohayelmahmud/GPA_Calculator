@@ -73,6 +73,7 @@ export function clearGlobalAccountCaches(clearPapers = true): void {
   if (clearPapers) {
     try {
       if (typeof caches !== 'undefined') void caches.delete('studenthub-papers-v1').catch(() => false);
+      void caches.delete('studenthub-materials-v1').catch(() => false);
     } catch { /* ignore */ }
   }
 }

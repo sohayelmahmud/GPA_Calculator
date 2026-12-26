@@ -11,7 +11,7 @@ export default function GpaPageLayout({ children, title = 'GPA & Marks Calculato
   return (
     <>
       {topLevel ? (
-        <header>
+        <header className={title === 'Target GPA' ? 'target-page-head' : undefined}>
           <h1 className="truncate text-2xl font-bold text-[#172235]">{title}</h1>
         </header>
       ) : (
