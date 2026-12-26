@@ -193,6 +193,7 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
   };
 
   const handleTabPointerDown = (e: React.PointerEvent<HTMLButtonElement>, group: { slug: string; name: string }, isPersonal: boolean) => {
+    if (e.button !== 0) return; // right-click opens menu via contextmenu, no hold timer
     tabSuppressClick.current = false;
 
     if (reorderTabsMode) {
@@ -603,7 +604,19 @@ export default function TasksPage({ tasks, tags, courses, canUse, loading = fals
                 ref={(el) => { if (el) tabBtnRefs.current.set(group.slug, el); else tabBtnRefs.current.delete(group.slug); }}
                 type="button"
                 data-active={view === group.slug || undefined}
-                onContextMenu={(e) => e.preventDefault()}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (reorderTabsMode) return;
+                    if (group.slug === 'personal' && displayTabs.length <= 2) return; // menu would be empty
+                    tabSuppressClick.current = true;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    setTabMenu({
+                      slug: group.slug,
+                      name: group.name,
+                      x: Math.min(Math.max(rect.left, 12), window.innerWidth - 196),
+                      y: rect.bottom + 6,
+                    });
+                  }}
                 onPointerDown={(e) => handleTabPointerDown(e, group, isPersonal)}
                 onPointerMove={(e) => handleTabPointerMove(e, group)}
                 onPointerUp={handleTabPointerUpOrCancel}

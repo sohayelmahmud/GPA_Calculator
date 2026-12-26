@@ -9,6 +9,7 @@ import type {
 } from '@shared/types';
 import { computeSemester, computeCGPA, round2 } from '@shared/grade';
 import { classifySemesters } from '@shared/semesterCompletion';
+import { historyStateWith, isBottomSheetTrapEntry, tabLayerBackAction, type TabLayer } from '@shared/backNavigation';
 import CourseForm from '@/components/gpa/CourseForm';
 import { DetailedCourseCard } from '@/components/gpa/CourseCards';
 import { GpaSummaryCard, PreviousSemesterCard } from '@/components/gpa/StatCards';
@@ -72,6 +73,12 @@ export default function Dashboard({
   deleteMark,
   updatePreviousSemesters,
 }: Props) {
+  // Default semester (persisted per account) is separate from the
+  // semester being viewed: tapping a chip only views it, Default in
+  // the hold menu is what changes the saved default.
+  const [defaultSemesterId, setDefaultSemesterId] = useState<string | null>(
+    () => loadActiveSemesterId(userId) ?? data.semesters[0]?.id ?? null,
+  );
   const [selectedSemesterId, setSelectedSemesterId] = useState<string | null>(
     () => loadActiveSemesterId(userId) ?? data.semesters[0]?.id ?? null,
   );
@@ -102,7 +109,7 @@ export default function Dashboard({
   useEffect(() => {
     const storedId = loadActiveSemesterId(userId);
     if (storedId && data.semesters.some((semester) => semester.id === storedId)) {
-      setSelectedSemesterId(storedId);
+      setDefaultSemesterId(storedId);
     }
   }, [data.semesters, userId]);
 
@@ -130,11 +137,13 @@ export default function Dashboard({
           const serverId = prefs.activeSemesterId ?? null;
           if (serverId && data.semesters.some((s) => s.id === serverId)) {
             saveActiveSemesterId(userId, serverId);
+            setDefaultSemesterId(serverId);
             setSelectedSemesterId(serverId);
           } else {
             // Saved semester was deleted: fall back and correct account.
             const fallback = data.semesters[0]?.id ?? null;
             saveActiveSemesterId(userId, fallback);
+            setDefaultSemesterId(fallback);
             setSelectedSemesterId(fallback);
             await syncActiveSemesterId(userId, fallback);
           }
@@ -151,6 +160,11 @@ export default function Dashboard({
   }, [userId, data.semesters]);
 
   const selectSemester = (id: string | null) => {
+    setSelectedSemesterId(id);
+  };
+
+  const setDefaultSemester = (id: string | null) => {
+    setDefaultSemesterId(id);
     setSelectedSemesterId(id);
     saveActiveSemesterId(userId, id);
     if (userId) void syncActiveSemesterId(userId, id).catch(() => undefined);
@@ -199,6 +213,7 @@ export default function Dashboard({
   };
 
   const handleSemPointerDown = (e: React.PointerEvent<HTMLButtonElement>, sem: { id: string; name: string }) => {
+    if (e.button !== 0) return; // right-click opens menu via contextmenu, no hold timer
     semSuppressClick.current = false;
     if (reorderSemMode) {
       e.preventDefault();
@@ -272,9 +287,60 @@ export default function Dashboard({
 
   useEffect(() => () => { window.clearTimeout(semHoldTimer.current); }, []);
 
+  // Back layer for chip menu / reorder, same trap as task list tabs:
+  // phone back closes the menu, or exits reorder like Done.
+  const semLayer: TabLayer = semMenu ? 'menu' : reorderSemMode ? 'reorder' : null;
+  const semLayerRef = useRef<TabLayer>(null);
+  semLayerRef.current = semLayer;
+  const semLayerTrapId = useRef(`sem-layer-${Math.random().toString(36).slice(2)}`);
+  const semLayerTrapActive = useRef(false);
+  useEffect(() => {
+    const trapId = semLayerTrapId.current;
+    const onPop = () => {
+      if (!semLayerTrapActive.current) return;
+      if (isBottomSheetTrapEntry(window.history.state, trapId)) {
+        if (!semLayerRef.current) {
+          semLayerTrapActive.current = false;
+          window.history.back();
+        }
+        return;
+      }
+      semLayerTrapActive.current = false;
+      const action = tabLayerBackAction(semLayerRef.current);
+      if (action === 'close-menu') setSemMenu(null);
+      if (action === 'exit-reorder') {
+        setReorderSemMode(false);
+        setDraggingSem(null);
+        setDragSemDx(0);
+        semDragRef.current = null;
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      if (semLayerTrapActive.current && isBottomSheetTrapEntry(window.history.state, trapId)) {
+        semLayerTrapActive.current = false;
+        window.history.back();
+      }
+    };
+  }, []);
+  useEffect(() => {
+    const trapId = semLayerTrapId.current;
+    if (semLayer && !semLayerTrapActive.current) {
+      window.history.pushState(historyStateWith(window.history.state, { bottomSheetTrap: trapId }), '');
+      semLayerTrapActive.current = true;
+    } else if (!semLayer && semLayerTrapActive.current
+      && isBottomSheetTrapEntry(window.history.state, trapId)) {
+      semLayerTrapActive.current = false;
+      window.history.back();
+    }
+  }, [semLayer]);
+
   const handleAddSemester = () => {
     if (!newSemName.trim()) return;
-    selectSemester(addSemester(newSemName.trim()));
+    const newId = addSemester(newSemName.trim());
+    if (data.semesters.length === 0) setDefaultSemester(newId);
+    else selectSemester(newId);
     setNewSemName('');
     setShowSemForm(false);
   };
@@ -482,13 +548,13 @@ export default function Dashboard({
             )}
             <button
               type="button"
-              onClick={() => { selectSemester(semMenu.id); setSemMenu(null); }}
+              onClick={() => { setDefaultSemester(semMenu.id); setSemMenu(null); }}
               className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
               style={{ minHeight: 0 }}
             >
               <Icon name="check" className="h-4 w-4 text-[#475467]" />
               Default
-              {selectedSemester?.id === semMenu.id && (
+              {defaultSemesterId === semMenu.id && (
                 <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Current</span>
               )}
             </button>
@@ -612,7 +678,9 @@ export default function Dashboard({
                   const targetId = confirmDeleteSem.id;
                   const remaining = data.semesters.filter((s) => s.id !== targetId);
                   deleteSemester(targetId);
-                  if (selectedSemesterId === targetId) {
+                  if (defaultSemesterId === targetId) {
+                    setDefaultSemester(remaining[0]?.id ?? null);
+                  } else if (selectedSemesterId === targetId) {
                     selectSemester(remaining[0]?.id ?? null);
                   }
                   setConfirmDeleteSem(null);

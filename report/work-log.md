@@ -1,5 +1,9 @@
 # Work log — everything
 
+## 27 Dec 2026
+
+- **Semester default / back / task right-click (Jim, branch `new-note`)**: default semester is now separate from the viewed semester — tapping a chip only views it, Default in the hold menu saves it per account (local + preference sync), Current shows only on the actual default. GPA chip menu/reorder get the task-list back trap: phone back closes the menu or exits reorder like Done. Task list tabs open the same hold menu on PC right-click (empty Personal menu suppressed); right-click no longer starts the hold timer on chips/tabs. Shell v103 -> v104. Branch `new-note` only — not deployed.
+
 ## 26 Dec 2026
 
 - **GPA semester chip hold menu (Jim, branch `new-note`)**: plain X beside the semester chip removed (old corner badge not restored). Like task list tabs, holding a chip 350ms — or right-clicking on PC — opens the same picker menu: Rename (existing inline edit), Reorder (jiggle + drag chips, Done text button, order saved via semester `sort_order`, PUT now accepts `sort_order`), Default (makes it the active semester GPA opens on, Current marked), Delete (red, existing confirm). Shell v102 -> v103. Branch `new-note` only — not deployed.

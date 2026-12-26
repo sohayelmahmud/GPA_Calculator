@@ -20,6 +20,28 @@ test('hold and right-click open menu with Rename Reorder Default Delete', () => 
 
 test('reorder persists sort_order and default selects semester', () => {
   assert.match(dash, /reorderSemesters\(ids\)/);
-  assert.match(dash, /selectSemester\(semMenu\.id\)/);
+  assert.match(dash, /setDefaultSemester\(semMenu\.id\)/);
   assert.match(academic, /sort_order: z\.number\(\)\.int\(\)/);
+});
+
+test('default is separate from viewed semester, Current only on default', () => {
+  assert.match(dash, /defaultSemesterId === semMenu\.id/);
+  assert.match(dash, /setDefaultSemester\(semMenu\.id\)/);
+  // Viewing a chip must not persist it as default.
+  const selectBody = dash.match(/const selectSemester = \(id: string \| null\) => \{([^}]*)\}/)?.[1] ?? '';
+  assert.doesNotMatch(selectBody, /saveActiveSemesterId|syncActiveSemesterId/);
+  const defaultBody = dash.match(/const setDefaultSemester = \(id: string \| null\) => \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(defaultBody, /saveActiveSemesterId/);
+  assert.match(defaultBody, /syncActiveSemesterId/);
+});
+
+test('back exits GPA reorder like Done and closes chip menu', () => {
+  assert.match(dash, /tabLayerBackAction\(semLayerRef\.current\)/);
+  assert.match(dash, /action === 'exit-reorder'/);
+  assert.match(dash, /bottomSheetTrap: trapId/);
+});
+
+test('task list tabs open hold menu on right-click', () => {
+  const tasks = readFileSync(new URL('../src/web/components/tasks/TasksPage.tsx', import.meta.url), 'utf8');
+  assert.match(tasks, /onContextMenu=\{\(e\) => \{\s*e\.preventDefault\(\);\s*if \(reorderTabsMode\) return;/);
 });
