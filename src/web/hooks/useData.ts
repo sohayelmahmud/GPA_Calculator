@@ -465,6 +465,26 @@ export function useData(userId: string | null) {
     [userId, sendOrQueue],
   );
 
+  const reorderSemesters = useCallback(
+    (ids: string[]) => {
+      setData((d) => {
+        const byId = new Map(d.semesters.map((semester) => [semester.id, semester]));
+        const ordered = ids.map((id) => byId.get(id)).filter(Boolean) as typeof d.semesters;
+        const rest = d.semesters.filter((semester) => !ids.includes(semester.id));
+        return {
+          ...d,
+          semesters: [...ordered, ...rest].map((semester, index) => ({ ...semester, sort_order: index })),
+        };
+      });
+      if (userId) {
+        ids.forEach((id, index) => {
+          sendOrQueue(userId, `/api/semesters/${encodeURIComponent(id)}`, 'PUT', { sort_order: index });
+        });
+      }
+    },
+    [userId, sendOrQueue],
+  );
+
   const deleteSemester = useCallback(
     (id: string) => {
       setData((d) => {
@@ -760,6 +780,7 @@ export function useData(userId: string | null) {
     refreshData,
     addSemester,
     updateSemester,
+    reorderSemesters,
     deleteSemester,
     addCourse,
     updateCourse,

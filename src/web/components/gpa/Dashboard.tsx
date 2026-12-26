@@ -24,6 +24,7 @@ interface Props {
   data: AppData;
   addSemester: (name: string) => string;
   updateSemester: (id: string, name: string) => void;
+  reorderSemesters: (ids: string[]) => void;
   deleteSemester: (id: string) => void;
   addCourse: (
     semesterId: string,
@@ -61,6 +62,7 @@ export default function Dashboard({
   data,
   addSemester,
   updateSemester,
+  reorderSemesters,
   deleteSemester,
   addCourse,
   updateCourse,
@@ -81,6 +83,18 @@ export default function Dashboard({
   const [editingSemName, setEditingSemName] = useState('');
   const [confirmDeleteSem, setConfirmDeleteSem] = useState<{ id: string; name: string } | null>(null);
   const [confirmDeleteCourse, setConfirmDeleteCourse] = useState<{ id: string; name: string } | null>(null);
+  // Semester chip hold menu, same pattern as task list tabs:
+  // hold (or right-click on PC) opens Rename/Reorder/Default/Delete.
+  const [semMenu, setSemMenu] = useState<{ id: string; name: string; x: number; y: number } | null>(null);
+  const [reorderSemMode, setReorderSemMode] = useState(false);
+  const [draggingSem, setDraggingSem] = useState<string | null>(null);
+  const [dragSemDx, setDragSemDx] = useState(0);
+  const semHoldTimer = useRef<number | undefined>(undefined);
+  const semPressStart = useRef<{ x: number; y: number } | null>(null);
+  const semSuppressClick = useRef(false);
+  const semMenuReleasePending = useRef(false);
+  const semDragRef = useRef<{ id: string; startX: number; lastSwapX: number } | null>(null);
+  const semBtnRefs = useRef(new Map<string, HTMLButtonElement>());
 
   const selectedSemester =
     data.semesters.find((s) => s.id === selectedSemesterId) ?? data.semesters[0] ?? null;
@@ -170,6 +184,94 @@ export default function Dashboard({
     ? computeSemester(selectedSemester, data.courses, data.marks, data.gradeScale)
     : null;
 
+  const clearSemHold = () => {
+    window.clearTimeout(semHoldTimer.current);
+    semPressStart.current = null;
+  };
+
+  const openSemMenu = (sem: { id: string; name: string }, rect: DOMRect) => {
+    setSemMenu({
+      id: sem.id,
+      name: sem.name,
+      x: Math.min(Math.max(rect.left, 12), window.innerWidth - 196),
+      y: Math.min(rect.bottom + 6, window.innerHeight - 220),
+    });
+  };
+
+  const handleSemPointerDown = (e: React.PointerEvent<HTMLButtonElement>, sem: { id: string; name: string }) => {
+    semSuppressClick.current = false;
+    if (reorderSemMode) {
+      e.preventDefault();
+      e.stopPropagation();
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      semDragRef.current = { id: sem.id, startX: e.clientX, lastSwapX: e.clientX };
+      setDraggingSem(sem.id);
+      setDragSemDx(0);
+      try { navigator.vibrate?.(10); } catch { /* unsupported */ }
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    semPressStart.current = { x: e.clientX, y: e.clientY };
+    window.clearTimeout(semHoldTimer.current);
+    semHoldTimer.current = window.setTimeout(() => {
+      if (!semPressStart.current) return;
+      semSuppressClick.current = true;
+      try { navigator.vibrate?.(12); } catch { /* unsupported */ }
+      openSemMenu(sem, rect);
+      semMenuReleasePending.current = true;
+      const releaseDone = () => {
+        window.removeEventListener('pointerup', releaseDone);
+        window.removeEventListener('pointercancel', releaseDone);
+        window.setTimeout(() => { semMenuReleasePending.current = false; }, 50);
+      };
+      window.addEventListener('pointerup', releaseDone);
+      window.addEventListener('pointercancel', releaseDone);
+      semPressStart.current = null;
+    }, 350);
+  };
+
+  const handleSemPointerMove = (e: React.PointerEvent<HTMLButtonElement>, sem: { id: string }) => {
+    if (reorderSemMode && semDragRef.current?.id === sem.id) {
+      e.preventDefault();
+      setDragSemDx(e.clientX - semDragRef.current.startX);
+      const fromIdx = data.semesters.findIndex((s) => s.id === sem.id);
+      if (fromIdx < 0) return;
+      const swapStep = Math.sign(e.clientX - semDragRef.current.lastSwapX) as -1 | 0 | 1;
+      if (swapStep === 0) return;
+      const targetIdx = fromIdx + swapStep;
+      if (targetIdx < 0 || targetIdx >= data.semesters.length) return;
+      const targetEl = semBtnRefs.current.get(data.semesters[targetIdx].id);
+      if (!targetEl) return;
+      const targetRect = targetEl.getBoundingClientRect();
+      const crossed = swapStep > 0
+        ? e.clientX > targetRect.left + targetRect.width / 2
+        : e.clientX < targetRect.left + targetRect.width / 2;
+      if (crossed) {
+        const ids = data.semesters.map((s) => s.id);
+        [ids[fromIdx], ids[targetIdx]] = [ids[targetIdx], ids[fromIdx]];
+        reorderSemesters(ids);
+        semDragRef.current = { id: sem.id, startX: e.clientX, lastSwapX: e.clientX };
+        setDragSemDx(0);
+      }
+      return;
+    }
+    if (semPressStart.current
+      && Math.hypot(e.clientX - semPressStart.current.x, e.clientY - semPressStart.current.y) > 10) {
+      clearSemHold();
+    }
+  };
+
+  const handleSemPointerUpOrCancel = () => {
+    clearSemHold();
+    if (semDragRef.current) {
+      semDragRef.current = null;
+      setDraggingSem(null);
+      setDragSemDx(0);
+    }
+  };
+
+  useEffect(() => () => { window.clearTimeout(semHoldTimer.current); }, []);
+
   const handleAddSemester = () => {
     if (!newSemName.trim()) return;
     selectSemester(addSemester(newSemName.trim()));
@@ -228,7 +330,7 @@ export default function Dashboard({
 
       {/* Semester pills */}
       <div className="flex flex-wrap items-center gap-2">
-        {data.semesters.map((sem) => (
+        {data.semesters.map((sem, semIdx) => (
           <div key={sem.id} className="relative group inline-flex items-center">
             {editingSemId === sem.id ? (
               <form
@@ -253,34 +355,45 @@ export default function Dashboard({
             ) : (
               <button
                 type="button"
+                ref={(el) => { if (el) semBtnRefs.current.set(sem.id, el); else semBtnRefs.current.delete(sem.id); }}
                 aria-pressed={selectedSemester?.id === sem.id}
-                onClick={() => selectSemester(sem.id)}
-                onDoubleClick={() => {
-                  setEditingSemId(sem.id);
-                  setEditingSemName(sem.name);
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  if (semSuppressClick.current || reorderSemMode) {
+                    e.preventDefault();
+                    semSuppressClick.current = false;
+                    return;
+                  }
+                  selectSemester(sem.id);
                 }}
-                className={`min-h-11 pl-3 pr-1.5 py-1.5 rounded-xl text-sm font-medium transition ${selectedSemester?.id === sem.id
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  if (reorderSemMode) return;
+                  semSuppressClick.current = true;
+                  openSemMenu(sem, e.currentTarget.getBoundingClientRect());
+                }}
+                onPointerDown={(e) => handleSemPointerDown(e, sem)}
+                onPointerMove={(e) => handleSemPointerMove(e, sem)}
+                onPointerUp={handleSemPointerUpOrCancel}
+                onPointerCancel={handleSemPointerUpOrCancel}
+                style={{
+                  WebkitTouchCallout: 'none',
+                  WebkitUserSelect: 'none',
+                  userSelect: 'none',
+                  touchAction: reorderSemMode ? 'none' : undefined,
+                  transform: draggingSem === sem.id ? `translate3d(${dragSemDx}px, 0, 0) scale(1.04)` : undefined,
+                  zIndex: draggingSem === sem.id ? 20 : undefined,
+                }}
+                className={`min-h-11 px-3 py-1.5 rounded-xl text-sm font-medium transition-shadow select-none ${selectedSemester?.id === sem.id
                   ? 'bg-indigo-600 text-white'
                   : 'bg-white text-gray-700 border border-gray-300 hover:border-indigo-400'
-                  }`}
+                  } ${reorderSemMode ? 'cursor-grab ring-1 ring-dashed ring-[#98a2b3] active:cursor-grabbing' : ''
+                  } ${reorderSemMode && draggingSem !== sem.id ? `tab-jiggle ${semIdx % 2 ? 'tab-jiggle-alt' : ''}` : ''
+                  } ${draggingSem === sem.id ? 'shadow-lg' : ''}`}
               >
                 {sem.name}
               </button>
             )}
-            <button
-              type="button"
-              aria-label={`Delete ${sem.name} semester`}
-              onClick={(e) => {
-                // Open custom confirmation modal instead of deleting immediately
-                e.stopPropagation();
-                setConfirmDeleteSem({ id: sem.id, name: sem.name });
-              }}
-              style={{ width: 36, height: 36, minWidth: 36, minHeight: 36, padding: 0 }}
-              className="ml-1 inline-flex shrink-0 items-center justify-center rounded-full text-[13px] leading-none text-[#667085] transition hover:bg-[#eef2fa] hover:text-[#16336d] cursor-pointer"
-              title="Delete semester"
-            >
-              <Icon name="close" className="h-[14px] w-[14px]" />
-            </button>
           </div>
         ))}
         {showSemForm ? (
@@ -306,6 +419,16 @@ export default function Dashboard({
               Cancel
             </button>
           </form>
+        ) : reorderSemMode ? (
+          <button
+            type="button"
+            aria-label="Done reordering semesters"
+            onClick={() => { setReorderSemMode(false); setDraggingSem(null); setDragSemDx(0); semDragRef.current = null; }}
+            className="flex h-9 items-center px-1 text-sm font-bold text-[#16336d]"
+            style={{ minHeight: 0, minWidth: 0 }}
+          >
+            Done
+          </button>
         ) : (
           <button
             type="button"
@@ -316,6 +439,75 @@ export default function Dashboard({
           </button>
         )}
       </div>
+
+      {semMenu && (
+        <>
+          <div
+            className="fixed inset-0 z-50"
+            onClick={() => { if (!semMenuReleasePending.current) setSemMenu(null); }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (!semMenuReleasePending.current) setSemMenu(null);
+            }}
+          />
+          <div
+            role="menu"
+            className="picker-overlay fixed z-[55] w-48 overflow-hidden rounded-2xl border border-[#e7e8e3] py-1.5 shadow-xl"
+            style={{ left: semMenu.x, top: semMenu.y }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                const { id, name } = semMenu;
+                setSemMenu(null);
+                setEditingSemId(id);
+                setEditingSemName(name);
+              }}
+              className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+              style={{ minHeight: 0 }}
+            >
+              <Icon name="rename" className="h-4 w-4 text-[#16336d]" />
+              Rename
+            </button>
+            {data.semesters.length > 1 && (
+              <button
+                type="button"
+                onClick={() => { setSemMenu(null); setReorderSemMode(true); }}
+                className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+                style={{ minHeight: 0 }}
+              >
+                <Icon name="reorder" className="h-4 w-4 text-[#475467]" />
+                Reorder
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => { selectSemester(semMenu.id); setSemMenu(null); }}
+              className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-[#172235] active:bg-[#f2f4f7]"
+              style={{ minHeight: 0 }}
+            >
+              <Icon name="check" className="h-4 w-4 text-[#475467]" />
+              Default
+              {selectedSemester?.id === semMenu.id && (
+                <span className="ml-auto text-xs font-semibold text-[#98a2b3]">Current</span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const { id, name } = semMenu;
+                setSemMenu(null);
+                setConfirmDeleteSem({ id, name });
+              }}
+              className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm font-semibold text-red-600 active:bg-red-50"
+              style={{ minHeight: 0 }}
+            >
+              <Icon name="trash" className="h-4 w-4" />
+              Delete
+            </button>
+          </div>
+        </>
+      )}
 
       {/* Course cards */}
       {selectedSemester && semResult ? (

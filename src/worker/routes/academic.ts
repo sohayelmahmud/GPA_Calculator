@@ -444,12 +444,20 @@ academicRoutes.post('/api/semesters', async (c) => {
 academicRoutes.put('/api/semesters/:id', async (c) => {
     const user = c.get('user');
     const id = c.req.param('id');
-    const parsed = z.object({ name: z.string().trim().min(1).max(100) }).safeParse(await c.req.json().catch(() => null));
+    const parsed = z.object({
+        name: z.string().trim().min(1).max(100).optional(),
+        sort_order: z.number().int().min(0).max(1000).optional(),
+    }).refine((v) => v.name !== undefined || v.sort_order !== undefined)
+        .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Invalid input' }, 400);
 
+    const sets: string[] = [];
+    const binds: unknown[] = [];
+    if (parsed.data.name !== undefined) { sets.push('name = ?'); binds.push(parsed.data.name); }
+    if (parsed.data.sort_order !== undefined) { sets.push('sort_order = ?'); binds.push(parsed.data.sort_order); }
     const res = await c.env.gpa_db
-        .prepare('UPDATE semesters SET name = ? WHERE id = ? AND user_id = ?')
-        .bind(parsed.data.name, id, user.id)
+        .prepare(`UPDATE semesters SET ${sets.join(', ')} WHERE id = ? AND user_id = ?`)
+        .bind(...binds, id, user.id)
         .run();
     if (!res.meta.changes) return c.json({ error: 'Not found' }, 404);
     return c.json({ ok: true });

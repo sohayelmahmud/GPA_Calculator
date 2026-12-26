@@ -2,6 +2,8 @@
 
 ## 26 Dec 2026
 
+- **GPA semester chip hold menu (Jim, branch `new-note`)**: plain X beside the semester chip removed (old corner badge not restored). Like task list tabs, holding a chip 350ms — or right-clicking on PC — opens the same picker menu: Rename (existing inline edit), Reorder (jiggle + drag chips, Done text button, order saved via semester `sort_order`, PUT now accepts `sort_order`), Default (makes it the active semester GPA opens on, Current marked), Delete (red, existing confirm). Shell v102 -> v103. Branch `new-note` only — not deployed.
+
 - **Storage bar cleanup + unique files (Jim, branch `new-note`)**: B2 subtitle drops repeated used/free, shows actual files plus unique files (distinct DB records in B2, a slide original + converted PDF counts once) and tap for folders; KV subtitle drops repeated cached MB, bar scaled to 1 GB with a thin yellow marker at the cache budget, slightly taller than the bar. Shell v101.
 
 - **Storage actual counts + old-papers migration (Jim, branch `new-note`)**: Storage page B2 bar now shows actual file count/size from a paginated B2 bucket listing (DB fallback labelled when listing unavailable), tapping Backblaze B2 expands per-folder count/size (slides/notes/resources/papers); KV cache copies and old KV papers are separate lines, never mixed into B2. Owner action Migrate old papers to B2 (shown only while old papers remain): batches of 5, each KV original copied to B2 papers/, read back and verified size + SHA-256, record switched only after verification, KV original deleted last, cache copy follows cache rules; failure leaves that paper safe in KV, resumable/idempotent, progress shown on page. Shell v99 -> v100. Branch `new-note` only — not deployed.
