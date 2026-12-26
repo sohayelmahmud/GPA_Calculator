@@ -414,6 +414,7 @@ export default function PapersPage({
   };
   const [showAll, setShowAll] = useState(false);
   const [courseQuery, setCourseQuery] = useState('');
+  const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
   const [savedRows, setSavedRows] = useState<StudentHubPaper[]>([]);
   useEffect(() => {
@@ -490,14 +491,14 @@ export default function PapersPage({
         <div className="flex shrink-0 items-center gap-2">
           {canBookmark && (
             <button type="button" aria-label="Saved papers" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
-              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
               <Icon name="bookmark" className="h-[20px] w-[20px]" />
               {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
             </button>
           )}
           {recent.length > 0 && (
             <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
-              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
+              className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
               <Icon name="clock" className="h-[20px] w-[20px]" />
             </button>
           )}
@@ -559,14 +560,26 @@ export default function PapersPage({
             </span>
           </div>
           {showAll && (
-            <input
-              type="search"
-              value={courseQuery}
-              onChange={(event) => setCourseQuery(event.target.value)}
-              placeholder="Search code, name or alias (oop, tnw…)"
-              aria-label="Search courses"
-              className="mb-2 w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
-            />
+            courseSearchOpen ? (
+              <label className="notes-search mb-2 flex items-center gap-2 rounded-full bg-white px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
+                <Icon name="search" className="h-4 w-4 shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
+                <input autoFocus type="search" value={courseQuery}
+                  onChange={(event) => setCourseQuery(event.target.value)}
+                  onBlur={() => { if (!courseQuery.trim()) setCourseSearchOpen(false); }}
+                  placeholder="Search code, name or alias (oop, tnw…)" aria-label="Search courses"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none" style={{ minHeight: 40 }} />
+                <button type="button" aria-label="Close search"
+                  onClick={() => { setCourseQuery(''); setCourseSearchOpen(false); }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
+                  <Icon name="x" className="h-4 w-4" />
+                </button>
+              </label>
+            ) : (
+              <button type="button" aria-label="Search courses" onClick={() => setCourseSearchOpen(true)}
+                className="mb-2 flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
+                <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
+              </button>
+            )
           )}
           {/* While searching, my courses step aside so results sit
               right under the search box (same as Notes). */}

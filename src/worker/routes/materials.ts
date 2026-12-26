@@ -71,6 +71,22 @@ export async function ensureMaterialsSchema(db: D1Database): Promise<void> {
             // fresh ones already have it, so this throws and is
             // swallowed by the per-statement catch.
             `ALTER TABLE course_materials ADD COLUMN details TEXT`,
+            // Notes feed posts (Jim, 27 Dec 2026): one post groups
+            // several attachments under a caption + teacher; each
+            // attachment stays a normal material row so the course
+            // page lists it under Slides/Notes/Resources as before.
+            `CREATE TABLE IF NOT EXISTS material_posts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                course_id TEXT NOT NULL, kind TEXT NOT NULL,
+                caption TEXT, teacher_id INTEGER, teacher_name TEXT,
+                uploader_id TEXT, created_at TEXT NOT NULL)`,
+            `ALTER TABLE course_materials ADD COLUMN post_id INTEGER`,
+            `CREATE TABLE IF NOT EXISTS teachers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+                designation TEXT, email TEXT, office_room TEXT, department_id INTEGER)`,
+            `CREATE TABLE IF NOT EXISTS teacher_courses (
+                teacher_id INTEGER NOT NULL, course_code TEXT NOT NULL,
+                PRIMARY KEY (teacher_id, course_code))`,
         ]) { try { await db.prepare(sql).run(); } catch { /* exists */ } }
         ensuredDbs.add(db);
     } catch (e) { console.error('materials ensure failed', e); }
@@ -87,6 +103,8 @@ type MaterialRow = {
     size_bytes: number | null; content_type: string | null;
     is_cached: number; created_at: string; updated_at: string;
     course_name?: string | null; opened_at?: string;
+    post_id?: number | null; post_caption?: string | null;
+    teacher_name?: string | null; uploader_name?: string | null;
 };
 
 const catalogueNames = new Map(CUI_BCS_COURSES.map((c) => [c.code.toUpperCase(), c.name]));
@@ -109,6 +127,10 @@ function summary(row: MaterialRow) {
         conversionError: row.conversion_error ?? null,
         originalFormat: row.original_key?.endsWith('.pptx') ? 'pptx'
             : row.original_key?.endsWith('.ppt') ? 'ppt' : null,
+        postId: row.post_id ?? null,
+        caption: row.post_caption ?? null,
+        teacherName: row.teacher_name ?? null,
+        uploaderName: row.uploader_name ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         ...(row.opened_at ? { openedAt: row.opened_at } : {}),
@@ -116,9 +138,12 @@ function summary(row: MaterialRow) {
 }
 
 const SELECT_WITH_COURSE = `
-    SELECT m.*, p.name AS course_name
+    SELECT m.*, p.name AS course_name, mp.caption AS post_caption,
+           mp.teacher_name AS teacher_name, u.name AS uploader_name
     FROM course_materials m
-    LEFT JOIN preset_courses p ON p.code = m.course_id`;
+    LEFT JOIN preset_courses p ON p.code = m.course_id
+    LEFT JOIN material_posts mp ON mp.id = m.post_id
+    LEFT JOIN users u ON u.id = m.uploader_id`;
 
 async function findMaterial(env: Env, id: number): Promise<MaterialRow | null> {
     return env.gpa_db.prepare(`${SELECT_WITH_COURSE} WHERE m.id = ?`)
@@ -205,10 +230,13 @@ materialRoutes.get('/api/materials/recents', async (c) => {
     if (!user) return c.json({ error: 'Unauthorized' }, 401);
     await ensureMaterialsSchema(c.env.gpa_db);
     const rows = await c.env.gpa_db.prepare(
-        `SELECT m.*, p.name AS course_name, r.opened_at
+        `SELECT m.*, p.name AS course_name, r.opened_at, mp.caption AS post_caption,
+                mp.teacher_name AS teacher_name, u.name AS uploader_name
          FROM user_recent_files r
          JOIN course_materials m ON m.id = r.material_id
          LEFT JOIN preset_courses p ON p.code = m.course_id
+         LEFT JOIN material_posts mp ON mp.id = m.post_id
+         LEFT JOIN users u ON u.id = m.uploader_id
          WHERE r.user_id = ?
          ORDER BY r.opened_at DESC, r.material_id DESC LIMIT ?`,
     ).bind(user.id, RECENTS_LIMIT).all<MaterialRow>();
@@ -228,10 +256,13 @@ materialRoutes.get('/api/materials/saved', async (c) => {
     // Summary rows too, like saved papers: Saved must show
     // bookmarks from courses the student no longer takes.
     const materialRows = await c.env.gpa_db.prepare(
-        `SELECT m.*, p.name AS course_name
+        `SELECT m.*, p.name AS course_name, mp.caption AS post_caption,
+                mp.teacher_name AS teacher_name, u.name AS uploader_name
          FROM user_saved_materials s
          JOIN course_materials m ON m.id = s.material_id
          LEFT JOIN preset_courses p ON p.code = m.course_id
+         LEFT JOIN material_posts mp ON mp.id = m.post_id
+         LEFT JOIN users u ON u.id = m.uploader_id
          WHERE s.user_id = ? ORDER BY s.created_at DESC, s.material_id DESC`,
     ).bind(user.id).all<MaterialRow>();
     return c.json({
@@ -266,6 +297,78 @@ materialRoutes.post('/api/materials/:id/save', async (c) => {
     return c.json({ saved: true });
 });
 
+
+// Teacher picker for the post form (owner only): teachers linked
+// to this course first (review-derived links rank, not gate),
+// then everyone else by name. Search matches name substring.
+materialRoutes.get('/api/materials/teachers', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const course = cleanCourseId(c.req.query('course')) ?? '';
+    const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    const rows = await c.env.gpa_db.prepare(
+        `SELECT t.id, t.name, t.designation,
+                EXISTS (SELECT 1 FROM teacher_courses tc
+                        WHERE tc.teacher_id = t.id AND UPPER(tc.course_code) = ?) AS linked
+         FROM teachers t
+         WHERE (? = '' OR LOWER(t.name) LIKE '%' || ? || '%')
+         ORDER BY linked DESC, t.name ASC LIMIT 30`,
+    ).bind(course, q, q).all<{ id: number; name: string; designation: string | null; linked: number }>()
+        .catch(() => ({ results: [] as { id: number; name: string; designation: string | null; linked: number }[] }));
+    return c.json({ teachers: (rows.results ?? []).map((r) => ({
+        id: r.id, name: r.name, designation: r.designation, linked: Boolean(r.linked),
+    })) });
+});
+
+// Create a feed post shell; attachments follow as normal
+// materials carrying postId. A new teacher needs only a full
+// name (no department); they are created and linked to the
+// course so ranking learns from every post (Jim, 27 Dec 2026).
+materialRoutes.post('/api/material-posts', async (c) => {
+    if (!isOwner(c)) return c.json({ error: 'Forbidden' }, 403);
+    await ensureMaterialsSchema(c.env.gpa_db);
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body) return c.json({ error: 'Send the post as JSON.' }, 400);
+    const courseId = cleanCourseId(body.courseId ?? body.courseCode);
+    if (!courseId) return c.json({ error: 'Choose a valid course.' }, 400);
+    const kind = cleanKind(body.kind);
+    if (!kind) return c.json({ error: 'Choose Slides, Notes or Resources.' }, 400);
+    const caption = typeof body.caption === 'string' ? body.caption.trim().slice(0, 1000) || null : null;
+    let teacherId = Number(body.teacherId);
+    if (!Number.isInteger(teacherId) || teacherId <= 0) teacherId = 0;
+    let teacherName = typeof body.teacherName === 'string'
+        ? body.teacherName.trim().slice(0, 120) || null : null;
+    try {
+        if (teacherId) {
+            const row = await c.env.gpa_db.prepare('SELECT name FROM teachers WHERE id = ?')
+                .bind(teacherId).first<{ name: string }>();
+            if (row) teacherName = row.name; else teacherId = 0;
+        }
+        if (!teacherId && teacherName) {
+            const row = await c.env.gpa_db.prepare(
+                'SELECT id, name FROM teachers WHERE LOWER(name) = LOWER(?) LIMIT 1',
+            ).bind(teacherName).first<{ id: number; name: string }>();
+            if (row) { teacherId = row.id; teacherName = row.name; }
+            else {
+                const ins = await c.env.gpa_db.prepare('INSERT INTO teachers (name) VALUES (?)')
+                    .bind(teacherName).run();
+                teacherId = Number(ins.meta.last_row_id);
+            }
+        }
+        if (teacherId) {
+            await c.env.gpa_db.prepare(
+                'INSERT OR IGNORE INTO teacher_courses (teacher_id, course_code) VALUES (?, ?)',
+            ).bind(teacherId, courseId).run();
+        }
+    } catch (e) { console.error('teacher link failed', e); }
+    const result = await c.env.gpa_db.prepare(
+        `INSERT INTO material_posts (course_id, kind, caption, teacher_id, teacher_name, uploader_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(courseId, kind, caption, teacherId || null, teacherName,
+        c.get('user')?.id ?? null, new Date().toISOString()).run();
+    return c.json({ post: { id: Number(result.meta.last_row_id), courseId, kind, caption, teacherId: teacherId || null, teacherName } }, 201);
+});
+
 // ─── Create / edit / delete (owner only) ─────────────────────────
 
 // POST /api/materials (multipart: courseId, kind, title, label?, details?,
@@ -285,15 +388,14 @@ materialRoutes.post('/api/materials', async (c) => {
     const title = cleanTitle(form.get('title'));
     if (!title) return c.json({ error: 'Give it a title.' }, 400);
     const label = cleanLabel(form.get('label'));
+    const postIdRaw = Number(form.get('postId'));
+    const postId = Number.isInteger(postIdRaw) && postIdRaw > 0 ? postIdRaw : null;
     const details = cleanDetails(form.get('details'));
     const linkUrl = cleanLinkUrl(form.get('linkUrl'));
     if (linkUrl === undefined) return c.json({ error: 'Links must be valid https URLs.' }, 400);
-    if (linkUrl && kind !== 'resources') {
-        return c.json({ error: 'Only Resources can have a link.' }, 400);
-    }
-
     const fileField = form.get('file');
     const file = fileField instanceof File && fileField.size > 0 ? fileField : null;
+    if (file && linkUrl) return c.json({ error: 'Add a file or a link, not both.' }, 400);
     if (!file && !linkUrl) {
         return c.json({
             error: kind === 'resources'
@@ -361,11 +463,11 @@ materialRoutes.post('/api/materials', async (c) => {
             `INSERT INTO course_materials
                 (course_id, kind, title, label, details, link_url, storage_provider,
                  storage_key, original_key, conversion_status, size_bytes,
-                 content_type, uploader_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?, ?, ?)`,
+                 content_type, uploader_id, created_at, updated_at, post_id)
+             VALUES (?, ?, ?, ?, ?, ?, 'b2', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
             courseId, kind, title, label, details, linkUrl, storageKey, originalKey,
-            conversionStatus, sizeBytes, contentType, c.get('user')?.id ?? null, now, now,
+            conversionStatus, sizeBytes, contentType, c.get('user')?.id ?? null, now, now, postId,
         ).run();
         insertedId = Number(result.meta.last_row_id);
     } catch (e) {

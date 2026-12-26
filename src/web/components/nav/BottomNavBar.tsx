@@ -31,6 +31,24 @@ export default function BottomNavBar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  // Notes feed: scroll down hides the navbar, scroll up brings
+  // it back (Jim, 27 Dec 2026). Only on the feed itself.
+  const [navHidden, setNavHidden] = useState(false);
+  const lastScrollY = useRef(0);
+  const onNotesFeed = new URLSearchParams(location.search).get('tab') === 'notes'
+    && !new URLSearchParams(location.search).has('course');
+  useEffect(() => {
+    if (!onNotesFeed) { setNavHidden(false); return; }
+    lastScrollY.current = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y > lastScrollY.current + 8 && y > 120) setNavHidden(true);
+      else if (y < lastScrollY.current - 8) setNavHidden(false);
+      lastScrollY.current = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [onNotesFeed]);
   const [toast, setToast] = useState('');
   const toastTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
@@ -108,7 +126,7 @@ export default function BottomNavBar({
       )}
       <nav
         aria-label="Main navigation"
-        className="fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-20 flex w-[min(calc(100%-24px),448px)] -translate-x-1/2 items-center gap-2.5"
+        className={`fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-20 flex w-[min(calc(100%-24px),448px)] -translate-x-1/2 items-center gap-2.5 transition-transform duration-300 ${navHidden ? 'translate-y-[calc(100%+24px)]' : ''}`}
       >
         <div className="app-bottom-nav relative flex min-w-0 flex-1 items-center justify-around rounded-full border border-[#e7e8e3] bg-[#f7f8f6]/95 px-1.5 py-1.5 shadow-[0_8px_30px_rgba(31,41,55,0.16)] backdrop-blur-md">
           <span

@@ -25,8 +25,56 @@ export interface Material {
   conversionProvider?: string | null;
   conversionError?: string | null;
   originalFormat?: 'ppt' | 'pptx' | null;
+  /** Feed post grouping (27 Dec 2026); null for older uploads. */
+  postId?: number | null;
+  caption?: string | null;
+  teacherName?: string | null;
+  uploaderName?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface MaterialPost {
+  key: string;
+  courseCode: string;
+  courseName: string;
+  kind: MaterialKind;
+  caption: string | null;
+  teacherName: string | null;
+  uploaderName: string | null;
+  createdAt: string;
+  attachments: Material[];
+}
+
+/** Feed = own courses only (Jim, 27 Dec 2026), newest post
+ *  first. Attachments of one post stay together; older uploads
+ *  without a post each form their own one-attachment post. */
+export function feedPosts(materials: Material[], myCourseCodes: string[]): MaterialPost[] {
+  const mine = new Set(myCourseCodes.map((code) => code.toUpperCase()));
+  const byKey = new Map<string, MaterialPost>();
+  for (const material of materials) {
+    if (!mine.has(material.courseCode.toUpperCase())) continue;
+    const key = material.postId ? `post-${material.postId}` : `material-${material.id}`;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.attachments.push(material);
+      if (material.createdAt > existing.createdAt) existing.createdAt = material.createdAt;
+    } else {
+      byKey.set(key, {
+        key, courseCode: material.courseCode, courseName: material.courseName,
+        kind: material.kind, caption: material.caption ?? null,
+        teacherName: material.teacherName ?? null,
+        uploaderName: material.uploaderName ?? null,
+        createdAt: material.createdAt, attachments: [material],
+      });
+    }
+  }
+  for (const post of byKey.values()) {
+    post.attachments.sort((a, b) => a.id - b.id);
+  }
+  return [...byKey.values()].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt)
+    || Math.max(...b.attachments.map((m) => m.id)) - Math.max(...a.attachments.map((m) => m.id)));
 }
 
 export const MATERIAL_KINDS: { kind: MaterialKind; label: string; addLabel: string; emptyLabel: string }[] = [
@@ -183,9 +231,6 @@ export function validateMaterialInput(input: MaterialInput): MaterialInputErrors
     if (input.kind === 'resources') errors.file = 'Choose a PDF or paste a link.';
     else if (input.kind === 'slides') errors.file = 'Choose a PDF, PPT or PPTX file.';
     else errors.file = 'Choose a PDF file.';
-  }
-  if (input.kind !== 'resources' && link && !input.file && !input.editing) {
-    errors.file = 'Slides and notes take a file, not a link.';
   }
   return errors;
 }

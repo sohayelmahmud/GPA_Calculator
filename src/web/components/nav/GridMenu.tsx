@@ -154,7 +154,7 @@ export default function GridMenu({ userId }: { userId?: string | null }) {
       <button
         type="button" aria-label="More features" aria-haspopup="menu" aria-expanded={open}
         title="More features" onClick={() => { if (open) close(); else setOpen(true); }}
-        className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e8edf7] text-[#16336d] transition-transform duration-300 active:scale-90"
+        className="flex h-9 w-9 items-center justify-center text-[#16336d] transition-transform duration-300 active:scale-90"
       >
         <Icon name="grid" className="h-[20px] w-[20px]" />
       </button>

@@ -128,7 +128,7 @@ test('about star link points at the renamed repo', () => {
 
 test('shell v93 and materials offline cache', () => {
   const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /studenthub-shell-v104/);
+  assert.match(sw, /studenthub-shell-v105/);
   assert.doesNotMatch(sw, /studenthub-shell-v82/);
   assert.match(sw, /studenthub-materials-v1/);
   assert.match(sw, /\/api\\\/materials\\\/\\d\+\\\/file/);
@@ -236,8 +236,9 @@ test('phase 3: sort colour, subtitles, menu flip, recents key, deps', () => {
   assert.doesNotMatch(page, /sort === 'recent'\s*\?/);
   assert.match(css, /html\[data-mode="dark"\] \.notes-sort-btn \{/);
 
-  // F: subtitle first part line 1, rest line 2, both pages.
-  assert.match(page, /<span className="block whitespace-nowrap">Slides, notes and resources by course<\/span>/);
+  // F: Notes subheader removed (Jim, 27 Dec 2026), header stays;
+  // Papers subtitle unchanged.
+  assert.doesNotMatch(page, /Slides, notes and resources by course/);
   assert.match(papers, /<span className="block whitespace-nowrap">Previous quizzes, mids and finals<\/span>/);
   assert.match(papers, /for your courses<\/span>/);
 

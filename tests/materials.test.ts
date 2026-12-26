@@ -946,3 +946,22 @@ test('owner title edit with the full sheet payload saves (ready + converting)', 
     assert.equal(row.conversion_status, 'converting');
   } finally { b2.restore(); }
 });
+
+test('feedPosts: own courses only, attachments grouped, newest first', async () => {
+  const { feedPosts } = await import('../src/shared/materials.ts');
+  const base = {
+    courseId: 'CSC241', courseName: 'OOP', kind: 'slides', label: null,
+    details: null, linkUrl: null, sizeBytes: 1, hasFile: true,
+    createdAt: '2026-12-27T00:00:00Z', updatedAt: '2026-12-27T00:00:00Z',
+  };
+  const posts = feedPosts([
+    { ...base, id: 1, courseCode: 'CSC241', title: 'A', postId: 9, caption: 'hi', uploaderName: 'Sohayel Mahmud' },
+    { ...base, id: 2, courseCode: 'CSC241', title: 'B', postId: 9 },
+    { ...base, id: 3, courseCode: 'BIO310', title: 'C', postId: 10, createdAt: '2026-12-28T00:00:00Z' },
+    { ...base, id: 4, courseCode: 'CSC241', title: 'Old', postId: null, createdAt: '2026-12-26T00:00:00Z' },
+  ], ['CSC241']);
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].attachments.length, 2);
+  assert.equal(posts[0].caption, 'hi');
+  assert.equal(posts[1].attachments[0].title, 'Old');
+});

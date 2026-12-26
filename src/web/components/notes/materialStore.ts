@@ -105,6 +105,7 @@ export async function fetchRecentMaterials(ownerId: string): Promise<Material[] 
 }
 
 export interface MaterialDraft {
+  postId?: number | null;
   courseId: string;
   kind: MaterialKind;
   title: string;
@@ -117,6 +118,7 @@ export interface MaterialDraft {
 export async function createMaterial(draft: MaterialDraft): Promise<Material> {
   const form = new FormData();
   form.append('courseId', draft.courseId);
+  if (draft.postId) form.append('postId', String(draft.postId));
   form.append('kind', draft.kind);
   form.append('title', draft.title.trim());
   if (draft.details.trim()) form.append('details', draft.details.trim());
@@ -273,4 +275,30 @@ export function applyMaterialBookmarkToggle(id: number, scope: MaterialBookmarkS
     });
   }
   return on;
+}
+
+export interface TeacherChoice { id: number; name: string; designation: string | null; linked: boolean }
+
+/** Post-form teacher picker: course-linked teachers rank first. */
+export async function fetchTeachers(course: string, query: string): Promise<TeacherChoice[]> {
+  const params = new URLSearchParams({ course, q: query });
+  const response = await fetch(`/api/materials/teachers?${params}`, { credentials: 'include' });
+  if (!response.ok) return [];
+  const data = await response.json() as { teachers?: TeacherChoice[] };
+  return Array.isArray(data.teachers) ? data.teachers : [];
+}
+
+export async function createMaterialPost(draft: {
+  courseId: string; kind: MaterialKind; caption: string;
+  teacherId: number | null; teacherName: string;
+}): Promise<number> {
+  const response = await fetch('/api/material-posts', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(draft),
+  });
+  if (!response.ok) throw new Error(await errorMessage(response, 'Could not post. Try again.'));
+  const data = await response.json() as { post?: { id: number } };
+  if (!data.post?.id) throw new Error('Could not post. Try again.');
+  return data.post.id;
 }

@@ -1576,6 +1576,7 @@ export default function StudentHub({
           myCourses={visibleSchedule.courses}
           isOwner={isOwner}
           userId={user?.id ?? null}
+          userName={user?.name ?? null}
         />
       )}
       {activeTab === 'Tasks' && (

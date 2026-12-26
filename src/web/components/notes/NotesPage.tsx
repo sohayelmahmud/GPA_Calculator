@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   MATERIAL_KINDS, MATERIAL_SORTS, canManageMaterials, formatMaterialSize,
   materialCounts, materialIconName, materialIsOpenable, materialMeta, searchMaterials,
-  searchNotesCourses, sortMaterials, validateMaterialInput,
+  feedPosts, searchNotesCourses, sortMaterials, validateMaterialInput,
   type Material, type MaterialInputErrors, type MaterialKind, type MaterialSort,
 } from '@shared/materials';
 import { CUI_BCS_COURSES } from '@shared/cuiCourses';
@@ -12,6 +12,7 @@ import { mergeSavedPapers } from '@shared/savedPapers';
 import { GUEST_MERGED_EVENT } from '@/lib/activeAccount';
 import { Card, Icon, Skeleton } from '../shared';
 import BottomSheet from '../shared/BottomSheet';
+import PostForm from './PostForm';
 import { confirmDialog } from '../shared/ConfirmDialog';
 import { FieldError, invalidFieldClass, invalidProps } from '../shared/FieldError';
 import {
@@ -38,10 +39,12 @@ export default function NotesPage({
   myCourses,
   isOwner,
   userId,
+  userName,
 }: {
   myCourses: NotesCourse[];
   isOwner: boolean;
   userId: string | null;
+  userName: string | null;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -61,7 +64,9 @@ export default function NotesPage({
   const canBookmark = Boolean(userId);
   const [bookmarks, setBookmarks] = useState<number[]>(() => loadMaterialBookmarks(userId));
   const [savedRows, setSavedRows] = useState<Material[]>([]);
-  const [view, setView] = useState<'courses' | 'saved' | 'recent'>('courses');
+  const [view, setView] = useState<'feed' | 'courses' | 'saved' | 'recent'>('feed');
+  const [postOpen, setPostOpen] = useState(false);
+  const [courseSearchOpen, setCourseSearchOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [courseQuery, setCourseQuery] = useState('');
   const [toast, setToast] = useState('');
@@ -124,8 +129,8 @@ export default function NotesPage({
   // Never strand the user in a view whose header button vanished
   // (signed out, or the last recent was deleted).
   useEffect(() => {
-    if (view === 'saved' && !canBookmark) setView('courses');
-    if (view === 'recent' && recents.length === 0) setView('courses');
+    if (view === 'saved' && !canBookmark) setView('feed');
+    if (view === 'recent' && recents.length === 0) setView('feed');
   }, [view, canBookmark, recents.length]);
   const handleBookmark = (material: Material) => {
     const on = applyMaterialBookmarkToggle(material.id, userId, bookmarks.includes(material.id));
@@ -312,6 +317,9 @@ export default function NotesPage({
           initialKind={(MATERIAL_KINDS.some((entry) => entry.kind === kindParam) ? kindParam : 'slides') as MaterialKind}
           canManage={canManage}
           canAdd={canManage && !isAll}
+          courses={myCourses}
+          courseCode={isAll ? null : code}
+          userName={userName}
           userId={userId}
           courseId={courseId}
           loading={materials === null}
@@ -379,31 +387,31 @@ export default function NotesPage({
 
   return (
     <main>
-      <header className="mb-4">
-        <div className="flex items-start justify-between gap-3">
+      <header className="mb-3">
+        <div className="flex items-center justify-between gap-3">
           <h1 className="text-[24px] font-semibold tracking-[-0.03em] text-[#172235]">Notes</h1>
-        <div className="flex shrink-0 items-center gap-2">
-          {canBookmark && (
-            <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'courses' : 'saved')}
-              className={`relative flex h-9 w-9 items-center justify-center rounded-full ${view === 'saved' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
-              <Icon name="bookmark" className="h-[20px] w-[20px]" />
-              {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
-            </button>
-          )}
-          {recents.length > 0 && (
-            <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'courses' : 'recent')}
-              className={`flex h-9 w-9 items-center justify-center rounded-full ${view === 'recent' ? 'bg-[#16336d] text-white' : 'bg-[#e8edf7] text-[#16336d]'}`} style={{ minHeight: 0 }}>
-              <Icon name="clock" className="h-[20px] w-[20px]" />
-            </button>
-          )}
+          <div className="flex shrink-0 items-center gap-1">
+            {canBookmark && (
+              <button type="button" aria-label="Saved materials" onClick={() => setView(view === 'saved' ? 'feed' : 'saved')}
+                className={`relative flex h-9 w-9 items-center justify-center ${view === 'saved' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
+                <Icon name="bookmark" className="h-[21px] w-[21px]" />
+                {bookmarks.length > 0 && <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold text-white">{bookmarks.length}</span>}
+              </button>
+            )}
+            {recents.length > 0 && (
+              <button type="button" aria-label="Recently opened" onClick={() => setView(view === 'recent' ? 'feed' : 'recent')}
+                className={`flex h-9 w-9 items-center justify-center ${view === 'recent' ? 'text-[#16336d]' : 'text-[#667085]'}`} style={{ minHeight: 0 }}>
+                <Icon name="clock" className="h-[21px] w-[21px]" />
+              </button>
+            )}
+            {canManage && (
+              <button type="button" onClick={() => setPostOpen(true)}
+                className="ml-1 shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm" style={{ minHeight: 0 }}>
+                + Add
+              </button>
+            )}
+          </div>
         </div>
-        </div>
-        {/* Full width under the title row so line 1 never wraps
-            beside the header buttons at 390/360. */}
-        <p className="mt-0.5 text-sm text-[#667085]">
-          <span className="block whitespace-nowrap">Slides, notes and resources by course</span>
-          <span className="block whitespace-nowrap">{list.length} {list.length === 1 ? 'material' : 'materials'}</span>
-        </p>
       </header>
       {loadError && (
         <p role="alert" className="mb-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">{loadError}</p>
@@ -415,7 +423,54 @@ export default function NotesPage({
       )}
       {materials === null && <Skeleton rows={4} card />}
 
-      {view !== 'courses' && (
+      {view === 'feed' && materials !== null && (
+        <section className="mb-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">NEW IN YOUR COURSES</h2>
+            <button type="button" onClick={() => setView('courses')}
+              className="flex items-center gap-0.5 text-xs font-bold text-[#16336d]" style={{ minHeight: 0 }}>
+              Courses <Icon name="chevron" className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {feedPosts(list, myCourses.map((course) => course.code)).length === 0 ? (
+            <p className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-4 text-center text-sm text-[#667085]">
+              Nothing new in your courses yet.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {feedPosts(list, myCourses.map((course) => course.code)).map((post) => (
+                <article key={post.key} className="rounded-[20px] border border-[#e7e8e3] bg-white px-4 py-3.5 shadow-[0_3px_14px_rgba(22,51,109,0.06)]">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#16336d] text-xs font-bold text-white">
+                      {(post.uploaderName ?? 'S').slice(0, 1).toUpperCase()}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-bold text-[#172235]">{post.uploaderName ?? 'StudentHub'}</span>
+                      <span className="block text-xs text-[#667085]">
+                        {new Date(post.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                        {' · '}{post.courseCode} · {kindLabel(post.kind)}
+                        {post.teacherName ? ` · ${post.teacherName}` : ''}
+                      </span>
+                    </span>
+                  </div>
+                  {post.caption && <p className="mt-2.5 whitespace-pre-wrap text-sm text-[#172235]">{post.caption}</p>}
+                  <div className="mt-2 divide-y divide-[#eef2f8]">
+                    {post.attachments.map((material) => (
+                      <MaterialRow key={material.id} material={material}
+                        bookmarked={bookmarks.includes(material.id)}
+                        canManage={canManage}
+                        onBookmark={canBookmark ? () => handleBookmark(material) : undefined}
+                        onOpen={() => handleOpen(material, post.attachments)} />
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {(view === 'saved' || view === 'recent') && (
         <section className="notes-list-view mb-4">
           <h2 className="mb-1.5 text-xs font-semibold tracking-wide text-[#667085]">
             {view === 'saved' ? `SAVED · ${savedMaterials.length}` : `RECENTLY OPENED · ${recents.length}`}
@@ -446,9 +501,15 @@ export default function NotesPage({
       {view === 'courses' && (
         <section className="mb-4">
           <div className="mb-1.5 flex items-center justify-between gap-3">
-            <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
-              YOUR COURSES · {myCourses.length}
-            </h2>
+            <span className="flex items-center gap-2">
+              <button type="button" aria-label="Back to feed" onClick={() => setView('feed')}
+                className="flex h-7 w-7 items-center justify-center text-[#16336d]" style={{ minHeight: 28, minWidth: 28 }}>
+                <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
+              </button>
+              <h2 className="text-xs font-semibold tracking-wide text-[#667085]">
+                YOUR COURSES · {myCourses.length}
+              </h2>
+            </span>
             <span className="flex items-center gap-2">
               <span className="text-xs font-bold text-[#16336d]">All courses</span>
               <button
@@ -468,14 +529,26 @@ export default function NotesPage({
             </span>
           </div>
           {showAll && (
-            <input
-              type="search"
-              value={courseQuery}
-              onChange={(event) => setCourseQuery(event.target.value)}
-              placeholder="Search code, name or alias (oop, tnw…)"
-              aria-label="Search courses"
-              className="mb-2 w-full rounded-md border border-[#e1e4df] bg-white px-3 py-2 text-xs text-[#1d2939] outline-none focus:border-[#16336d]"
-            />
+            courseSearchOpen ? (
+              <label className="notes-search mb-2 flex items-center gap-2 rounded-full bg-white px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
+                <Icon name="search" className="h-4 w-4 shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
+                <input autoFocus type="search" value={courseQuery}
+                  onChange={(event) => setCourseQuery(event.target.value)}
+                  onBlur={() => { if (!courseQuery.trim()) setCourseSearchOpen(false); }}
+                  placeholder="Search code, name or alias (oop, tnw…)" aria-label="Search courses"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none" style={{ minHeight: 40 }} />
+                <button type="button" aria-label="Close search"
+                  onClick={() => { setCourseQuery(''); setCourseSearchOpen(false); }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
+                  <Icon name="x" className="h-4 w-4" />
+                </button>
+              </label>
+            ) : (
+              <button type="button" aria-label="Search courses" onClick={() => setCourseSearchOpen(true)}
+                className="mb-2 flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
+                <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
+              </button>
+            )
           )}
           {/* While searching other courses, my courses step aside so
               results sit right under the search box. */}
@@ -502,6 +575,16 @@ export default function NotesPage({
             )
           )}
         </section>
+      )}
+      {postOpen && (
+        <PostForm courses={myCourses} initialCourse={null} initialKind="slides"
+          uploaderName={userName} onClose={() => setPostOpen(false)}
+          onPosted={(posted) => {
+            applyList([...posted, ...list.filter((m) => !posted.some((p) => p.id === m.id))]);
+            setPostOpen(false);
+            setToast('Posted');
+            window.setTimeout(() => setToast(''), 1800);
+          }} />
       )}
       {viewer}
     </main>
@@ -625,6 +708,7 @@ function MaterialRow({
 
 function CourseMaterials({
   title, subtitle, materials, grouped, initialKind, canManage, canAdd,
+  courses, courseCode, userName,
   userId, courseId, loading, bookmarks, onBookmark, onBack, onOpen, onChanged, onDeleted,
 }: {
   title: string;
@@ -634,6 +718,9 @@ function CourseMaterials({
   initialKind: MaterialKind;
   canManage: boolean;
   canAdd: boolean;
+  courses: NotesCourse[];
+  courseCode: string | null;
+  userName: string | null;
   userId: string | null;
   courseId: string;
   loading: boolean;
@@ -646,6 +733,8 @@ function CourseMaterials({
 }) {
   const [kind, setKind] = useState<MaterialKind>(initialKind);
   const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [postOpen, setPostOpen] = useState(false);
   const [sheet, setSheet] = useState<{ editing: Material | null } | null>(null);
   const [toast, setToast] = useState('');
   // Sort (Jim, 25 Dec 2026): recent first unless the user picks
@@ -729,17 +818,40 @@ function CourseMaterials({
           <Icon name="chevron-left" className="h-5 w-5" strokeWidth={2.2} />
         </button>
         <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#5b6b84]">Notes</p>
+        <span className="ml-auto flex items-center gap-1">
+          {!searchOpen && (
+            <button type="button" aria-label="Search in this course" onClick={() => setSearchOpen(true)}
+              className="flex h-9 w-9 items-center justify-center text-[#16336d]" style={{ minHeight: 36, minWidth: 36 }}>
+              <Icon name="search" className="h-5 w-5" strokeWidth={2.2} />
+            </button>
+          )}
         {canAdd && (
           <button
             type="button"
-            onClick={() => setSheet({ editing: null })}
+            onClick={() => setPostOpen(true)}
             className="ml-auto shrink-0 rounded-full bg-[#16336d] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#102958]"
             style={{ minHeight: 0 }}
           >
             {activeEntry.addLabel}
           </button>
         )}
+        </span>
       </div>
+      {searchOpen && (
+        <label className="notes-search mt-2 flex items-center gap-2 rounded-full bg-white/80 px-3.5 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
+          <Icon name="search" className="h-[17px] w-[17px] shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
+          <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)}
+            onBlur={() => { if (!query.trim()) setSearchOpen(false); }}
+            placeholder={grouped ? 'Search all courses' : 'Search in this course'}
+            aria-label={grouped ? 'Search all courses' : 'Search in this course'}
+            className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none placeholder:text-[#8a97ab]" style={{ minHeight: 40 }} />
+          <button type="button" aria-label="Close search"
+            onClick={() => { setQuery(''); setSearchOpen(false); }}
+            className="flex h-8 w-8 shrink-0 items-center justify-center text-[#667085]" style={{ minHeight: 32, minWidth: 32 }}>
+            <Icon name="x" className="h-4 w-4" />
+          </button>
+        </label>
+      )}
       <h1 className="mt-[7px] text-[25px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#172235]">{title}</h1>
       {subtitle && <p className="mt-0.5 text-sm text-[#5b6b84]">{subtitle}</p>}
 
@@ -831,28 +943,6 @@ function CourseMaterials({
         )}
       </div>
 
-      <label className="notes-search mb-2.5 flex items-center gap-2 rounded-2xl bg-white/80 px-3.5 py-1 shadow-[0_2px_10px_rgba(22,51,109,0.05)]">
-        <Icon name="search" className="h-[17px] w-[17px] shrink-0 text-[#8a97ab]" strokeWidth={2.2} />
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={grouped ? 'Search all courses' : 'Search in this course'}
-          aria-label={grouped ? 'Search all courses' : 'Search in this course'}
-          className="min-w-0 flex-1 bg-transparent text-sm text-[#172235] outline-none placeholder:text-[#8a97ab]"
-          style={{ minHeight: 40 }}
-        />
-        {query && (
-          <button
-            type="button"
-            aria-label="Clear search"
-            onClick={() => setQuery('')}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#667085]"
-            style={{ minHeight: 32, minWidth: 32 }}
-          >
-            <Icon name="x" className="h-4 w-4" />
-          </button>
-        )}
-      </label>
 
       {loading && <Skeleton rows={3} card />}
       {!loading && visible.length === 0 && (
@@ -896,6 +986,18 @@ function CourseMaterials({
         </p>
       )}
 
+      {postOpen && courseCode && (
+        <PostForm
+          courses={courses.some((c) => c.code.toUpperCase() === courseCode)
+            ? courses : [{ code: courseCode, name: title }, ...courses]}
+          initialCourse={courseCode} initialKind={kind} uploaderName={userName}
+          onClose={() => setPostOpen(false)}
+          onPosted={(posted) => {
+            onChanged([...posted, ...materials.filter((m) => !posted.some((p) => p.id === m.id))]);
+            setPostOpen(false);
+            showToast('Posted');
+          }} />
+      )}
       {sheet && (
         <MaterialSheet
           kind={kind}
